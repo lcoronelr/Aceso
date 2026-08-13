@@ -5,6 +5,7 @@ const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/acceso',
   REDIS_URL: 'redis://localhost:6379',
   SESSION_SECRET: 'a'.repeat(32),
+  IDENTITY_HASH_SECRET: 'b'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -35,6 +36,12 @@ describe('loadEnv', () => {
     expect(() =>
       loadEnv({ ...validEnv, SESSION_SECRET: 'too-short' } as NodeJS.ProcessEnv),
     ).toThrow(/SESSION_SECRET/);
+  });
+
+  it('throws when IDENTITY_HASH_SECRET is too short', () => {
+    expect(() =>
+      loadEnv({ ...validEnv, IDENTITY_HASH_SECRET: 'too-short' } as NodeJS.ProcessEnv),
+    ).toThrow(/IDENTITY_HASH_SECRET/);
   });
 
   it('memoizes the parsed environment until reset', () => {

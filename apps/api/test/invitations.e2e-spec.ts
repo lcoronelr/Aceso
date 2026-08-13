@@ -380,7 +380,16 @@ describe('Invitations (e2e)', () => {
       expect(response.body.organizationName).toBe(organization.name);
       expect(response.body.unitLabel).toBe(unit.displayName);
       expect(response.body.id).toBeUndefined();
-      expect(response.body.visitorName).toBeUndefined();
+      // Phase 5: visitorName is now returned as resident-provided
+      // registration-form context (never a verified identity) — see
+      // docs/security.md "Registration policy disclosure."
+      expect(response.body.visitorName).toBe('Test Visitor');
+      expect(response.body.registration).toEqual({
+        requireVisitorDocument: true,
+        requireVisitorDateOfBirth: false,
+        requireVisitorPhone: false,
+        allowVehiclePlate: true,
+      });
     });
 
     it('returns INVALID for a random, never-issued token', async () => {

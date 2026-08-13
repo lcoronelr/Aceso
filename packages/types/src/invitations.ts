@@ -1,3 +1,5 @@
+import type { AccessPassSummaryDto } from './access-pass.js';
+
 export type InvitationType = 'SINGLE_USE' | 'DAY_PASS';
 
 /**
@@ -25,6 +27,12 @@ export interface InvitationDto {
   revokedAt: string | null;
   revocationReason: string | null;
   createdAt: string;
+  /**
+   * Present only once the invitation is REGISTERED. Deliberately just a
+   * status summary — never the raw pass token or QR-worthy data. See
+   * docs/security.md "Pass-view credential."
+   */
+  accessPass: AccessPassSummaryDto | null;
 }
 
 export interface CreateInvitationResponseDto {
@@ -42,8 +50,17 @@ export interface CreateInvitationResponseDto {
  * Deliberately minimal — no internal ids, no resident identity, no
  * organization data beyond a display name. See docs/security.md
  * "Enumeration-safe token resolution."
+ *
+ * REGISTERED (Phase 5): the invitation has already been used to
+ * register a visitor. This endpoint deliberately cannot hand back the
+ * resulting AccessPass's raw token — only its hash is ever stored, so it
+ * can only ever be returned once, from the registration response itself.
+ * See docs/security.md "Pass-view credential" for the full reasoning and
+ * the resulting limitation (the visitor must have kept the pass-view
+ * link they were given right after registering).
  */
-export type TokenResolutionState = 'VALID' | 'NOT_ACTIVE_YET' | 'EXPIRED' | 'REVOKED' | 'INVALID';
+export type TokenResolutionState =
+  'VALID' | 'NOT_ACTIVE_YET' | 'EXPIRED' | 'REVOKED' | 'REGISTERED' | 'INVALID';
 
 export interface TokenResolveResponseDto {
   state: TokenResolutionState;
@@ -53,4 +70,22 @@ export interface TokenResolveResponseDto {
   type?: InvitationType;
   validFrom?: string;
   validUntil?: string;
+  /** Resident-provided context only — never a verified identity. Shown as a hint on the registration form. */
+  visitorName?: string;
+  /** The invitation's existing plate, if the resident set one — editable on the form only when `registration.allowVehiclePlate` is true. */
+  vehiclePlate?: string | null;
+  /**
+   * Present only when `state` is VALID or NOT_ACTIVE_YET — tells the
+   * registration form which fields the organization's policy requires,
+   * so the visitor never sees a field the org didn't ask for and never
+   * skips one it did. See docs/security.md "Registration policy
+   * disclosure": these booleans reveal no PII, just which form fields to
+   * render as required.
+   */
+  registration?: {
+    requireVisitorDocument: boolean;
+    requireVisitorDateOfBirth: boolean;
+    requireVisitorPhone: boolean;
+    allowVehiclePlate: boolean;
+  };
 }

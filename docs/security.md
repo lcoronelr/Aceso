@@ -5,20 +5,26 @@ personal data. Security is core functionality, not an add-on. This document
 explains the mechanisms; see [threat-model.md](./threat-model.md) for
 threat-by-threat analysis.
 
-> **Phase 4 status:** authentication, `OrganizationMembership`-based
+> **Phase 5 status:** authentication, `OrganizationMembership`-based
 > authorization, tenant isolation, admin-controlled user provisioning/
-> activation, and the units/residents/gates/guards authorization model
-> (Phase 3), plus — as of Phase 4 — resident-created invitation tokens,
-> enumeration-safe public token resolution, server-enforced invitation
-> policy, and organization-timezone-aware time handling, are implemented
-> and covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
+> activation, the units/residents/gates/guards authorization model
+> (Phase 3), resident-created invitation tokens, enumeration-safe public
+> token resolution, server-enforced invitation policy, and
+> organization-timezone-aware time handling (Phase 4), plus — as of
+> Phase 5 — visitor registration, keyed-HMAC document identity lookup,
+> versioned consent recording, atomic access-pass creation, and
+> enumeration-safe public access-pass resolution, are implemented and
+> covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
 > `apps/api/test/tenant-isolation.e2e-spec.ts`,
 > `apps/api/test/units.e2e-spec.ts`, `apps/api/test/gates.e2e-spec.ts`,
 > `apps/api/test/residents.e2e-spec.ts`, `apps/api/test/guards.e2e-spec.ts`,
 > `apps/api/test/phase3-authorization.e2e-spec.ts`,
-> `apps/api/test/invitations.e2e-spec.ts`). QR/access-pass security
-> (visitor-facing), file uploads, retention jobs, and the observability
-> items not yet built are still target design for their respective later
+> `apps/api/test/invitations.e2e-spec.ts`,
+> `apps/api/test/visitor-registration.e2e-spec.ts`,
+> `apps/api/test/access-passes.e2e-spec.ts`). Guard scanning, gate
+> admission, access-event redemption, exit processing, offline
+> validation, file uploads, retention jobs, and the observability items
+> not yet built are still target design for their respective later
 > phases, called out inline below.
 
 ## Authentication
@@ -260,6 +266,199 @@ designed against enumeration from the ground up:
   (`packages/types`). See [api.md](./api.md) for the exact response
   shape.
 
+## Visitor registration (Phase 5)
+
+### Registration re-validation
+
+`POST /api/v1/invitations/:token/register` **never trusts a prior**
+`GET /invitations/resolve/:token` **response.** It independently
+re-resolves the invitation by token hash and re-checks, in this order:
+already-`REGISTERED` (→ 409 `ConflictException`, checked first and
+separately so a losing concurrent request gets a deterministic
+conflict rather than a generic rejection), `REVOKED`/`revokedAt` set,
+`registrationTokenExpiresAt` passed, and `unit.status !== 'ACTIVE'` (all
+three → `RegistrationTokenInvalidException`, 400). This collapses
+not-found/expired/revoked/not-active-yet into one rejection —
+distinguishing further isn't necessary because the public GET already
+safely reveals that much, and the POST is a mutation with its own
+friction (a full form plus rate limiting), unlike the cheap GET.
+Registration is **deliberately allowed before `validFrom`** — a visitor
+registering ahead of their scheduled visit is the expected flow; only
+`registrationTokenExpiresAt` (mirroring `validUntil`) gates whether it's
+too late to register at all. `organizationId` and `unitId` are always
+derived from the resolved invitation row, never accepted from the
+request body — a visitor cannot influence which tenant or unit their
+registration is scoped to.
+
+### Document data security
+
+Phase 5 stores **no raw or encrypted full identity-document number** —
+a deliberate decision, not an oversight. The reasoning:
+
+- Nothing in Phase 5 (or the currently planned Phase 6 gate-scan flow)
+  needs to read the full number back. Storing a retrievable value — even
+  encrypted — would be pure added risk (a bigger blast radius on any
+  future database compromise) with no corresponding product benefit.
+- What's actually needed is (a) a masked display hint, and (b) a safe
+  way to recognize a repeat visitor within the same organization. Both
+  are satisfiable without ever persisting the full number:
+  - `documentNumberLast4` — plaintext, exactly 4 characters, display-only
+    ("Cédula ••••1234").
+  - `documentLookupHash` — `hashIdentityLookup` (`@acceso/security`),
+    `HMAC-SHA-256(IDENTITY_HASH_SECRET, "${organizationId}:${documentType}:${normalizedNumber}")`.
+    A **keyed** hash, deliberately not plain unsalted `SHA-256(documentNumber)`.
+    Identity-document numbers are low-entropy compared to a CSPRNG
+    session/invitation token — an attacker with a stolen database dump
+    could brute-force an unkeyed hash offline against the small space of
+    valid document formats in minutes. The HMAC key
+    (`IDENTITY_HASH_SECRET`, a distinct application secret from
+    `SESSION_SECRET`, required at boot via `packages/config`) makes that
+    infeasible without also compromising the secret itself.
+  - Folding `organizationId` into the HMAC input (not just relying on
+    the `organizationId` column) is defense-in-depth: the same physical
+    document in two different organizations can never produce a
+    comparable hash, even if one organization's data were ever exposed
+    and compared against another's.
+- `verificationStatus` is written as `SELF_REPORTED` and **only**
+  `SELF_REPORTED` in Phase 5 — a typed document number is never
+  represented as verified anywhere in the API or UI. `DOCUMENT_VERIFIED`
+  and the other stronger statuses exist in the enum for later phases
+  (an actual gate-side document check) but nothing writes them yet.
+- The full document number is never logged, never included in
+  `AuditEvent.metadata`, and never returned in any API response —
+  `RegisterVisitorResponseDto` and `PassResolveResponseDto` contain no
+  document field at all.
+
+### Consent
+
+Registration atomically creates one `ConsentRecord`
+(`consentType: DATA_PROCESSING`) per successful registration, capturing
+`policyVersion` (a versioned identifier for the specific consent text
+shown, currently the placeholder `phase5-placeholder-v1`),
+`acceptedAt`, and the request's `ipAddress`/`userAgent`. The request
+body's `consentAccepted` field is `z.literal(true)` — omitting it or
+sending `false` both fail validation, so consent can never be implied
+by a missing field or a client default.
+
+**A checkbox is not, by itself, legal compliance.** The consent copy
+shipped in Phase 5 is placeholder text pending local legal/privacy
+review before any production launch — see
+[Privacy and retention](#privacy-and-retention) and product.md. When
+real, reviewed copy ships, `CONSENT_POLICY_VERSION` must be bumped so
+historical `ConsentRecord` rows remain an accurate record of which text
+a given visitor actually saw.
+
+### Registration transaction & concurrency
+
+Visitor/consent/access-pass creation happens inside a single Prisma
+`$transaction`, and — this is the load-bearing detail — **the
+invitation-claiming write runs first**, before any other write:
+
+```
+tx.invitation.updateMany({ where: { id, status: 'PENDING_REGISTRATION' },
+                            data: { status: 'REGISTERED', registeredAt } })
+  → count === 0 ? throw ConflictException : continue
+tx.visitor upsert (find-by-documentLookupHash, or create)
+tx.consentRecord.create(...)
+tx.accessPass.create(...)
+```
+
+This ordering was arrived at after an integration test
+(`visitor-registration.e2e-spec.ts`, "two concurrent registrations
+against the same invitation produce exactly one AccessPass") caught a
+real bug in the first implementation, which performed the claiming
+`updateMany` **last**: two truly concurrent transactions could both
+reach `accessPass.create()` (whose `invitationId` column is `@unique`)
+before either committed, and the loser failed with a raw Postgres
+unique-constraint violation — a 500, not the intended clean 409. With
+the claim moved first, the `updateMany`'s `WHERE status =
+'PENDING_REGISTRATION'` takes a row lock; a second, truly concurrent
+transaction's identical `updateMany` blocks until the first commits or
+rolls back, then re-evaluates its `WHERE` clause against the
+now-`REGISTERED` row and matches zero rows — so **only the winning
+transaction ever attempts the subsequent inserts**, and the loser gets
+a deterministic `ConflictException` with no unique-constraint race
+possible. This is the same "atomic `updateMany` in the `WHERE`"
+pattern already established for invitation revocation and refresh-token
+rotation, applied to a multi-statement transaction rather than a
+single-statement update.
+
+### AccessPass token & QR strategy
+
+**Invitation token ≠ AccessPass token.** `AccessPass.tokenHash` is a
+completely separate CSPRNG credential (`generateSecureToken`/
+`hashToken`, the same primitive used everywhere else in this system),
+generated fresh at registration time and never derived from, or
+combinable with, the invitation's `registrationTokenHash`. The
+invitation token authorizes _registering_ a visitor; the access-pass
+token will authorize _gate validation_ starting Phase 6 — conflating
+them would mean a link meant only to let someone register could also be
+used to claim entry, which is not an acceptable trust boundary.
+
+Only the hash is ever persisted (`AccessPass.tokenHash`, unique). The
+raw token is returned exactly once, embedded in `passUrl`
+(`${APP_URL}/p/{rawToken}`) in the registration response body — this is
+also, deliberately, the one and only time the raw token is ever
+producible, since only its hash exists afterward (see "Pass-view
+credential" below for the resulting limitation).
+
+The frontend QR (`apps/web/src/app/p/[token]/page.tsx`, `qrcode.react`)
+encodes that same URL — **never a JSON payload, and never any visitor
+data.** No name, document number, date of birth, phone, unit, or
+resident information is ever embedded in the QR itself; the QR proves
+only possession of an opaque, unguessable identifier. Everything a
+scanner or viewer sees beyond the code (organization, destination,
+visitor name, validity window, status) comes from a live, server-
+authoritative lookup (`GET /access-passes/resolve/:token`) at render
+time, not from data baked into the code — so a revoked pass's QR
+immediately displays as revoked without needing to be regenerated or
+reissued.
+
+### Pass-view credential
+
+**Decision: the AccessPass's own token serves both roles** — the
+visitor viewing their pass in a browser, and (starting Phase 6) a
+gate scanning it for entry — rather than issuing a second, distinct
+"pass-view" token. This is deliberate, not an oversight: a physical
+access pass already works this way (the one artifact you hold is the
+one thing you present), so reusing one credential for both roles
+matches the real-world object being modeled, and a second token would
+add a parallel lookup/lifecycle to keep in sync with the first for no
+corresponding security benefit — anyone able to view the pass already
+necessarily possesses the same token a gate scan would need. This is
+explicitly **not** the same decision as conflating the invitation token
+with the access-pass token (rejected above): those authorize two
+different actions (register vs. enter) for two different intended
+holders at two different times, where the pass-view and gate-scan roles
+are the same holder, the same artifact, at overlapping times.
+
+**Resulting limitation, stated plainly:** because only the token's hash
+is ever stored, the raw pass token cannot be re-derived or re-sent after
+the registration response. If a visitor loses the `/p/{token}` link they
+were redirected to (but still has the original `/i/{token}` invitation
+link), `GET /invitations/resolve/:token` will correctly report
+`state: 'REGISTERED'` but has no raw pass token to hand back — there is
+no recovery path in Phase 5. A resend/notification mechanism (e.g.
+re-emailing the pass link) is out of scope until the notification
+infrastructure lands in a later phase.
+
+### Registration policy disclosure
+
+`GET /invitations/resolve/:token` includes a `registration` object
+(`requireVisitorDocument`, `requireVisitorDateOfBirth`,
+`requireVisitorPhone`, `allowVehiclePlate`) when — and only when — the
+token resolves to `VALID` or `NOT_ACTIVE_YET`, so the registration form
+can render exactly the fields a given organization's policy actually
+asks for, no more and no less. This reveals no PII and no internal
+state beyond which optional fields exist — the same class of
+already-public information as the organization/unit display names
+already returned by this endpoint — so it carries no additional
+enumeration risk. The resident-provided `visitorName` is also returned
+here, explicitly as registration-form context only ("the resident
+identified you as…") — it is never presented as, or treated as, a
+verified identity; the visitor's own self-reported `fullName` on the
+registration form is what becomes authoritative.
+
 ## Time handling
 
 - All timestamps are stored in UTC (Postgres `timestamptz` via Prisma
@@ -284,8 +483,16 @@ designed against enumeration from the ground up:
   are pure functions with no I/O, unit-tested directly against fixed
   instants for the exact time-boundary cases that are easy to get wrong:
   not-yet-active, expired, and the exact-boundary instant itself (is
-  `now === validUntil` still valid?). See [database.md](./database.md#invitation--implemented-phase-4)
+  `now === validUntil` still valid?). See [database.md](./database.md#invitation--implemented-phase-4-registeredat-added-phase-5)
   for why `EXPIRED`/"not active yet" are computed rather than stored.
+- `AccessPass.validFrom`/`validUntil`/`maxUses` (Phase 5) are copied
+  directly from the invitation at registration time — the pass's
+  validity window is defined to _be_ the invitation's visit window, with
+  no independent recomputation or additional timezone conversion at copy
+  time (both are already-UTC `DateTime` columns). `computeEffectivePassStatus`/
+  `computePassResolutionState` (`apps/api/src/access-passes/access-pass-status.util.ts`)
+  mirror `computeEffectiveStatus`'s computed-not-stored approach exactly,
+  including dedicated unit tests for every state and exact time boundary.
 
 ## Tenant isolation
 
@@ -306,38 +513,61 @@ filter:
 
 ## QR / access-pass security
 
-- A QR code encodes an **opaque, high-entropy token** — never plaintext
-  visitor name, document number, date of birth, address, phone, or a
-  database primary key.
-- Only a cryptographic hash (SHA-256) of the token is stored; the raw token
-  exists only in the QR image and the one-time response to the client that
-  created it.
-- Validation is server-authoritative: tenant match, time window, pass
-  status, use count, revocation, and blocklist are all rechecked on every
-  scan, not cached client-side as truth.
-- Single-use redemption is protected by a row-level lock inside a database
-  transaction (see the sequence diagram in
-  [architecture.md](./architecture.md#entry-transaction-concurrency-phase-6-preview))
-  so two concurrent scans of the same single-use pass cannot both succeed.
+**Implemented as of Phase 5** (creation, resolution, revocation — not
+scanning/redemption, which is explicitly Phase 6 scope):
+
+- A QR code encodes an **opaque, high-entropy token embedded in a URL**
+  (`${APP_URL}/p/{token}`) — never plaintext visitor name, document
+  number, date of birth, address, phone, or a database primary key, and
+  never a raw JSON payload. See
+  [AccessPass token & QR strategy](#accesspass-token--qr-strategy) for
+  the full design.
+- Only a cryptographic hash (SHA-256, via `hashToken`) of the token is
+  stored (`AccessPass.tokenHash`, unique); the raw token exists only in
+  the QR image and the one-time registration response that created it.
+- `GET /api/v1/access-passes/resolve/:token` is public, unauthenticated,
+  and follows the exact same enumeration-safe design as invitation
+  token resolution (always HTTP 200, a `state` field
+  (`VALID | NOT_ACTIVE_YET | EXPIRED | REVOKED | USED | INVALID`), a
+  random/unknown token collapsing to `INVALID`), rate-limited at 30/5
+  min per IP.
+- `POST /api/v1/me/invitations/:invitationId/pass/revoke` is
+  owner-only: the resident who created the originating invitation may
+  revoke the resulting pass, proven by `findFirst({ id: invitationId,
+createdByUserId: userId }, include: { accessPass: true })` — the same
+  ownership-in-the-query pattern as
+  [Database safety](#database-safety-tenant-scoped-queries). Revocation
+  is atomic (`updateMany({ where: { id, status: 'ACTIVE' } })`),
+  idempotent on an already-revoked pass, and rejected as a genuine
+  conflict on a `USED` pass. A revoked pass resolves as `REVOKED`
+  immediately and authoritatively via the public resolve endpoint — no
+  caching or propagation delay, since the QR encodes only the token, and
+  every resolution is a live server lookup.
 - A QR proves **possession of an authorization token**, not identity.
-  Organization policy can additionally require the guard to visually check
-  a presented physical document; the system never claims a visitor is
-  "identity verified" just because they typed a document number.
-- Short validity windows, revocation, and full scan-attempt logging bound
-  the impact of a photographed/leaked QR. Rotating/dynamic QR codes are
-  documented as a future option (see threat-model.md) and are intentionally
-  not built for MVP.
+  The system never claims a visitor is "identity verified" just because
+  they typed a document number — see
+  [Document data security](#document-data-security) and
+  `VisitorIdentity.verificationStatus`.
+
+**Not yet implemented (Phase 6 scope, explicitly out of Phase 5):**
+gate/guard scanning, entry admission decisions, single-use redemption
+(`useCount` exists on `AccessPass` but nothing increments it yet),
+exit processing, offline validation, and the row-level-lock-protected
+redemption transaction (see the sequence diagram in
+[architecture.md](./architecture.md#entry-transaction-concurrency-phase-6-preview)).
+Rotating/dynamic QR codes remain a documented future option (see
+threat-model.md) and are intentionally not built for MVP.
 
 ## Token storage
 
-| Token                         | Stored as                                                                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Invitation registration token | SHA-256 hash only (`Invitation.registrationTokenHash`), returned once at creation, in every environment (see [Resident invitations](#resident-invitations-phase-4)) |
-| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                                                                                                         |
-| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use                                                                                                  |
-| Activation token              | SHA-256 hash only (`ActivationToken.tokenHash`), single-use, dev-only response exposure                                                                             |
-| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL                                                                                    |
-| Passwords                     | argon2id (`User.passwordHash`)                                                                                                                                      |
+| Token                         | Stored as                                                                                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invitation registration token | SHA-256 hash only (`Invitation.registrationTokenHash`), returned once at creation, in every environment (see [Resident invitations](#resident-invitations-phase-4))                                                         |
+| Access-pass (QR) token        | SHA-256 hash only (`AccessPass.tokenHash`), returned once at registration, embedded in `passUrl` — a completely separate token from the invitation's (see [AccessPass token & QR strategy](#accesspass-token--qr-strategy)) |
+| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use                                                                                                                                                          |
+| Activation token              | SHA-256 hash only (`ActivationToken.tokenHash`), single-use, dev-only response exposure                                                                                                                                     |
+| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL                                                                                                                                            |
+| Passwords                     | argon2id (`User.passwordHash`)                                                                                                                                                                                              |
 
 All tokens are generated with a CSPRNG (`crypto.randomBytes`, via
 `generateSecureToken` in `@acceso/security`), never `Math.random()` or a
@@ -378,10 +608,33 @@ tracked down to the guard falling back to a shared `-` key for any route
 with no `email` field in its body.) Applied today via `@RateLimit()` to
 `POST /auth/login` (10/5 min), `POST /auth/refresh` (30/5 min),
 `POST /auth/activate` (10/5 min), `POST /me/invitations` (20/5 min, per
-resident), and the public `GET /invitations/resolve/:token` (30/5 min,
-per IP — no authenticated user to key by). Password reset, OTP/MFA
-verification, QR validation, and manual-lookup search will get the same
-treatment as each ships in its respective phase.
+resident), the public `GET /invitations/resolve/:token` (30/5 min, per
+IP — no authenticated user to key by), the public
+`POST /invitations/:token/register` (10/5 min, per IP — registration is
+unauthenticated by design, so there is no per-caller identity to key by
+until after a token is validated), and the public
+`GET /access-passes/resolve/:token` (30/5 min, per IP, same rationale as
+invitation resolution). `POST /me/invitations/:invitationId/pass/revoke`
+is behind `JwtAuthGuard` and therefore automatically keyed by
+authenticated `userId` via the same two-tier scheme as every other
+authenticated route — it needs no separate `@RateLimit()` decorator to
+get that isolation. Password reset, OTP/MFA verification, QR _scanning_
+(Phase 6), and manual-lookup search will get the same treatment as each
+ships in its respective phase.
+
+Because the two new public endpoints are IP-keyed rather than
+user-keyed, their integration tests explicitly reset the Redis rate-limit
+buckets between test cases (`resetRateLimits`,
+`apps/api/test/utils/reset-rate-limits.ts`) — unlike the authenticated
+suites, where every test's freshly-created user naturally gets its own
+bucket, many `it()` blocks in the same public-endpoint test file would
+otherwise share one IP-keyed bucket and spuriously exhaust it. A
+dedicated test in `access-passes.e2e-spec.ts` also exercises the
+authenticated pass-revoke route from the _same_ IP across multiple
+distinct invitations for the same resident, and separately confirms an
+unrelated resident/guard/platform-super-admin get their own outcomes —
+preserving the Phase 4 fix (bare-IP keying would let every resident
+behind the same NAT share one bucket) into the Phase 5 surface.
 
 ## Secrets management
 
@@ -392,7 +645,11 @@ treatment as each ships in its respective phase.
 - The application fails fast at boot if a required environment variable is
   missing or malformed — enforced by `packages/config`'s zod-validated
   environment schema. `SESSION_SECRET` (the access-token JWT signing key,
-  minimum 32 characters) is required as of Phase 2.
+  minimum 32 characters) is required as of Phase 2. `IDENTITY_HASH_SECRET`
+  (the HMAC key for document lookup hashing, minimum 32 characters, and
+  deliberately **distinct** from `SESSION_SECRET` — a compromise of one
+  should not automatically compromise the other) is required as of
+  Phase 5 — see [Document data security](#document-data-security).
 
 ## CSRF
 
@@ -446,14 +703,22 @@ retention.
   `INVITATION_CREATED`, `INVITATION_REVOKED` — metadata includes
   `invitationId`, `unitId`, `type`, and the validity window, never the
   raw registration token, the full share URL, or the visitor's phone
-  number. Token _resolution_ (`GET /invitations/resolve/:token`) is
-  deliberately not audited — it's a public, potentially
-  repeatedly-hit-by-the-same-visitor endpoint, and logging every hit
-  would be noisy without being especially actionable; the rate limiter
-  is the control for that endpoint, not the audit trail. All metadata
-  passes through `redactSensitiveData` before it's persisted, and
-  provisioning/activation audit metadata specifically never includes a
-  password, the raw
+  number. Added in Phase 5: `VISITOR_REGISTERED`, `ACCESS_PASS_CREATED`,
+  `CONSENT_ACCEPTED` (all recorded with `actorType: 'SYSTEM'` after the
+  registration transaction commits — the actor is the anonymous visitor,
+  not an authenticated `User`) and `ACCESS_PASS_REVOKED` (`actorType:
+'USER'`, the revoking resident). Metadata may contain `visitorId`,
+  `invitationId`, `accessPassId`, `unitId`, pass type, and the validity
+  window — **never** the raw invitation token, the raw access-pass
+  token, the full `passUrl`/QR content, the full document number, date
+  of birth, or the phone number. Token/pass _resolution_ (both public
+  GET endpoints) is deliberately not audited, for the same reason as
+  Phase 4's invitation resolution: a public, potentially
+  repeatedly-hit-by-the-same-visitor endpoint, where the rate limiter is
+  the actual control, and logging every hit would be noisy without being
+  actionable. All metadata passes through `redactSensitiveData` before
+  it's persisted, and provisioning/activation audit metadata specifically
+  never includes a password, the raw
   activation token, or more identity detail than is already visible to
   the actor's own role (see
   [Admin-controlled provisioning](#admin-controlled-provisioning-and-account-activation)).

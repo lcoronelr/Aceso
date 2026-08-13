@@ -1,6 +1,6 @@
 # Product Overview
 
-> **Implementation status (through Phase 4):** organization admins can
+> **Implementation status (through Phase 5):** organization admins can
 > securely manage units, residents, gates, and security guards through a
 > real admin UI, with admin-controlled provisioning (no public
 > self-registration) and residents/guards able to self-serve only their
@@ -8,11 +8,16 @@
 > create a secure visitor invitation for a unit they're an active
 > resident of, get a shareable registration link, view/revoke their own
 > invitations, and organization-level invitation policy (duration limits,
-> how far in advance, etc.) is enforced server-side. Opening a shared
-> invitation link today shows only its status (valid/expired/revoked/not
-> yet active) — the workflow below's remaining steps (visitor
-> self-registration → QR pass → gate scan) are the target design and
-> begin implementation in Phase 5. See
+> how far in advance, etc.) is enforced server-side. As of Phase 5, a
+> visitor who opens that link completes a policy-driven registration
+> form (no account required), the invitation atomically becomes
+> `REGISTERED`, and a secure, opaque-token `AccessPass` is issued and
+> shown to the visitor as a mobile-friendly QR code they can return to.
+> The resident sees the registered state and can revoke the resulting
+> pass. **Guard scanning, server-authoritative entry validation, and
+> transactional entry confirmation are the target design and begin
+> implementation in Phase 6** — nothing in the running system today reads
+> or redeems a QR code. See
 > [architecture.md](./architecture.md#current-status) for exactly what's
 > built.
 
@@ -117,5 +122,9 @@ controlled production-approval process:
     rejected.
 12. Organization A can never read Organization B's data.
 
-See [MASTER_SPEC prompt](../PROMPT.md) for the complete, unabridged product
+Steps 1–6 are implemented as of Phase 5. Steps 7–11 (guard scanning,
+server-side validation and entry confirmation, re-scan/expired/revoked
+rejection) are Phase 6 scope.
+
+See [MASTER_SPEC](./MASTER_SPEC.md) for the complete, unabridged product
 and engineering specification driving this repository.

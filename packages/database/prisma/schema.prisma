@@ -88,6 +88,51 @@ enum InvitationStatus {
   REVOKED
 }
 
+enum VisitorStatus {
+  ACTIVE
+  BLOCKED
+  ARCHIVED
+}
+
+enum DocumentType {
+  CEDULA
+  PASSPORT
+  RESIDENCY_DOCUMENT
+  OTHER
+}
+
+/// Distinguishes how strongly a document number is actually known to be
+/// genuine — Phase 5 only ever writes SELF_REPORTED (a visitor typing a
+/// number proves nothing). The remaining values are architected for so a
+/// later phase (a guard eyeballing a physical document, a photo upload,
+/// a real verification integration) never needs an enum-widening
+/// migration — but nothing in this codebase may claim a stronger status
+/// than what actually happened. See docs/security.md.
+enum VerificationStatus {
+  SELF_REPORTED
+  DOCUMENT_PRESENTED_AT_GATE
+  DOCUMENT_IMAGE_SUBMITTED
+  DOCUMENT_VERIFIED
+  EXTERNAL_VERIFICATION
+}
+
+enum ConsentType {
+  PRIVACY_NOTICE
+  DATA_PROCESSING
+}
+
+/// Deliberately only three *stored* states, same rationale as
+/// InvitationStatus: EXPIRED and "not active yet" are derived from
+/// validFrom/validUntil vs. now (see AccessPassesService), never
+/// persisted. USED is a real, separately-triggered state (set by gate
+/// redemption, Phase 6) — nothing in Phase 5 ever sets it, but it isn't
+/// time-derived so it has to be a stored column, not computed.
+enum AccessPassStatus {
+  ACTIVE
+  REVOKED
+  USED
+}
+
 /// Represents any authenticated human: platform admin, org admin, resident,
 /// or guard. Visitors are not User rows (Phase 4/5) — they interact only
 /// through invitation/pass tokens.
@@ -113,6 +158,7 @@ model User {
   activationTokens        ActivationToken[]
   invitationsCreated      Invitation[]             @relation("InvitationCreatedBy")
   invitationsRevoked      Invitation[]             @relation("InvitationRevokedBy")
+  accessPassesRevoked     AccessPass[]             @relation("AccessPassRevokedBy")
 
   @@map("users")
 }
@@ -138,6 +184,10 @@ model Organization {
   guardGateAssignments    GuardGateAssignment[]
   invitations             Invitation[]
   policy                  OrganizationPolicy?
+  visitors                Visitor[]
+  visitorIdentities       VisitorIdentity[]
+  consentRecords          ConsentRecord[]
+  accessPasses            AccessPass[]
 
   @@map("organizations")
 }
@@ -156,11 +206,23 @@ model OrganizationPolicy {
   maxInvitationDurationHours      Int      @default(24)
   /// How far into the future validFrom may be scheduled.
   maxFutureInvitationDays         Int      @default(14)
+  /// Governs vehicle-plate collection at BOTH invitation-creation time
+  /// (Phase 4) and visitor-registration time (Phase 5) — one flag, not
+  /// two near-duplicate ones, since "does this organization collect
+  /// plates at all" is a single policy question regardless of which step
+  /// captures it.
   allowResidentVehiclePlate       Boolean  @default(true)
   allowDayPass                    Boolean  @default(true)
   /// Caps how many non-terminal (not expired/revoked) invitations one
   /// resident may have open at once, across all their units.
   maxActiveInvitationsPerResident Int      @default(20)
+  /// Visitor-registration requirements (Phase 5). Privacy-minimizing
+  /// defaults: only a document is required by default; date of birth and
+  /// phone are opt-in per organization, never collected merely because
+  /// they might be useful later.
+  requireVisitorDocument          Boolean  @default(true)
+  requireVisitorDateOfBirth       Boolean  @default(false)
+  requireVisitorPhone             Boolean  @default(false)
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 
@@ -200,11 +262,14 @@ model Invitation {
   type   InvitationType
   status InvitationStatus @default(PENDING_REGISTRATION)
 
-  validFrom  DateTime
-  validUntil DateTime
+  validFrom    DateTime
+  validUntil   DateTime
   /// Null = unlimited within the validity window (e.g. DAY_PASS).
   /// SINGLE_USE is always created with maxUses = 1.
-  maxUses    Int?
+  maxUses      Int?
+  /// Set the instant visitor registration succeeds (Phase 5). Null until
+  /// then. Distinct from updatedAt, which also changes on revocation.
+  registeredAt DateTime?
 
   /// SHA-256 hash only — see @acceso/security generateSecureToken/
   /// hashToken. The raw token exists solely in the create-response body
@@ -220,10 +285,12 @@ model Invitation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Cascade)
-  createdBy    User         @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
-  revokedBy    User?        @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit           Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  createdBy      User            @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  revokedBy      User?           @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  accessPass     AccessPass?
+  consentRecords ConsentRecord[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -234,6 +301,161 @@ model Invitation {
   @@index([validUntil])
   @@index([createdAt])
   @@map("invitations")
+}
+
+/// A visitor who has registered against at least one invitation.
+/// Deliberately organization-scoped, not a single global cross-tenant
+/// identity: two different condominiums recognizing "the same person" is
+/// a cross-organization identity-verification product decision this
+/// schema does not make silently — see docs/security.md "Privacy." Not a
+/// User row: a visitor never authenticates, never gets a password, and
+/// interacts only through possession of an AccessPass token.
+model Visitor {
+  id             String        @id @default(cuid())
+  organizationId String
+  fullName       String
+  phone          String?
+  status         VisitorStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  identities   VisitorIdentity[]
+  consents     ConsentRecord[]
+  accessPasses AccessPass[]
+
+  @@index([organizationId])
+  @@map("visitors")
+}
+
+/// A visitor's self-reported document, kept separate from Visitor so
+/// identity data has its own access boundary. Deliberately does NOT
+/// store a retrievable document number — see docs/security.md "Document
+/// data security" for why encryption-at-rest was considered and
+/// rejected for Phase 5 (nothing in this phase needs to read it back).
+/// Only enough is kept to (a) recognize a repeat visitor safely
+/// (documentLookupHash — see @acceso/security hashIdentityLookup) and
+/// (b) show a masked hint if a future screen needs one
+/// (documentNumberLast4). The full number is never persisted anywhere,
+/// hashed or otherwise reversible, and is never logged.
+model VisitorIdentity {
+  id                  String             @id @default(cuid())
+  organizationId      String
+  visitorId           String
+  documentType        DocumentType
+  /// Last 4 characters only, plaintext — e.g. a masked "Cédula ••••1234"
+  /// display hint. Deliberately not the full number.
+  documentNumberLast4 String?
+  /// HMAC-SHA-256(IDENTITY_HASH_SECRET, "organizationId:documentType:normalizedNumber").
+  /// Null when no document was collected (policy didn't require one).
+  /// Unique per org so a lookup by hash can only ever resolve to one
+  /// Visitor within one organization — Postgres treats multiple NULLs as
+  /// distinct, so visitors with no document never collide on this
+  /// constraint. See VisitorRegistrationService for the reuse lookup.
+  documentLookupHash  String?
+  verificationStatus  VerificationStatus @default(SELF_REPORTED)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  visitor      Visitor      @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, documentLookupHash])
+  @@index([organizationId])
+  @@index([visitorId])
+  @@map("visitor_identities")
+}
+
+/// At minimum, acceptance of the visitor privacy/data-processing notice
+/// at registration time. `policyVersion` is a plain identifier (not a FK
+/// to a policy-text table, which doesn't exist yet) so a future change to
+/// the consent text can be distinguished from past acceptances without
+/// reinterpreting old rows under new wording. A checkbox is not legal
+/// compliance by itself — see docs/security.md "Privacy" for the
+/// explicit local-legal-review requirement before production launch.
+model ConsentRecord {
+  id             String      @id @default(cuid())
+  organizationId String
+  visitorId      String
+  invitationId   String
+  consentType    ConsentType
+  policyVersion  String
+  acceptedAt     DateTime    @default(now())
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  visitor      Visitor      @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  invitation   Invitation   @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([visitorId])
+  @@index([invitationId])
+  @@map("consent_records")
+}
+
+/// The credential a visitor holds after successful registration.
+/// Completely separate from the Invitation's registrationTokenHash —
+/// deliberately two structurally distinct, separately-generated,
+/// separately-hashed tokens with different authorization scopes: the
+/// invitation token authorizes "register once"; this token will
+/// authorize "admit at a gate" starting Phase 6, and today authorizes
+/// "view your own pass" (the same token intentionally serves both visitor
+/// pass-view and future gate-scan roles — that's what a physical access
+/// pass already is, one artifact you both hold and present; see
+/// docs/security.md "Pass-view credential" for why that's a deliberate,
+/// justified reuse and not the invitation/access-pass conflation this
+/// design otherwise avoids).
+///
+/// `invitationId` is unique: exactly one AccessPass per Invitation,
+/// enforced at the database level as well as by the atomic
+/// PENDING_REGISTRATION -> REGISTERED transition that creates it (see
+/// VisitorRegistrationService).
+model AccessPass {
+  id               String           @id @default(cuid())
+  organizationId   String
+  invitationId     String           @unique
+  visitorId        String
+  unitId           String
+  status           AccessPassStatus @default(ACTIVE)
+  /// SHA-256 hash only — see @acceso/security generateSecureToken/
+  /// hashToken. The raw token is returned exactly once, in the
+  /// registration response body, and can never be re-derived afterward.
+  tokenHash        String           @unique
+  validFrom        DateTime
+  validUntil       DateTime
+  /// Copied from the invitation at registration time (see
+  /// docs/database.md) — SINGLE_USE invitations always produce maxUses=1.
+  maxUses          Int?
+  /// Redemption counter. Never incremented in Phase 5 — no scanning/
+  /// redemption logic exists yet (Phase 6).
+  useCount         Int              @default(0)
+  /// Confirmed/edited vehicle plate for this specific visit, if the
+  /// organization's policy allows plate collection. Kept on the pass
+  /// itself rather than a new VisitorVehicle model — no Vehicle/
+  /// VisitorVehicle architecture exists yet in this codebase to extend,
+  /// and one plate per visit is all Phase 5 needs; see docs/database.md.
+  vehiclePlate     String?
+  revokedAt        DateTime?
+  revokedByUserId  String?
+  revocationReason String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitation   Invitation   @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  visitor      Visitor      @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  revokedBy    User?        @relation("AccessPassRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([visitorId])
+  @@index([unitId])
+  @@index([status])
+  @@index([validUntil])
+  @@map("access_passes")
 }
 
 /// Grants a User a role within an Organization. This is the sole source of
@@ -279,6 +501,7 @@ model Unit {
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   residents    ResidentUnitMembership[]
   invitations  Invitation[]
+  accessPasses AccessPass[]
 
   @@unique([organizationId, code])
   // Lets update/delete queries embed the tenant check directly in the

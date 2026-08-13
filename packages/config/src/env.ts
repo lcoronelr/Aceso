@@ -25,6 +25,13 @@ const envSchema = z.object({
   // enough entropy for HS256; generate with `openssl rand -base64 32`.
   SESSION_SECRET: z.string().min(32),
 
+  // Keys the HMAC identity-lookup hash (see @acceso/security
+  // hashIdentityLookup) used to safely recognize a repeat visitor's
+  // document number within an organization, without storing the
+  // document number itself in a form an attacker could brute-force
+  // offline. Required as of Phase 5. Generate with `openssl rand -base64 32`.
+  IDENTITY_HASH_SECRET: z.string().min(32),
+
   OBJECT_STORAGE_ENDPOINT: z.string().optional(),
   OBJECT_STORAGE_BUCKET: z.string().optional(),
   OBJECT_STORAGE_ACCESS_KEY: z.string().optional(),

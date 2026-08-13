@@ -33,11 +33,17 @@ concurrency and replay tests starting Phase 6.
 ## 3. Visitor impersonation at registration
 
 **Impact:** a visitor self-reports a false name/document.
-**Mitigation:** verification status is modeled explicitly
-(`SELF_REPORTED` vs. `DOCUMENT_PRESENTED_AT_GATE` vs. future
-`DOCUMENT_VERIFIED`); the system never claims stronger identity assurance
-than what actually happened; organization policy can require a guard's
-physical document check.
+**Mitigation:** **implemented as of Phase 5** — `VisitorIdentity.verificationStatus`
+is written as `SELF_REPORTED` and nothing else; no API response or UI
+copy ever describes a typed document as "verified." Document numbers
+aren't even stored in a form that could later be misrepresented as
+verified — only a masked last-4 and a keyed lookup hash exist (see
+[security.md "Document data security"](./security.md#document-data-security)).
+`DOCUMENT_PRESENTED_AT_GATE`/`DOCUMENT_VERIFIED`/
+`EXTERNAL_VERIFICATION` exist in the enum for a future guard-side or
+integration-based check but nothing writes them yet; organization
+policy can require the guard to visually check a presented physical
+document once gate scanning exists (Phase 6).
 **Residual risk:** self-reported identity is inherently unverifiable
 online without a real ID-verification integration, which is explicitly out
 of MVP scope and must not be implied to users.
@@ -96,9 +102,16 @@ status by outcome is itself an enumeration oracle — and collapses
 "doesn't exist," "malformed," and "wrong organization" into the same
 `INVALID` state and response shape, indistinguishable from the outside.
 It is rate-limited at 30 requests / 5 minutes per IP. See
-[security.md](./security.md#enumeration-safe-token-resolution). QR
-token validation and manual-lookup search get the equivalent treatment
-starting Phase 5/6.
+[security.md](./security.md#enumeration-safe-token-resolution).
+**Implemented as of Phase 5 for access-pass tokens too**:
+`GET /access-passes/resolve/:token` follows the identical always-200,
+collapsed-`INVALID` design (same 30/5-min-per-IP rate limit), and the
+registration endpoint itself (`POST /invitations/:token/register`, 10/5
+min per IP) is rate-limited against brute-forcing a valid but
+not-yet-registered invitation token via repeated registration attempts.
+Manual-lookup search and QR _scan validation_ (as opposed to the
+visitor-facing pass resolution already covered here) get the equivalent
+treatment starting Phase 6.
 **Residual risk:** rate limiting bounds but does not eliminate slow,
 distributed enumeration attempts; monitored via failed-lookup metrics
 (Phase 9).
@@ -210,13 +223,20 @@ accountability rather than prevention.
 
 **Impact:** direct database compromise exposes stored data.
 **Mitigation:** hashed passwords and tokens throughout (no raw secrets to
-leak); sensitive fields are candidates for application-level encryption;
-least-privilege database roles; secrets outside of git; backups encrypted
-at rest per hosting provider configuration.
-**Residual risk:** any breach still exposes non-hashed personal data
-(names, document numbers where collected) — bounded by data minimization
-policy and retention windows, not eliminated by encryption alone for data
-the application must read in normal operation.
+leak); least-privilege database roles; secrets outside of git; backups
+encrypted at rest per hosting provider configuration. **As of Phase 5**,
+identity document numbers specifically are not a "candidate for
+application-level encryption" that was deferred — they're deliberately
+never stored in a retrievable form at all (plaintext or encrypted): only
+a 4-character masked hint and a keyed-HMAC lookup hash exist, so a full
+database dump does not expose full document numbers regardless of
+encryption-at-rest configuration. See
+[security.md "Document data security"](./security.md#document-data-security).
+**Residual risk:** any breach still exposes other non-hashed personal
+data (names, phone numbers, dates of birth where collected) — bounded by
+data minimization policy and retention windows, not eliminated by
+hashing/encryption alone for data the application must read in normal
+operation.
 
 ## Explicitly future / not yet mitigated
 

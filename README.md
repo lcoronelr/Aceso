@@ -4,21 +4,28 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 4 — Resident Invitations.** The monorepo foundation,
-> email/password authentication, session/refresh-token rotation, and
-> `OrganizationMembership`-based role and tenant-isolation enforcement
-> (Phase 2) are implemented and tested against a real database. As of
-> Phase 3, organization admins can manage units, residents, gates, and
-> security guards — including admin-controlled user provisioning with
-> one-time account activation — through both a REST API and a real admin
-> UI (`apps/web/src/app/admin`). As of Phase 4, a resident can create a
-> secure visitor invitation for their own unit, get a shareable
-> registration link (copy / Web Share / WhatsApp), and view/revoke their
-> own invitations, through both a REST API and a real resident UI
-> (`apps/web/src/app/resident`) — server-enforced per-organization
-> policy limits how long/far-ahead/how-many. Opening a shared invitation
-> link today shows only its status; visitor self-registration and QR
-> access-pass issuance are not implemented yet — see
+> **Status: Phase 5 — Visitor Registration + Access Pass + QR.** The
+> monorepo foundation, email/password authentication, session/refresh-
+> token rotation, and `OrganizationMembership`-based role and
+> tenant-isolation enforcement (Phase 2) are implemented and tested
+> against a real database. As of Phase 3, organization admins can manage
+> units, residents, gates, and security guards — including
+> admin-controlled user provisioning with one-time account activation —
+> through both a REST API and a real admin UI (`apps/web/src/app/admin`).
+> As of Phase 4, a resident can create a secure visitor invitation for
+> their own unit, get a shareable registration link (copy / Web Share /
+> WhatsApp), and view/revoke their own invitations, through both a REST
+> API and a real resident UI (`apps/web/src/app/resident`) —
+> server-enforced per-organization policy limits how long/far-ahead/
+> how-many. As of Phase 5, a visitor who opens that link can complete a
+> policy-driven registration form with no account required
+> (`apps/web/src/app/i/[token]`); the invitation atomically becomes
+> `REGISTERED`, and a secure, opaque-token `AccessPass` — completely
+> separate from the invitation token — is issued and shown to the
+> visitor as a mobile-friendly QR code (`apps/web/src/app/p/[token]`)
+> they can return to. The resident sees the registered state and can
+> revoke the resulting pass. **Guard scanning and server-side entry
+> validation are not implemented yet** — see
 > [Current Development Roadmap](#current-development-roadmap)
 > and [docs/architecture.md](docs/architecture.md#development-phases).
 
@@ -338,8 +345,8 @@ Integration tests (requires a running Postgres + Redis, and
 pnpm test:integration
 ```
 
-End-to-end tests (Phase 4, `tests/e2e/`): a small critical-path Playwright
-suite, not yet wired into CI — see
+End-to-end tests (Phase 4, extended Phase 5, `tests/e2e/`): a small
+critical-path Playwright suite, not yet wired into CI — see
 [tests/e2e/README.md](tests/e2e/README.md) for why and how to run it.
 Requires the dev servers already running against seeded data
 (`pnpm dev` + `pnpm db:seed`):
@@ -382,6 +389,7 @@ API_URL=
 NEXT_PUBLIC_API_URL=
 
 SESSION_SECRET=
+IDENTITY_HASH_SECRET=
 
 OBJECT_STORAGE_ENDPOINT=
 OBJECT_STORAGE_BUCKET=
@@ -392,9 +400,13 @@ EMAIL_PROVIDER=
 EMAIL_FROM=
 ```
 
-`NODE_ENV`, `DATABASE_URL`, `REDIS_URL`, and `SESSION_SECRET` (32+
+`NODE_ENV`, `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` (32+
 characters — generate with `openssl rand -base64 32`; it signs
-access-token JWTs) are required for the API to boot today (validated by
+access-token JWTs), and `IDENTITY_HASH_SECRET` (32+ characters, generated
+the same way; a **distinct** secret used only to key the HMAC that makes
+visitor document lookups possible without storing a raw document
+number — see [docs/security.md](docs/security.md#document-data-security))
+are required for the API to boot today (validated by
 `@acceso/config` via zod — the process fails fast with a readable error if
 they're missing or malformed). `TEST_DATABASE_URL` is not read by the API
 at all — it's only consumed by `vitest.integration.config.mts`, and only
@@ -545,11 +557,13 @@ email + role) — see [Demo Accounts](#demo-accounts) and
 `pnpm db:seed` creates one demo organization ("Residencial Demo Managua"),
 one user per role, three units (Casa 12/34/71), one gate (Entrada
 Principal), the demo resident assigned to Casa 34, the demo guard
-assigned to Entrada Principal, and one demo invitation (Casa 34, day
-pass) — all sharing a **local-development-only** password. Never used
-outside a developer's own machine — staging/production have no seed
-step. The seed script is idempotent (upsert-based), so re-running it is
-safe.
+assigned to Entrada Principal, one demo invitation (Casa 34, day pass,
+`PENDING_REGISTRATION`), and one demo **already-registered** invitation
+with its own demo `Visitor`/`VisitorIdentity`/`ConsentRecord`/
+`AccessPass` — all sharing a **local-development-only** password. Never
+used outside a developer's own machine — staging/production have no
+seed step. The seed script is idempotent (upsert-based), so re-running
+it is safe.
 
 ```text
 superadmin@acceso.local     (platform super admin)
@@ -564,8 +578,10 @@ Log in as `admin@demo.acceso.local` at `/login` to reach the admin UI
 (`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`), or
 as `resident@demo.acceso.local` to reach the resident UI
 (`/resident`, `/resident/invitations`). The seed script prints the demo
-invitation's public resolve URL
-(`GET /api/v1/invitations/resolve/:token`) for manual testing.
+invitation's public resolve URL (`GET /api/v1/invitations/resolve/:token`),
+the already-registered demo invitation's visitor-registration URL
+(`/i/:token` — resolves as already `REGISTERED`), and the demo access
+pass's QR view URL (`/p/:token`) for manual testing.
 
 ---
 
@@ -597,7 +613,7 @@ Main resources:
 /notifications
 ```
 
-Implemented today (Phase 2 + Phase 3 + Phase 4):
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5):
 
 ```text
 POST   /api/v1/auth/login
@@ -641,6 +657,10 @@ GET    /api/v1/me/invitations/:invitationId
 POST   /api/v1/me/invitations/:invitationId/revoke
 
 GET    /api/v1/invitations/resolve/:token   (public, no account required)
+POST   /api/v1/invitations/:token/register  (public, no account required)
+
+GET    /api/v1/access-passes/resolve/:token (public, no account required)
+POST   /api/v1/me/invitations/:invitationId/pass/revoke
 
 GET    /health
 GET    /health/ready
@@ -757,14 +777,14 @@ docs/deployment.md
 
 Security-sensitive actions create audit events.
 
-Implemented today (Phase 2 + Phase 3 + Phase 4): login/logout,
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5): login/logout,
 refresh-token reuse detection, authorization denials, unit/gate creation
 and updates, resident and guard membership creation/updates,
 resident-to-unit and guard-to-gate assignment/removal, account
-activation issuance and completion, invitation creation and revocation.
-Examples planned for later phases: visitor registration, pass
-revocation, QR validation, entry/denial, manual override, device
-changes, policy changes. See
+activation issuance and completion, invitation creation and revocation,
+visitor registration, access-pass creation, access-pass revocation,
+consent acceptance. Examples planned for later phases: QR validation,
+entry/denial, manual override, device changes, policy changes. See
 [docs/security.md](docs/security.md#logging-and-pii) for the exact,
 current action list.
 
@@ -851,7 +871,7 @@ Phase 3 — Units, residents, guards, gates, and admin UI (done)
 
 Phase 4 — Resident invitations, invitation policy, public token resolution, resident UI (done)
 
-Phase 5 — Visitor registration and access passes
+Phase 5 — Visitor registration and access passes (done)
 
 Phase 6 — QR scanner and gate admission
 

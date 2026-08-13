@@ -1,4 +1,5 @@
 import type {
+  AccessPassSummaryDto,
   AuthenticatedUserDto,
   CreateInvitationResponseDto,
   GateDetailDto,
@@ -9,8 +10,10 @@ import type {
   MyGateDto,
   MyUnitDto,
   PaginatedDto,
+  PassResolveResponseDto,
   ProvisionGuardResponseDto,
   ProvisionResidentResponseDto,
+  RegisterVisitorResponseDto,
   ResidentMembershipDto,
   TokenResolveResponseDto,
   UnitDetailDto,
@@ -267,4 +270,41 @@ export function revokeInvitation(invitationId: string, reason?: string) {
 /** Public — no account required. Resolves a shared invitation token. */
 export function resolveInvitationToken(token: string) {
   return apiFetch<TokenResolveResponseDto>(`/invitations/resolve/${encodeURIComponent(token)}`);
+}
+
+/**
+ * The resident who created the invitation revokes the resulting access
+ * pass — the invitation itself is no longer revocable once registered.
+ */
+export function revokeAccessPass(invitationId: string, reason?: string) {
+  return apiFetch<AccessPassSummaryDto>(`/me/invitations/${invitationId}/pass/revoke`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  });
+}
+
+// ---- Visitor registration & access passes ----
+
+/** Public — token-authenticated. Completes registration for a pending invitation. */
+export function registerVisitor(
+  invitationToken: string,
+  body: {
+    fullName: string;
+    documentType?: 'CEDULA' | 'PASSPORT' | 'RESIDENCY_DOCUMENT' | 'OTHER';
+    documentNumber?: string;
+    dateOfBirth?: string;
+    phone?: string;
+    vehiclePlate?: string;
+    consentAccepted: true;
+  },
+) {
+  return apiFetch<RegisterVisitorResponseDto>(
+    `/invitations/${encodeURIComponent(invitationToken)}/register`,
+    { method: 'POST', body },
+  );
+}
+
+/** Public — no account required. Resolves an access-pass token for the QR/pass view. */
+export function resolveAccessPassToken(token: string) {
+  return apiFetch<PassResolveResponseDto>(`/access-passes/resolve/${encodeURIComponent(token)}`);
 }

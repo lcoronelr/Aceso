@@ -33,6 +33,7 @@
     "@acceso/types": "workspace:^",
     "@acceso/ui": "workspace:^",
     "next": "16",
+    "qrcode.react": "^4.2.0",
     "react": "19",
     "react-dom": "19"
   }

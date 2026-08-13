@@ -36,11 +36,17 @@ export function computeEffectiveStatus(
 /**
  * Resolution state for the public GET /invitations/resolve/:token
  * endpoint. Deliberately a *different* (narrower) vocabulary than
- * InvitationEffectiveStatus: a visitor never sees REGISTERED/
- * PENDING_REGISTRATION distinctions, and "token not found at all" is
- * folded into INVALID by the caller (this function only runs once a row
- * has already been found) alongside malformed tokens — see
- * InvitationsService.resolveToken and docs/security.md.
+ * InvitationEffectiveStatus: a visitor never sees the
+ * PENDING_REGISTRATION distinction (it reads as VALID), and "token not
+ * found at all" is folded into INVALID by the caller (this function only
+ * runs once a row has already been found) alongside malformed tokens —
+ * see InvitationsService.resolveToken and docs/security.md.
+ *
+ * REGISTERED (Phase 5) is checked before REVOKED/expiry: once
+ * registration has happened, whether the *invitation* token itself would
+ * otherwise still be "valid" is no longer the relevant question — the
+ * resulting AccessPass is (see AccessPassesService for its own,
+ * separate resolution state).
  */
 export function computeTokenResolutionState(
   invitation: {
@@ -51,6 +57,9 @@ export function computeTokenResolutionState(
   registrationTokenExpiresAt: Date,
   now: Date = new Date(),
 ): Exclude<TokenResolutionState, 'INVALID'> {
+  if (invitation.status === 'REGISTERED') {
+    return 'REGISTERED';
+  }
   if (invitation.status === 'REVOKED' || invitation.revokedAt !== null) {
     return 'REVOKED';
   }

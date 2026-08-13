@@ -25,6 +25,14 @@ env:
   APP_URL: http://localhost:3000
   API_URL: http://localhost:4000
   NEXT_PUBLIC_API_URL: http://localhost:4000
+  # CI-only fixed values (not real secrets, never used outside this
+  # ephemeral job) — satisfy loadEnv()'s required-variable validation the
+  # same way DATABASE_URL's CI-only password above does. Previously
+  # missing entirely, which would have failed API boot in CI the moment
+  # any job actually ran the app; fixed alongside adding
+  # IDENTITY_HASH_SECRET for Phase 5.
+  SESSION_SECRET: ci-only-session-secret-not-a-real-credential-000000
+  IDENTITY_HASH_SECRET: ci-only-identity-hash-secret-not-a-real-credential-000000
 
 jobs:
   quality:

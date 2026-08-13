@@ -3,17 +3,25 @@ import type { Request } from 'express';
 import {
   createInvitationSchema,
   listInvitationsQuerySchema,
+  revokeAccessPassSchema,
   revokeInvitationSchema,
   type CreateInvitationRequest,
   type ListInvitationsQuery,
+  type RevokeAccessPassRequest,
   type RevokeInvitationRequest,
 } from '@acceso/validation';
-import type { CreateInvitationResponseDto, InvitationDto, PaginatedDto } from '@acceso/types';
+import type {
+  AccessPassSummaryDto,
+  CreateInvitationResponseDto,
+  InvitationDto,
+  PaginatedDto,
+} from '@acceso/types';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
 import { RateLimitGuard } from '../common/guards/rate-limit.guard.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AuthContext } from '../auth/auth-context.js';
+import { AccessPassesService } from '../access-passes/access-passes.service.js';
 import { InvitationsService } from './invitations.service.js';
 
 /**
@@ -25,7 +33,10 @@ import { InvitationsService } from './invitations.service.js';
  */
 @Controller('me/invitations')
 export class InvitationsController {
-  constructor(private readonly invitationsService: InvitationsService) {}
+  constructor(
+    private readonly invitationsService: InvitationsService,
+    private readonly accessPassesService: AccessPassesService,
+  ) {}
 
   @Get()
   async list(
@@ -66,6 +77,20 @@ export class InvitationsController {
     @Req() req: Request,
   ): Promise<InvitationDto> {
     return this.invitationsService.revoke(user.userId, invitationId, body, {
+      userId: user.userId,
+      ipAddress: req.ip,
+      requestId: req.id,
+    });
+  }
+
+  @Post(':invitationId/pass/revoke')
+  async revokePass(
+    @CurrentUser() user: AuthContext,
+    @Param('invitationId') invitationId: string,
+    @Body(new ZodValidationPipe(revokeAccessPassSchema)) body: RevokeAccessPassRequest,
+    @Req() req: Request,
+  ): Promise<AccessPassSummaryDto> {
+    return this.accessPassesService.revokeForInvitation(user.userId, invitationId, body, {
       userId: user.userId,
       ipAddress: req.ip,
       requestId: req.id,

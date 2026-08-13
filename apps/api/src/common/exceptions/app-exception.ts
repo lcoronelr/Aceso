@@ -108,3 +108,32 @@ export class InvitationPolicyViolationException extends AppException {
     super('INVITATION_POLICY_VIOLATION', message, HttpStatus.BAD_REQUEST);
   }
 }
+
+/**
+ * Registration-token rejection, for POST /invitations/:token/register.
+ * Deliberately one exception covering "not found," "expired," "revoked,"
+ * and "not active yet" — POST is a mutation with its own friction (a
+ * full registration form, rate limiting) so it doesn't need the same
+ * always-200 enumeration defense as GET /invitations/resolve/:token, but
+ * there's no reason for it to distinguish MORE than that endpoint
+ * already safely reveals. See docs/security.md.
+ */
+export class RegistrationTokenInvalidException extends AppException {
+  constructor(message = 'This registration link is invalid or has expired.') {
+    super('INVITATION_REGISTRATION_INVALID', message, HttpStatus.BAD_REQUEST);
+  }
+}
+
+/**
+ * A registration submission doesn't satisfy the organization's
+ * OrganizationPolicy visitor-field requirements (e.g. a required
+ * document number was omitted). Distinct from
+ * InvitationPolicyViolationException, which covers invitation-creation
+ * policy — a different step, a different actor (resident vs. visitor),
+ * even though both read from the same OrganizationPolicy row.
+ */
+export class RegistrationPolicyViolationException extends AppException {
+  constructor(message: string) {
+    super('VISITOR_REGISTRATION_POLICY_VIOLATION', message, HttpStatus.BAD_REQUEST);
+  }
+}

@@ -22,6 +22,11 @@ import {
   InvitationPolicyViolationException,
 } from '../common/exceptions/app-exception.js';
 import { buildPaginationMeta, paginationSkip } from '../common/pagination.util.js';
+import {
+  resolveOrganizationPolicy,
+  type ResolvedOrganizationPolicy,
+} from '../common/organization-policy.util.js';
+import { computeEffectivePassStatus } from '../access-passes/access-pass-status.util.js';
 import { computeEffectiveStatus, computeTokenResolutionState } from './invitation-status.util.js';
 
 interface ActorContext {
@@ -31,30 +36,8 @@ interface ActorContext {
 }
 
 type InvitationWithUnit = Prisma.InvitationGetPayload<{
-  include: { unit: true; organization: true };
+  include: { unit: true; organization: true; accessPass: true };
 }>;
-
-interface ResolvedPolicy {
-  maxInvitationDurationHours: number;
-  maxFutureInvitationDays: number;
-  allowResidentVehiclePlate: boolean;
-  allowDayPass: boolean;
-  maxActiveInvitationsPerResident: number;
-}
-
-/**
- * Mirrors the column defaults on OrganizationPolicy exactly. Used when an
- * organization has no policy row yet (no admin UI creates one — see
- * schema.prisma's OrganizationPolicy doc comment), so invitation creation
- * never depends on a policy row existing.
- */
-const DEFAULT_POLICY: ResolvedPolicy = {
-  maxInvitationDurationHours: 24,
-  maxFutureInvitationDays: 14,
-  allowResidentVehiclePlate: true,
-  allowDayPass: true,
-  maxActiveInvitationsPerResident: 20,
-};
 
 /** Small grace window for clock skew between client and server. */
 const VALID_FROM_PAST_GRACE_MS = 5 * 60 * 1000;
@@ -98,7 +81,7 @@ export class InvitationsService {
     const [rows, total] = await Promise.all([
       this.prisma.invitation.findMany({
         where,
-        include: { unit: true, organization: true },
+        include: { unit: true, organization: true, accessPass: true },
         // Most-recent-first: a resident cares about their newest
         // invitations, unlike the admin unit/gate lists which sort by
         // name since those are small, browsed-alphabetically catalogs.
@@ -121,7 +104,7 @@ export class InvitationsService {
     actor: ActorContext,
   ): Promise<CreateInvitationResponseDto> {
     const { unit, organizationId } = await this.assertResidentOwnsUnit(userId, body.unitId);
-    const policy = await this.resolvePolicy(organizationId);
+    const policy = await resolveOrganizationPolicy(this.prisma, organizationId);
 
     const now = new Date();
     const validFrom = new Date(body.validFrom);
@@ -176,7 +159,7 @@ export class InvitationsService {
         // it an independent lifetime without a schema change.
         registrationTokenExpiresAt: validUntil,
       },
-      include: { unit: true, organization: true },
+      include: { unit: true, organization: true, accessPass: true },
     });
 
     await this.audit.record({
@@ -205,7 +188,7 @@ export class InvitationsService {
   async getDetail(userId: string, invitationId: string): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true },
+      include: { unit: true, organization: true, accessPass: true },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -231,7 +214,7 @@ export class InvitationsService {
   ): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true },
+      include: { unit: true, organization: true, accessPass: true },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -285,6 +268,9 @@ export class InvitationsService {
   async resolveToken(rawToken: string): Promise<TokenResolveResponseDto> {
     const invitation = await this.prisma.invitation.findUnique({
       where: { registrationTokenHash: hashToken(rawToken) },
+      // No accessPass here — this public endpoint intentionally never
+      // exposes pass data, even indirectly; see docs/security.md
+      // "Pass-view credential."
       include: { unit: true, organization: true },
     });
 
@@ -294,6 +280,17 @@ export class InvitationsService {
 
     const state = computeTokenResolutionState(invitation, invitation.registrationTokenExpiresAt);
 
+    let registration: TokenResolveResponseDto['registration'];
+    if (state === 'VALID' || state === 'NOT_ACTIVE_YET') {
+      const policy = await resolveOrganizationPolicy(this.prisma, invitation.organizationId);
+      registration = {
+        requireVisitorDocument: policy.requireVisitorDocument,
+        requireVisitorDateOfBirth: policy.requireVisitorDateOfBirth,
+        requireVisitorPhone: policy.requireVisitorPhone,
+        allowVehiclePlate: policy.allowResidentVehiclePlate,
+      };
+    }
+
     return {
       state,
       organizationName: invitation.organization.name,
@@ -302,6 +299,9 @@ export class InvitationsService {
       type: invitation.type as InvitationTypeDto,
       validFrom: invitation.validFrom.toISOString(),
       validUntil: invitation.validUntil.toISOString(),
+      visitorName: invitation.visitorName,
+      vehiclePlate: invitation.vehiclePlate,
+      registration,
     };
   }
 
@@ -335,17 +335,12 @@ export class InvitationsService {
     return { unit: link.unit, organizationId: link.organizationId };
   }
 
-  private async resolvePolicy(organizationId: string): Promise<ResolvedPolicy> {
-    const policy = await this.prisma.organizationPolicy.findUnique({ where: { organizationId } });
-    return policy ?? DEFAULT_POLICY;
-  }
-
   private validateAgainstPolicy(params: {
     validFrom: Date;
     validUntil: Date;
     type: string;
     vehiclePlate?: string;
-    policy: ResolvedPolicy;
+    policy: ResolvedOrganizationPolicy;
     now: Date;
   }): void {
     const { validFrom, validUntil, type, vehiclePlate, policy, now } = params;
@@ -400,6 +395,9 @@ export class InvitationsService {
       revokedAt: invitation.revokedAt?.toISOString() ?? null,
       revocationReason: invitation.revocationReason,
       createdAt: invitation.createdAt.toISOString(),
+      accessPass: invitation.accessPass
+        ? { status: computeEffectivePassStatus(invitation.accessPass, now) }
+        : null,
     };
   }
 }

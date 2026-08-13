@@ -186,26 +186,100 @@ token is an atomic `updateMany({ where: { id, usedAt: null } })`, the same
 race-safe pattern used for refresh-token rotation, so two concurrent
 activation attempts with the same token can't both succeed.
 
-### Visitor
+### Visitor — implemented (Phase 5)
 
-A person, not necessarily tied to a single invitation across time. Repeat
-visitors (e.g. a regular delivery driver) can be recognized organization-wide
-via a normalized identity match, but the MVP treats a `Visitor` as scoped to
-one `Invitation` unless explicitly linked by recurring-access design in
-Phase 8.
+`id, organizationId, fullName, phone (nullable), status (ACTIVE | BLOCKED | ARCHIVED, default ACTIVE), createdAt, updatedAt`
 
-`id, organizationId, fullName, phone, createdAt, updatedAt`
+Organization-scoped only — a `Visitor` row is never a cross-tenant
+identity, even for the same physical person visiting two different
+communities (see "Visitor duplication" below). `dateOfBirth` is
+deliberately **not** a `Visitor` column: Phase 5 collects it only when
+`OrganizationPolicy.requireVisitorDateOfBirth` is true, but nothing yet
+reads it back (no age-gating logic exists), so it isn't persisted at
+all rather than stored unused — a concrete instance of "don't collect
+fields merely because useful later." `BLOCKED`/`ARCHIVED` are target
+values for later phases (Phase 6 gate denial, retention cleanup); Phase
+5 never sets anything but `ACTIVE`.
 
-### VisitorIdentity
+**Visitor duplication**: `VisitorRegistrationService.findOrCreateVisitor`
+reuses an existing `Visitor` within the same organization when the
+submitted document matches one already on file via
+`VisitorIdentity.documentLookupHash` — the _only_ signal ever trusted for
+reuse. Names are never used as an identity key: two registrations named
+"Juan Pérez" are never assumed to be the same person, and are never
+fuzzy-matched. When no document was collected at all (policy doesn't
+require one), a fresh `Visitor` is always created — there's no reliable
+key to reuse by, and creating one is safer than guessing wrong. On reuse,
+`fullName`/`phone` are refreshed to the current registration's
+self-reported values (not frozen at whatever was submitted the first
+time) — both fields are self-reported/unverified, so surfacing stale data
+from an earlier visit would actively mislead the resident/guard reading
+the resulting pass, with no offsetting safety benefit.
 
-`id, visitorId, documentType (CEDULA | PASSPORT | RESIDENCY_DOCUMENT | OTHER), documentNumber, dateOfBirth (nullable), verificationStatus (SELF_REPORTED | DOCUMENT_PRESENTED_AT_GATE | DOCUMENT_IMAGE_SUBMITTED | DOCUMENT_VERIFIED | EXTERNAL_VERIFICATION), createdAt`
+### VisitorIdentity — implemented (Phase 5)
 
-Document number is stored only when the organization's policy requires it
-and is treated as sensitive (see [security.md](./security.md)).
+`id, organizationId, visitorId, documentType (CEDULA | PASSPORT | RESIDENCY_DOCUMENT | OTHER), documentNumberLast4 (nullable), documentLookupHash (nullable), verificationStatus (SELF_REPORTED | DOCUMENT_PRESENTED_AT_GATE | DOCUMENT_IMAGE_SUBMITTED | DOCUMENT_VERIFIED | EXTERNAL_VERIFICATION, default SELF_REPORTED), createdAt, updatedAt`
 
-### Invitation — implemented (Phase 4)
+**No raw or encrypted full document number is stored** — a deliberate
+Phase 5 decision, not an oversight. See
+[security.md "Document data security"](./security.md#document-data-security)
+for the full reasoning; in short: nothing in Phase 5 (or the currently
+planned Phase 6) needs to _read back_ the full number, so storing a
+retrievable value (even encrypted) would be pure added risk with no
+product benefit. Instead:
 
-`id, organizationId, unitId, createdByUserId, visitorName, visitorPhone (nullable), vehiclePlate (nullable), type (InvitationType), status (InvitationStatus), validFrom, validUntil, maxUses (nullable), registrationTokenHash, registrationTokenExpiresAt, revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), createdAt, updatedAt`
+- `documentNumberLast4` — plaintext, exactly 4 characters, purely a
+  masked display hint ("Cédula ••••1234"); never enough to reconstruct
+  the full number.
+- `documentLookupHash` — `HMAC-SHA-256(IDENTITY_HASH_SECRET, "${organizationId}:${documentType}:${normalizedNumber}")`,
+  via `hashIdentityLookup` (`@acceso/security`). A _keyed_ hash, not
+  plain `SHA-256(documentNumber)` — document numbers are low-entropy
+  (unlike CSPRNG session/invitation tokens), so an unsalted/unkeyed hash
+  would be brute-forceable offline from a database dump alone. Folding
+  `organizationId` into the HMAC input is defense-in-depth beyond the
+  `organizationId` column: the same physical document in two
+  organizations can never produce a comparable hash, even if one
+  database were ever compared against another.
+- Phase 5 only ever writes `verificationStatus: SELF_REPORTED` — a typed
+  document number is never treated as "verified"; that requires an
+  actual gate-side check that doesn't exist until later phases.
+
+`@@unique([organizationId, documentLookupHash])` — Postgres treats
+multiple `NULL`s as distinct under a unique index, so visitors with no
+document collected (policy doesn't require one) never spuriously
+collide with each other.
+
+### ConsentRecord — implemented (Phase 5)
+
+`id, organizationId, visitorId, invitationId, consentType (PRIVACY_NOTICE | DATA_PROCESSING), policyVersion, acceptedAt, ipAddress (nullable), userAgent (nullable), createdAt`
+
+One row per registration (never updated), recording that the visitor
+accepted a specific, versioned consent text at a specific time. Phase 5
+records `DATA_PROCESSING` consent as part of the atomic registration
+transaction — see
+[security.md "Consent"](./security.md#consent). `policyVersion` is a
+plain string identifier (`phase5-placeholder-v1` today, see security.md
+for why); a real production launch needs the underlying consent copy
+reviewed by local counsel before this identifier and its bound text can
+be considered legally sufficient — a checkbox alone is not legal
+compliance.
+
+### Invitation — implemented (Phase 4; `registeredAt` added Phase 5)
+
+`id, organizationId, unitId, createdByUserId, visitorName, visitorPhone (nullable), vehiclePlate (nullable), type (InvitationType), status (InvitationStatus), validFrom, validUntil, maxUses (nullable), registrationTokenHash, registrationTokenExpiresAt, revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), registeredAt (nullable), createdAt, updatedAt`
+
+`registeredAt` is set exactly once, inside the atomic registration
+transaction (see [security.md "Registration transaction &
+concurrency"](./security.md#registration-transaction--concurrency)),
+the moment `status` transitions to `REGISTERED`. A registered invitation
+is terminal from the _invitation's_ own perspective: it can no longer be
+revoked (`InvitationsService.revoke` rejects a `REGISTERED` invitation
+with a 409) — what remains revocable is the `AccessPass` it produced,
+via a separate endpoint. `visitorName` on the invitation stays exactly
+what the resident originally typed even after registration; it is shown
+to the registering visitor as context only ("the resident identified you
+as…"), never treated as a verified identity — the `Visitor.fullName` the
+visitor actually submits is what's authoritative going forward.
 
 `InvitationType` has all 8 target values (`SINGLE_USE | MULTI_USE |
 DAY_PASS | DATE_RANGE | RECURRING | DELIVERY | EVENT | SERVICE_WORKER`)
@@ -261,12 +335,50 @@ membership). Creation-time ownership is proven by requiring an ACTIVE
 not one implying the other — resolved in a single query per docs/security.md
 "Database safety," never a fetch-by-id-then-check.
 
-### AccessPass
+### AccessPass — implemented (Phase 5; creation only — redemption is Phase 6)
 
-`id, organizationId, invitationId, visitorId, tokenHash, status (PENDING | ACTIVE | NOT_ACTIVE_YET | EXPIRED | REVOKED | USED | MAX_USES_REACHED | BLOCKED | INVALID), validFrom, validUntil, maxUses, useCount, revokedAt, revokedBy, createdAt, updatedAt`
+`id, organizationId, invitationId (unique), visitorId, unitId, status (AccessPassStatus), tokenHash (unique), validFrom, validUntil, maxUses (nullable), useCount, vehiclePlate (nullable), revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), createdAt, updatedAt`
 
-Pass-state transitions are computed by a single centralized domain service
-(Phase 5/6), never duplicated in controllers.
+**`invitationId` is `@unique`** — the schema itself enforces "exactly one
+`AccessPass` per `Invitation`," which is what makes the concurrent-
+registration guarantee provable rather than just tested-for; see
+[security.md](./security.md#registration-transaction--concurrency).
+
+**`AccessPassStatus` deliberately stores only three values**
+(`ACTIVE | REVOKED | USED`), the same design choice as `InvitationStatus`
+above: `EXPIRED` and `NOT_ACTIVE_YET` are never persisted, only computed
+from `validFrom`/`validUntil` vs. "now" by
+`computeEffectivePassStatus`/`computePassResolutionState`
+(`apps/api/src/access-passes/access-pass-status.util.ts`) — covered by
+dedicated unit tests across every state and exact time boundary. `USED`
+is written by nothing in Phase 5 (no redemption logic exists yet); it's
+in the enum now so Phase 6 doesn't need a migration to add it, and so
+`AccessPassesService.revokeForInvitation` can already correctly reject
+revoking a pass that's (hypothetically) been used, rather than requiring
+a later behavior change once Phase 6 ships.
+
+`validFrom`/`validUntil`/`maxUses` are copied directly from the
+`Invitation` at registration time, not recomputed independently — the
+access pass's validity window is defined to be the invitation's visit
+window; see [security.md "Time handling"](./security.md#time-handling)
+for why no additional conversion happens at copy time. `vehiclePlate`
+lives directly on `AccessPass` (not a new join-table model) since no
+`Vehicle` model exists yet to extend — see "Vehicle handling" in
+security.md.
+
+**Token strategy**: `tokenHash` is a **completely separate** credential
+from `Invitation.registrationTokenHash` — a fresh CSPRNG token
+(`generateSecureToken`/`hashToken`, same primitive as every other token
+in this system), generated independently, never derived from or
+combable with the invitation token. **Invitation token ≠ AccessPass
+token** — the former authorizes _registering_ a visitor; the latter will
+authorize _gate validation_ starting Phase 6. Only the hash is ever
+persisted; the raw token is returned exactly once, in the registration
+response body (`passUrl`, embedding the raw token), and is what the
+QR code visibly encodes. See
+[security.md "AccessPass token & QR strategy"](./security.md#accesspass-token--qr-strategy)
+for the full reasoning, including the resulting limitation that a lost
+pass link has no recovery path in Phase 5.
 
 ### AccessEvent
 
@@ -307,25 +419,37 @@ activity," "this actor's history," "this record's history."
 Delivery is abstracted behind a `NotificationProvider` interface so core
 business logic never imports a vendor SDK directly.
 
-### OrganizationPolicy — implemented (Phase 4, invitation fields only)
+### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields)
 
-`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, createdAt, updatedAt`
+`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, requireVisitorDocument, requireVisitorDateOfBirth, requireVisitorPhone, createdAt, updatedAt`
 
 A 1:1 table with `Organization` (not the many-fields settings-engine
 sketched in the original Phase 0 draft) — deliberately minimal: exactly
-the five constraints Phase 4's invitation creation needs, each with a
-sensible default (24h max duration, 14 days max advance scheduling,
-vehicle plates and day-passes allowed, 20 max concurrent active
-invitations per resident). A missing row (no admin UI writes one yet)
-means "use these same defaults" —
-`InvitationsService`'s `DEFAULT_POLICY` constant mirrors the column
-defaults exactly, so invitation creation never depends on a row
-existing. Document/photo requirements
-(`requireDocumentNumber`/`requireDateOfBirth`/`requirePhone`/
-`requireVehiclePlate`/`requireDocumentPhoto`), `allowOfflineMode`, and
-`allowManualOverride` remain target fields for this same table,
-materialized alongside visitor registration in Phase 5+ — not yet
-columns today.
+the constraints each phase's feature actually needs, each with a
+sensible default. A missing row (no admin UI writes one yet) means "use
+these same defaults" — `DEFAULT_ORGANIZATION_POLICY`
+(`apps/api/src/common/organization-policy.util.ts`) mirrors the column
+defaults exactly, so neither invitation creation nor visitor
+registration ever depends on a row existing. This constant, and the
+`resolveOrganizationPolicy` function that reads it, were extracted out
+of `InvitationsService` (which owned a private copy in Phase 4) in
+Phase 5 specifically so both services resolve one shared merged shape,
+rather than each maintaining its own subset and defaults.
+
+**Phase 5 defaults**: `requireVisitorDocument = true` (an identity
+document is required by default — the MVP's baseline expectation for a
+gated community), `requireVisitorDateOfBirth = false`,
+`requireVisitorPhone = false` (both opt-in per organization — collected
+only if a specific org's policy asks for them, per "don't collect
+fields merely because useful later").
+
+`allowResidentVehiclePlate` (Phase 4) is **reused**, not duplicated with
+a Phase-5-specific `allowVisitorVehiclePlate` flag, to gate vehicle-plate
+collection both at invitation-creation time (Phase 4) and at
+registration-editing time (Phase 5) — one policy question ("does this
+org care about vehicle plates"), not two near-duplicate ones.
+`requireDocumentPhoto`, `allowOfflineMode`, and `allowManualOverride`
+remain target fields for later phases — not yet columns today.
 
 ### Device
 
@@ -343,10 +467,6 @@ already-rotated token revokes the entire owning `Session` (and therefore
 all its refresh tokens) in one step rather than tracking a
 `replacedByTokenId` chain — simpler, and every bit as auditable via
 `AuditEvent`. See [security.md](./security.md#authentication).
-
-### ConsentRecord
-
-`id, visitorId, organizationId, consentType (PRIVACY_NOTICE | DATA_PROCESSING), acceptedAt, ipAddress, textVersion`
 
 ### DataRetentionRecord
 
@@ -368,7 +488,10 @@ on the columns the workflow actually filters by:
 | `ActivationToken`        | `(tokenHash)` unique, `(userId)`                                                                                                                                               |
 | `Invitation`             | `(id, organizationId)` unique, `(registrationTokenHash)` unique, `(organizationId)`, `(unitId)`, `(createdByUserId)`, `(status)`, `(validFrom)`, `(validUntil)`, `(createdAt)` |
 | `OrganizationPolicy`     | `(organizationId)` unique                                                                                                                                                      |
-| `AccessPass`             | `(organizationId, status)`, `(tokenHash)` unique, `(validUntil)`                                                                                                               |
+| `Visitor`                | `(organizationId)`                                                                                                                                                             |
+| `VisitorIdentity`        | `(organizationId, documentLookupHash)` unique, `(organizationId)`, `(visitorId)`                                                                                               |
+| `ConsentRecord`          | `(organizationId)`, `(visitorId)`, `(invitationId)`                                                                                                                            |
+| `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                        |
 | `AccessEvent`            | `(organizationId, eventTimestamp)`, `(gateId, eventTimestamp)`, `(visitorId)`                                                                                                  |
 | `BlockedEntity`          | `(organizationId, type, value)`                                                                                                                                                |
 | `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                                                                                           |
@@ -403,9 +526,14 @@ one large speculative migration:
   `OrganizationPolicy` (invitation fields only — see above); adds
   `Organization.timezone` (default `America/Managua`). This is the
   schema documented in full above.
-- **Phase 5+**: `Visitor`/`AccessPass` (Phase 5), `AccessEvent`
-  (Phase 6), and the remaining entities below, each migrated alongside
-  the business logic that uses them.
+- **Phase 5** (`20260816000000_add_visitor_registration`): adds
+  `Visitor`, `VisitorIdentity`, `ConsentRecord`, `AccessPass`; adds
+  `Invitation.registeredAt` and three `requireVisitor*` columns to
+  `OrganizationPolicy`. This is the schema documented in full above.
+- **Phase 6+**: `AccessEvent`, `Device`, `Vehicle`/`VisitorVehicle`/
+  `ResidentVehicle`, `BlockedEntity`, `DataRetentionRecord`, and the
+  remaining entities below, each migrated alongside the business logic
+  that uses them.
 
 Adjustments from the original Phase 0 proposal, made while implementing
 Phases 2–4: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable
@@ -425,3 +553,19 @@ sketched in the original draft (see the `Invitation` section above for
 why); `OrganizationPolicy` materialized with only the five
 invitation-related fields Phase 4 needs, not the full settings-engine
 shape originally sketched.
+
+Adjustments made while implementing Phase 5: `VisitorIdentity` stores no
+raw or encrypted full document number at all (`documentNumberLast4` +
+`documentLookupHash` only), a stricter position than the original
+draft's plain `documentNumber` column — see the `VisitorIdentity`
+section above and
+[security.md "Document data security"](./security.md#document-data-security).
+`AccessPassStatus` stores three values, not the nine-value
+`PENDING | ACTIVE | NOT_ACTIVE_YET | EXPIRED | REVOKED | USED |
+MAX_USES_REACHED | BLOCKED | INVALID` sketched originally — same
+computed-vs-persisted philosophy as `InvitationStatus`. `ConsentRecord`
+gained `invitationId` and `userAgent`, and renamed the originally
+sketched `textVersion` to `policyVersion` — the implemented shape
+captures exactly what
+[security.md "Consent"](./security.md#consent) requires to prove which
+specific consent text a specific registration accepted.

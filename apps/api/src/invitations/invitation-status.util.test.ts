@@ -116,4 +116,22 @@ describe('computeTokenResolutionState', () => {
     );
     expect(state).toBe('REVOKED');
   });
+
+  it('is REGISTERED once the invitation has been registered', () => {
+    const state = computeTokenResolutionState(
+      { status: 'REGISTERED', validFrom: PAST, revokedAt: null },
+      FUTURE,
+      NOW,
+    );
+    expect(state).toBe('REGISTERED');
+  });
+
+  it('prefers REGISTERED even past the token expiry (registration already happened)', () => {
+    const state = computeTokenResolutionState(
+      { status: 'REGISTERED', validFrom: PAST, revokedAt: null },
+      PAST,
+      NOW,
+    );
+    expect(state).toBe('REGISTERED');
+  });
 });

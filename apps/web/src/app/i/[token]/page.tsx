@@ -1,16 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
-import type { TokenResolveResponseDto } from '@acceso/types';
-import { resolveInvitationToken } from '@/lib/resources';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { Button } from '@acceso/ui';
+import type {
+  DocumentType,
+  RegisterVisitorResponseDto,
+  TokenResolveResponseDto,
+} from '@acceso/types';
+import { registerVisitor, resolveInvitationToken } from '@/lib/resources';
+import { ApiError } from '@/lib/api';
 import { formatInTimeZone } from '@/lib/timezone';
+import { FormField, inputClassName } from '@/components/FormField';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
 const t = dictionary.invitationLookup;
+const tr = dictionary.registration;
 
-function copyFor(state: TokenResolveResponseDto['state']): { title: string; body: string } {
+function lookupCopyFor(state: TokenResolveResponseDto['state']): { title: string; body: string } {
   switch (state) {
     case 'VALID':
       return { title: t.validTitle, body: t.validBody };
@@ -20,6 +28,8 @@ function copyFor(state: TokenResolveResponseDto['state']): { title: string; body
       return { title: t.expiredTitle, body: t.expiredBody };
     case 'REVOKED':
       return { title: t.revokedTitle, body: t.revokedBody };
+    case 'REGISTERED':
+      return { title: t.registeredTitle, body: t.registeredBody };
     case 'INVALID':
       return { title: t.invalidTitle, body: t.invalidBody };
   }
@@ -27,13 +37,28 @@ function copyFor(state: TokenResolveResponseDto['state']): { title: string; body
 
 export default function InvitationLookupPage() {
   const params = useParams<{ token: string }>();
+  const router = useRouter();
   const [result, setResult] = useState<TokenResolveResponseDto | null>(null);
+  const [registered, setRegistered] = useState<RegisterVisitorResponseDto | null>(null);
+
+  const [fullName, setFullName] = useState('');
+  const [documentType, setDocumentType] = useState<DocumentType | ''>('');
+  const [documentNumber, setDocumentNumber] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [phone, setPhone] = useState('');
+  const [vehiclePlate, setVehiclePlate] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     resolveInvitationToken(params.token)
       .then((response) => {
-        if (!cancelled) setResult(response);
+        if (cancelled) return;
+        setResult(response);
+        if (response.visitorName) setFullName(response.visitorName);
+        if (response.vehiclePlate) setVehiclePlate(response.vehiclePlate);
       })
       .catch(() => {
         if (!cancelled) setResult({ state: 'INVALID' });
@@ -43,39 +68,186 @@ export default function InvitationLookupPage() {
     };
   }, [params.token]);
 
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!consentAccepted) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const response = await registerVisitor(params.token, {
+        fullName,
+        documentType: documentType || undefined,
+        documentNumber: documentType ? documentNumber : undefined,
+        dateOfBirth: dateOfBirth || undefined,
+        phone: phone || undefined,
+        vehiclePlate: vehiclePlate || undefined,
+        consentAccepted: true,
+      });
+      setRegistered(response);
+      const passPath = new URL(response.passUrl).pathname;
+      router.push(passPath);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : tr.errorGeneric);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const registration = result?.registration;
+  const canRegister = result?.state === 'VALID' || result?.state === 'NOT_ACTIVE_YET';
+
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-xl font-bold text-slate-900">{t.title}</h1>
 
         {!result && <p className="mt-4 text-sm text-slate-500">{t.loading}</p>}
 
-        {result && (
+        {result && !canRegister && (
           <div className="mt-4">
-            <p className="text-lg font-semibold text-slate-900">{copyFor(result.state).title}</p>
-            <p className="mt-1 text-sm text-slate-600">{copyFor(result.state).body}</p>
-
-            {(result.state === 'VALID' || result.state === 'NOT_ACTIVE_YET') && (
-              <dl className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">{t.organization}</dt>
-                  <dd className="font-medium text-slate-900">{result.organizationName}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">{t.unit}</dt>
-                  <dd className="font-medium text-slate-900">{result.unitLabel}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="shrink-0 text-slate-500">{t.validity}</dt>
-                  <dd className="text-right font-medium text-slate-900">
-                    {formatInTimeZone(result.validFrom!, result.organizationTimezone!)} —{' '}
-                    {formatInTimeZone(result.validUntil!, result.organizationTimezone!)}
-                  </dd>
-                </div>
-              </dl>
-            )}
+            <p className="text-lg font-semibold text-slate-900">
+              {lookupCopyFor(result.state).title}
+            </p>
+            <p className="mt-1 text-sm text-slate-600">{lookupCopyFor(result.state).body}</p>
           </div>
         )}
+
+        {result && canRegister && !registered && (
+          <div className="mt-4">
+            <dl className="flex flex-col gap-2 border-b border-slate-100 pb-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">{t.organization}</dt>
+                <dd className="font-medium text-slate-900">{result.organizationName}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">{t.unit}</dt>
+                <dd className="font-medium text-slate-900">{result.unitLabel}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="shrink-0 text-slate-500">{t.validity}</dt>
+                <dd className="text-right font-medium text-slate-900">
+                  {formatInTimeZone(result.validFrom!, result.organizationTimezone!)} —{' '}
+                  {formatInTimeZone(result.validUntil!, result.organizationTimezone!)}
+                </dd>
+              </div>
+            </dl>
+
+            <h2 className="mt-4 text-base font-semibold text-slate-900">{tr.formTitle}</h2>
+            {result.visitorName && (
+              <p className="mt-1 text-xs text-slate-500">
+                {tr.residentNote} <span className="font-medium">{result.visitorName}</span>
+              </p>
+            )}
+
+            <form
+              onSubmit={(event) => void handleSubmit(event)}
+              className="mt-4 flex flex-col gap-4"
+            >
+              <FormField label={tr.fullNameLabel} htmlFor="fullName">
+                <input
+                  id="fullName"
+                  required
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  className={inputClassName}
+                />
+              </FormField>
+
+              {registration?.requireVisitorDocument && (
+                <>
+                  <FormField label={tr.documentTypeLabel} htmlFor="documentType">
+                    <select
+                      id="documentType"
+                      required
+                      value={documentType}
+                      onChange={(event) => setDocumentType(event.target.value as DocumentType)}
+                      className={inputClassName}
+                    >
+                      <option value="" disabled>
+                        {tr.documentTypeLabel}
+                      </option>
+                      <option value="CEDULA">{tr.documentTypeCedula}</option>
+                      <option value="PASSPORT">{tr.documentTypePassport}</option>
+                      <option value="RESIDENCY_DOCUMENT">{tr.documentTypeResidency}</option>
+                      <option value="OTHER">{tr.documentTypeOther}</option>
+                    </select>
+                  </FormField>
+                  <FormField label={tr.documentNumberLabel} htmlFor="documentNumber">
+                    <input
+                      id="documentNumber"
+                      required
+                      value={documentNumber}
+                      onChange={(event) => setDocumentNumber(event.target.value)}
+                      className={inputClassName}
+                    />
+                  </FormField>
+                </>
+              )}
+
+              {registration?.requireVisitorDateOfBirth && (
+                <FormField label={tr.dateOfBirthLabel} htmlFor="dateOfBirth">
+                  <input
+                    id="dateOfBirth"
+                    type="date"
+                    required
+                    value={dateOfBirth}
+                    onChange={(event) => setDateOfBirth(event.target.value)}
+                    className={inputClassName}
+                  />
+                </FormField>
+              )}
+
+              {registration?.requireVisitorPhone && (
+                <FormField label={tr.phoneLabel} htmlFor="phone">
+                  <input
+                    id="phone"
+                    required
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    className={inputClassName}
+                  />
+                </FormField>
+              )}
+
+              {registration?.allowVehiclePlate && (
+                <FormField
+                  label={`${tr.vehiclePlateLabel} (${tr.optional})`}
+                  htmlFor="vehiclePlate"
+                >
+                  <input
+                    id="vehiclePlate"
+                    value={vehiclePlate}
+                    onChange={(event) => setVehiclePlate(event.target.value)}
+                    className={inputClassName}
+                  />
+                </FormField>
+              )}
+
+              <label className="flex items-start gap-2 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  required
+                  checked={consentAccepted}
+                  onChange={(event) => setConsentAccepted(event.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>{tr.consentLabel}</span>
+              </label>
+
+              {error && (
+                <p role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
+              <Button type="submit" disabled={submitting || !consentAccepted}>
+                {submitting ? tr.submitting : tr.submitButton}
+              </Button>
+            </form>
+          </div>
+        )}
+
+        {registered && <p className="mt-4 text-sm text-slate-500">{tr.successRedirecting}</p>}
       </div>
     </main>
   );

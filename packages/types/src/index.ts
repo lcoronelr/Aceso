@@ -4,3 +4,4 @@ export * from './auth.js';
 export * from './pagination.js';
 export * from './residential.js';
 export * from './invitations.js';
+export * from './access-pass.js';

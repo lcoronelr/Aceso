@@ -1,15 +1,18 @@
 # API Conventions
 
-> **Phase 4 status:** `/api/v1/auth/*` (including `activate`), a minimal
+> **Phase 5 status:** `/api/v1/auth/*` (including `activate`), a minimal
 > `/api/v1/organizations/:organizationId/members` resource, and
 > `/api/v1/organizations/:organizationId/units`, `/residents`, `/gates`,
 > `/guards` (with nested assignment routes) and `/api/v1/me/units` /
 > `/api/v1/me/gates` (Phase 3) are implemented. As of Phase 4,
 > `/api/v1/me/invitations` (list/create/detail/revoke) and the public
-> `/api/v1/invitations/resolve/:token` are also implemented.
-> `GET /health` and `GET /health/ready` stay unprefixed (Phase 1). Every
-> other resource group below is the agreed convention for the phase that
-> implements it.
+> `/api/v1/invitations/resolve/:token` are also implemented. As of
+> Phase 5, `POST /api/v1/invitations/:token/register` (public),
+> `GET /api/v1/access-passes/resolve/:token` (public), and
+> `POST /api/v1/me/invitations/:invitationId/pass/revoke` (owner-only)
+> are also implemented. `GET /health` and `GET /health/ready` stay
+> unprefixed (Phase 1). Every other resource group below is the agreed
+> convention for the phase that implements it.
 
 ## Versioning
 
@@ -24,15 +27,15 @@ ship as `/api/v2` rather than mutating v1 behavior in place.
 /me            implemented (units, gates — self-service only)
 /units         implemented
 /residents     implemented
-/visitors      Phase 5
-/invitations   implemented (/me/invitations + public /invitations/resolve/:token)
-/access-passes Phase 5
+/visitors      no standalone resource — visitors are created only via /invitations/:token/register (Phase 5)
+/invitations   implemented (/me/invitations + public /invitations/resolve/:token + public /invitations/:token/register)
+/access-passes implemented (public /access-passes/resolve/:token; revoke lives under /me/invitations/:invitationId/pass/revoke)
 /access-events Phase 6
 /gates         implemented
 /guards        implemented
 /devices       Phase 6
 /vehicles      Phase 8
-/policies      Phase 5+
+/policies      Phase 5+ (read via resolved invitation/registration responses; no standalone admin-facing policy CRUD endpoint yet)
 /audit         not exposed via API yet — recorded, queried only via DB
 /notifications Phase 7
 ```
@@ -118,48 +121,53 @@ readable by JavaScript. Every route requires a valid session by default —
 `JwtAuthGuard` is registered globally — unless explicitly marked
 `@Public()`. Visitor-facing endpoints are token-in-URL-path
 authenticated (the opaque invitation/pass token itself) and require no
-account — `GET /invitations/resolve/:token` (Phase 4) is the first of
-these; visitor registration and pass display land in Phase 5.
+account: `GET /invitations/resolve/:token` (Phase 4),
+`POST /invitations/:token/register`, and
+`GET /access-passes/resolve/:token` (both Phase 5) are all `@Public()`.
+Guard scanning/redemption endpoints remain Phase 6 scope.
 
-### Implemented endpoints (Phase 2 + Phase 3 + Phase 4)
+### Implemented endpoints (Phase 2 + Phase 3 + Phase 4 + Phase 5)
 
-| Method   | Path                                                                          | Auth                                            | Notes                                                                                                                                    |
-| -------- | ----------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/v1/auth/login`                                                          | Public, rate-limited                            | Body: `{ email, password }`. Sets refresh cookie.                                                                                        |
-| `POST`   | `/api/v1/auth/refresh`                                                        | Public, rate-limited, requires trusted `Origin` | Reads refresh cookie, rotates it.                                                                                                        |
-| `POST`   | `/api/v1/auth/activate`                                                       | Public, rate-limited                            | Body: `{ token, password }`. One-time; `204` on success.                                                                                 |
-| `POST`   | `/api/v1/auth/logout`                                                         | Bearer access token                             | Revokes the current session.                                                                                                             |
-| `POST`   | `/api/v1/auth/logout-all`                                                     | Bearer access token                             | Revokes every session for the user.                                                                                                      |
-| `GET`    | `/api/v1/auth/me`                                                             | Bearer access token                             | Current user + active memberships.                                                                                                       |
-| `GET`    | `/api/v1/organizations/:organizationId/members`                               | Bearer, `ORGANIZATION_ADMIN` in that org        | Lists members.                                                                                                                           |
-| `GET`    | `/api/v1/organizations/:organizationId/members/:membershipId`                 | Bearer, admin or self                           | Single member.                                                                                                                           |
-| `GET`    | `/api/v1/organizations/:organizationId/units`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                           |
-| `POST`   | `/api/v1/organizations/:organizationId/units`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Audits `UNIT_CREATED`.                                                                                                                   |
-| `GET`    | `/api/v1/organizations/:organizationId/units/:unitId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Includes active residents.                                                                                                               |
-| `PATCH`  | `/api/v1/organizations/:organizationId/units/:unitId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Audits `UNIT_UPDATED`.                                                                                                                   |
-| `POST`   | `/api/v1/organizations/:organizationId/units/:unitId/residents`               | Bearer, `ORGANIZATION_ADMIN`                    | Assigns a resident to a unit. Audits `RESIDENT_ASSIGNED_TO_UNIT`.                                                                        |
-| `DELETE` | `/api/v1/organizations/:organizationId/units/:unitId/residents/:membershipId` | Bearer, `ORGANIZATION_ADMIN`                    | Soft-removes (status `INACTIVE`). Audits `RESIDENT_REMOVED_FROM_UNIT`.                                                                   |
-| `GET`    | `/api/v1/organizations/:organizationId/residents`                             | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                           |
-| `POST`   | `/api/v1/organizations/:organizationId/residents`                             | Bearer, `ORGANIZATION_ADMIN`                    | Provisions a resident (+ optional unit assignment). Audits `RESIDENT_MEMBERSHIP_CREATED` (+ `USER_ACTIVATION_CREATED` if a new account). |
-| `GET`    | `/api/v1/organizations/:organizationId/residents/:membershipId`               | Bearer, `ORGANIZATION_ADMIN`                    | Single resident membership + assigned units.                                                                                             |
-| `PATCH`  | `/api/v1/organizations/:organizationId/residents/:membershipId`               | Bearer, `ORGANIZATION_ADMIN`                    | Status only. Audits `RESIDENT_MEMBERSHIP_UPDATED`.                                                                                       |
-| `GET`    | `/api/v1/organizations/:organizationId/gates`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                           |
-| `POST`   | `/api/v1/organizations/:organizationId/gates`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Audits `GATE_CREATED`.                                                                                                                   |
-| `GET`    | `/api/v1/organizations/:organizationId/gates/:gateId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Includes active guards.                                                                                                                  |
-| `PATCH`  | `/api/v1/organizations/:organizationId/gates/:gateId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Audits `GATE_UPDATED`.                                                                                                                   |
-| `POST`   | `/api/v1/organizations/:organizationId/gates/:gateId/guards`                  | Bearer, `ORGANIZATION_ADMIN`                    | Assigns a guard to a gate. Audits `GUARD_ASSIGNED_TO_GATE`.                                                                              |
-| `DELETE` | `/api/v1/organizations/:organizationId/gates/:gateId/guards/:membershipId`    | Bearer, `ORGANIZATION_ADMIN`                    | Soft-removes. Audits `GUARD_REMOVED_FROM_GATE`.                                                                                          |
-| `GET`    | `/api/v1/organizations/:organizationId/guards`                                | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                           |
-| `POST`   | `/api/v1/organizations/:organizationId/guards`                                | Bearer, `ORGANIZATION_ADMIN`                    | Provisions a guard (+ optional gate assignment). Audits `GUARD_MEMBERSHIP_CREATED` (+ `USER_ACTIVATION_CREATED` if a new account).       |
-| `GET`    | `/api/v1/organizations/:organizationId/guards/:membershipId`                  | Bearer, `ORGANIZATION_ADMIN`                    | Single guard membership + assigned gates.                                                                                                |
-| `PATCH`  | `/api/v1/organizations/:organizationId/guards/:membershipId`                  | Bearer, `ORGANIZATION_ADMIN`                    | Status only. Audits `GUARD_MEMBERSHIP_UPDATED`.                                                                                          |
-| `GET`    | `/api/v1/me/units`                                                            | Bearer, any role                                | Caller's own active unit memberships only.                                                                                               |
-| `GET`    | `/api/v1/me/gates`                                                            | Bearer, any role                                | Caller's own active gate assignments only.                                                                                               |
-| `GET`    | `/api/v1/me/invitations`                                                      | Bearer, any role                                | Caller's own invitations only. Paginated; `status` (effective status set).                                                               |
-| `POST`   | `/api/v1/me/invitations`                                                      | Bearer, rate-limited (20/5 min per user)        | Requires ACTIVE `ResidentUnitMembership` for the unit. Policy-enforced. Audits `INVITATION_CREATED`.                                     |
-| `GET`    | `/api/v1/me/invitations/:invitationId`                                        | Bearer, owner only                              | 404 if not the caller's own invitation.                                                                                                  |
-| `POST`   | `/api/v1/me/invitations/:invitationId/revoke`                                 | Bearer, owner only                              | Idempotent if already revoked; 409 if already REGISTERED. Audits `INVITATION_REVOKED`.                                                   |
-| `GET`    | `/api/v1/invitations/resolve/:token`                                          | Public, rate-limited (30/5 min per IP)          | Always `200`; see the `state` field. No account, no internal ids.                                                                        |
+| Method   | Path                                                                          | Auth                                            | Notes                                                                                                                                                                           |
+| -------- | ----------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/auth/login`                                                          | Public, rate-limited                            | Body: `{ email, password }`. Sets refresh cookie.                                                                                                                               |
+| `POST`   | `/api/v1/auth/refresh`                                                        | Public, rate-limited, requires trusted `Origin` | Reads refresh cookie, rotates it.                                                                                                                                               |
+| `POST`   | `/api/v1/auth/activate`                                                       | Public, rate-limited                            | Body: `{ token, password }`. One-time; `204` on success.                                                                                                                        |
+| `POST`   | `/api/v1/auth/logout`                                                         | Bearer access token                             | Revokes the current session.                                                                                                                                                    |
+| `POST`   | `/api/v1/auth/logout-all`                                                     | Bearer access token                             | Revokes every session for the user.                                                                                                                                             |
+| `GET`    | `/api/v1/auth/me`                                                             | Bearer access token                             | Current user + active memberships.                                                                                                                                              |
+| `GET`    | `/api/v1/organizations/:organizationId/members`                               | Bearer, `ORGANIZATION_ADMIN` in that org        | Lists members.                                                                                                                                                                  |
+| `GET`    | `/api/v1/organizations/:organizationId/members/:membershipId`                 | Bearer, admin or self                           | Single member.                                                                                                                                                                  |
+| `GET`    | `/api/v1/organizations/:organizationId/units`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                                                                  |
+| `POST`   | `/api/v1/organizations/:organizationId/units`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Audits `UNIT_CREATED`.                                                                                                                                                          |
+| `GET`    | `/api/v1/organizations/:organizationId/units/:unitId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Includes active residents.                                                                                                                                                      |
+| `PATCH`  | `/api/v1/organizations/:organizationId/units/:unitId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Audits `UNIT_UPDATED`.                                                                                                                                                          |
+| `POST`   | `/api/v1/organizations/:organizationId/units/:unitId/residents`               | Bearer, `ORGANIZATION_ADMIN`                    | Assigns a resident to a unit. Audits `RESIDENT_ASSIGNED_TO_UNIT`.                                                                                                               |
+| `DELETE` | `/api/v1/organizations/:organizationId/units/:unitId/residents/:membershipId` | Bearer, `ORGANIZATION_ADMIN`                    | Soft-removes (status `INACTIVE`). Audits `RESIDENT_REMOVED_FROM_UNIT`.                                                                                                          |
+| `GET`    | `/api/v1/organizations/:organizationId/residents`                             | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                                                                  |
+| `POST`   | `/api/v1/organizations/:organizationId/residents`                             | Bearer, `ORGANIZATION_ADMIN`                    | Provisions a resident (+ optional unit assignment). Audits `RESIDENT_MEMBERSHIP_CREATED` (+ `USER_ACTIVATION_CREATED` if a new account).                                        |
+| `GET`    | `/api/v1/organizations/:organizationId/residents/:membershipId`               | Bearer, `ORGANIZATION_ADMIN`                    | Single resident membership + assigned units.                                                                                                                                    |
+| `PATCH`  | `/api/v1/organizations/:organizationId/residents/:membershipId`               | Bearer, `ORGANIZATION_ADMIN`                    | Status only. Audits `RESIDENT_MEMBERSHIP_UPDATED`.                                                                                                                              |
+| `GET`    | `/api/v1/organizations/:organizationId/gates`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                                                                  |
+| `POST`   | `/api/v1/organizations/:organizationId/gates`                                 | Bearer, `ORGANIZATION_ADMIN`                    | Audits `GATE_CREATED`.                                                                                                                                                          |
+| `GET`    | `/api/v1/organizations/:organizationId/gates/:gateId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Includes active guards.                                                                                                                                                         |
+| `PATCH`  | `/api/v1/organizations/:organizationId/gates/:gateId`                         | Bearer, `ORGANIZATION_ADMIN`                    | Audits `GATE_UPDATED`.                                                                                                                                                          |
+| `POST`   | `/api/v1/organizations/:organizationId/gates/:gateId/guards`                  | Bearer, `ORGANIZATION_ADMIN`                    | Assigns a guard to a gate. Audits `GUARD_ASSIGNED_TO_GATE`.                                                                                                                     |
+| `DELETE` | `/api/v1/organizations/:organizationId/gates/:gateId/guards/:membershipId`    | Bearer, `ORGANIZATION_ADMIN`                    | Soft-removes. Audits `GUARD_REMOVED_FROM_GATE`.                                                                                                                                 |
+| `GET`    | `/api/v1/organizations/:organizationId/guards`                                | Bearer, `ORGANIZATION_ADMIN`                    | Paginated; `search`, `status`.                                                                                                                                                  |
+| `POST`   | `/api/v1/organizations/:organizationId/guards`                                | Bearer, `ORGANIZATION_ADMIN`                    | Provisions a guard (+ optional gate assignment). Audits `GUARD_MEMBERSHIP_CREATED` (+ `USER_ACTIVATION_CREATED` if a new account).                                              |
+| `GET`    | `/api/v1/organizations/:organizationId/guards/:membershipId`                  | Bearer, `ORGANIZATION_ADMIN`                    | Single guard membership + assigned gates.                                                                                                                                       |
+| `PATCH`  | `/api/v1/organizations/:organizationId/guards/:membershipId`                  | Bearer, `ORGANIZATION_ADMIN`                    | Status only. Audits `GUARD_MEMBERSHIP_UPDATED`.                                                                                                                                 |
+| `GET`    | `/api/v1/me/units`                                                            | Bearer, any role                                | Caller's own active unit memberships only.                                                                                                                                      |
+| `GET`    | `/api/v1/me/gates`                                                            | Bearer, any role                                | Caller's own active gate assignments only.                                                                                                                                      |
+| `GET`    | `/api/v1/me/invitations`                                                      | Bearer, any role                                | Caller's own invitations only. Paginated; `status` (effective status set).                                                                                                      |
+| `POST`   | `/api/v1/me/invitations`                                                      | Bearer, rate-limited (20/5 min per user)        | Requires ACTIVE `ResidentUnitMembership` for the unit. Policy-enforced. Audits `INVITATION_CREATED`.                                                                            |
+| `GET`    | `/api/v1/me/invitations/:invitationId`                                        | Bearer, owner only                              | 404 if not the caller's own invitation.                                                                                                                                         |
+| `POST`   | `/api/v1/me/invitations/:invitationId/revoke`                                 | Bearer, owner only                              | Idempotent if already revoked; 409 if already REGISTERED. Audits `INVITATION_REVOKED`.                                                                                          |
+| `GET`    | `/api/v1/invitations/resolve/:token`                                          | Public, rate-limited (30/5 min per IP)          | Always `200`; see the `state` field. No account, no internal ids.                                                                                                               |
+| `POST`   | `/api/v1/invitations/:token/register`                                         | Public, rate-limited (10/5 min per IP)          | Registers a visitor + creates the AccessPass. Body policy-validated per org. 409 if already REGISTERED. Audits `VISITOR_REGISTERED`, `ACCESS_PASS_CREATED`, `CONSENT_ACCEPTED`. |
+| `GET`    | `/api/v1/access-passes/resolve/:token`                                        | Public, rate-limited (30/5 min per IP)          | Always `200`; see the `state` field. Same enumeration-safe shape as invitation resolve, plus `visitorName`.                                                                     |
+| `POST`   | `/api/v1/me/invitations/:invitationId/pass/revoke`                            | Bearer, owner only                              | Idempotent if already revoked; 409 if pass is USED; 404 if no pass yet or not the caller's invitation. Audits `ACCESS_PASS_REVOKED`.                                            |
 
 Provisioning responses (`POST .../residents`, `POST .../guards`) include
 an `activation` object with `activationUrl` **only** when
@@ -187,15 +195,99 @@ hash is persisted and it can't be re-derived. See
   "unitLabel": "Casa 34",
   "type": "DAY_PASS",
   "validFrom": "2026-08-20T14:00:00.000Z",
+  "validUntil": "2026-08-20T20:00:00.000Z",
+  "visitorName": "Visitante Demo",
+  "vehiclePlate": null,
+  "registration": {
+    "requireVisitorDocument": true,
+    "requireVisitorDateOfBirth": false,
+    "requireVisitorPhone": false,
+    "allowVehiclePlate": true
+  }
+}
+```
+
+`state` is one of `VALID`, `NOT_ACTIVE_YET`, `EXPIRED`, `REVOKED`,
+`REGISTERED` (Phase 5), `INVALID`. Every field except `state` is omitted
+when `state` is `INVALID` — a token that doesn't exist, is malformed, or
+belongs to a different organization is indistinguishable from the
+outside; see
+[security.md](./security.md#enumeration-safe-token-resolution) for why.
+`visitorName` and `vehiclePlate` echo the resident-provided values from
+the invitation (context for the registration form, never a verified
+identity); `registration` is present only when `state` is `VALID` or
+`NOT_ACTIVE_YET` — see
+[security.md "Registration policy disclosure"](./security.md#registration-policy-disclosure).
+When `state` is `REGISTERED`, no raw AccessPass token is or can be
+included — see
+[security.md "Pass-view credential"](./security.md#pass-view-credential).
+
+### Visitor registration
+
+`POST /invitations/:token/register` — body fields depend on the
+resolved invitation's `registration` policy flags (all optional unless
+required by policy):
+
+```json
+{
+  "fullName": "Ana Visitante",
+  "documentType": "CEDULA",
+  "documentNumber": "001-010190-0001A",
+  "dateOfBirth": "1990-01-01",
+  "phone": "+505 8888 0000",
+  "vehiclePlate": "M123456",
+  "consentAccepted": true
+}
+```
+
+`consentAccepted` must be the literal boolean `true` — omitting it or
+sending `false` both fail validation (`VALIDATION_ERROR`), so consent
+can never be implied by a missing field. Response, on success (`201`):
+
+```json
+{
+  "visitorName": "Ana Visitante",
+  "organizationName": "Residencial Demo Managua",
+  "organizationTimezone": "America/Managua",
+  "unitLabel": "Casa 34",
+  "type": "DAY_PASS",
+  "status": "ACTIVE",
+  "validFrom": "2026-08-20T14:00:00.000Z",
+  "validUntil": "2026-08-20T20:00:00.000Z",
+  "passUrl": "https://app.example.com/p/{opaqueAccessPassToken}"
+}
+```
+
+`passUrl` is the **only** place the raw AccessPass token is ever
+returned — see
+[security.md "AccessPass token & QR strategy"](./security.md#accesspass-token--qr-strategy).
+`status` is the pass's effective status at creation time
+(`ACTIVE` or `NOT_ACTIVE_YET`, depending on whether `validFrom` has
+already arrived).
+
+### Access-pass resolution response
+
+`GET /access-passes/resolve/:token` always returns `200`, the same
+enumeration-safe shape as invitation resolution:
+
+```json
+{
+  "state": "VALID",
+  "organizationName": "Residencial Demo Managua",
+  "organizationTimezone": "America/Managua",
+  "unitLabel": "Casa 34",
+  "visitorName": "Ana Visitante",
+  "type": "DAY_PASS",
+  "validFrom": "2026-08-20T14:00:00.000Z",
   "validUntil": "2026-08-20T20:00:00.000Z"
 }
 ```
 
 `state` is one of `VALID`, `NOT_ACTIVE_YET`, `EXPIRED`, `REVOKED`,
-`INVALID`. Every field except `state` is omitted when `state` is
-`INVALID` — a token that doesn't exist, is malformed, or belongs to a
-different organization is indistinguishable from the outside; see
-[security.md](./security.md#enumeration-safe-token-resolution) for why.
+`USED`, `INVALID`. This is the only public endpoint that returns
+`visitorName` alongside pass details — it's what the visitor's own QR
+page (`/p/[token]`) renders; no document, date-of-birth, or phone data
+is ever included.
 
 ### Auth-specific error codes
 
@@ -203,19 +295,33 @@ different organization is indistinguishable from the outside; see
 `AUTH_SESSION_REVOKED`, `AUTH_REFRESH_TOKEN_INVALID`,
 `AUTH_REFRESH_TOKEN_REUSE_DETECTED`, `AUTH_RATE_LIMITED`,
 `AUTH_ORIGIN_MISMATCH`, `AUTH_ACTIVATION_TOKEN_INVALID`, `FORBIDDEN_ROLE`,
-`FORBIDDEN_TENANT`, `CONFLICT`, `INVITATION_POLICY_VIOLATION` — all
-defined in `packages/types` (`ErrorCode`) and thrown via typed
+`FORBIDDEN_TENANT`, `CONFLICT`, `INVITATION_POLICY_VIOLATION`,
+`INVITATION_REGISTRATION_INVALID`, `VISITOR_REGISTRATION_POLICY_VIOLATION`
+— all defined in `packages/types` (`ErrorCode`) and thrown via typed
 `AppException` subclasses in
 `apps/api/src/common/exceptions/app-exception.ts`, so a client can branch
 on `error.code` without parsing `error.message`. `CONFLICT` (HTTP 409) is
 used for a duplicate unit/gate code within an organization, for
 re-provisioning a user who already has an active membership in that
-organization, and for revoking an invitation that has already reached
-`REGISTERED`. `INVITATION_POLICY_VIOLATION` (HTTP 400) is used when a
-creation request violates the organization's `OrganizationPolicy` limits
-(duration, how-far-in-advance, day-pass/vehicle-plate allowance, or
-max-active-invitations-per-resident) — see
-[database.md](./database.md#organizationpolicy--implemented-phase-4-invitation-fields-only).
+organization, for revoking an invitation that has already reached
+`REGISTERED`, for registering an already-`REGISTERED` invitation a
+second time (including the losing side of a concurrent double
+registration — see
+[security.md "Registration transaction & concurrency"](./security.md#registration-transaction--concurrency)),
+and for revoking an already-`USED` access pass. `INVITATION_POLICY_VIOLATION`
+(HTTP 400) is used when a creation request violates the organization's
+`OrganizationPolicy` limits (duration, how-far-in-advance,
+day-pass/vehicle-plate allowance, or max-active-invitations-per-resident)
+— see
+[database.md](./database.md#organizationpolicy--implemented-phase-4-invitation-fields--phase-5-visitor-fields).
+`INVITATION_REGISTRATION_INVALID` (HTTP 400) collapses
+not-found/expired/revoked/not-active-yet into one rejection for
+`POST /invitations/:token/register` — see
+[security.md "Registration re-validation"](./security.md#registration-re-validation).
+`VISITOR_REGISTRATION_POLICY_VIOLATION` (HTTP 400) is used when the
+registration body is missing a field the organization's policy requires
+(document, date of birth, phone) or includes a vehicle plate the policy
+doesn't collect.
 
 ## OpenAPI
 

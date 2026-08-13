@@ -6,22 +6,31 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phases 0–4 are complete.** Foundation (monorepo/tooling/CI), then
+**Phases 0–5 are complete.** Foundation (monorepo/tooling/CI), then
 authentication, `OrganizationMembership`-based authorization, and tenant
 isolation (Phase 2), then the residential structure — units, gates,
 resident/guard-to-unit/gate relationships, admin-controlled user
 provisioning with one-time account activation, resident/guard
 self-service (`/me/units`, `/me/gates`), and the first real admin UI in
-`apps/web` (Phase 3). Phase 4 adds resident-created visitor invitations:
+`apps/web` (Phase 3). Phase 4 added resident-created visitor invitations:
 a secure, opaque registration link a resident can share, a public
-token-resolution endpoint (the foundation Phase 5 builds visitor
-registration on top of), server-enforced per-organization invitation
+token-resolution endpoint, server-enforced per-organization invitation
 policy, and the first resident-facing UI (`apps/web/src/app/resident`).
-Visitor self-registration and QR access-pass issuance begin in Phase 5
-and are intentionally not implemented yet — opening a shared invitation
-link today only shows its status, never a registration form. All of the
-above is covered by automated tests running against a real, dedicated
-test database (see [database.md](./database.md) and
+Phase 5 builds visitor self-registration on top of that link: a visitor
+who opens it completes a policy-driven registration form, the server
+re-validates the invitation from scratch, an organization-scoped
+`Visitor` (and `VisitorIdentity` when a document is required) is
+created or safely reused, consent is recorded, the invitation
+atomically transitions to `REGISTERED`, and exactly one `AccessPass` —
+with its own, completely separate opaque token — is created and shown
+to the visitor as a QR code (`apps/web/src/app/p/[token]`). The
+resident sees the registered state and can revoke the resulting pass.
+See [Visitor registration flow](#visitor-registration-flow-phase-5)
+below. Guard scanning, entry confirmation, and access-event redemption
+remain Phase 6 scope — the `AccessPass.useCount` column exists but
+nothing increments it yet. All of the above is covered by automated
+tests running against a real, dedicated test database (see
+[database.md](./database.md) and
 [security.md](./security.md#time-handling)), not mocks. See
 [Development phases](#development-phases) below.
 
@@ -142,12 +151,12 @@ docs/
   api.md
 
 tests/
-  e2e/                  Playwright critical-path suite (Phase 4) — local-only, not yet in CI; see tests/e2e/README.md
+  e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5) — local-only, not yet in CI; see tests/e2e/README.md
 
 .github/workflows/      CI (ci.yml)
 Jenkinsfile              Alternative CI/CD reference implementation
 docker-compose.yml       Local Postgres + Redis + MinIO
-PROMPT.md                 Full unabridged engineering specification
+docs/MASTER_SPEC.md      Full unabridged engineering specification
 ```
 
 This matches the structure suggested in the spec, with one intentional
@@ -158,6 +167,32 @@ Phase 1 and is populated starting Phase 4, once there was a real
 user-facing flow (resident invitation creation) worth driving through a
 browser — see [tests/e2e/README.md](../tests/e2e/README.md) for why it
 isn't wired into CI yet.
+
+## Visitor registration flow (Phase 5)
+
+```mermaid
+flowchart LR
+    Invitation[Invitation<br/>PENDING_REGISTRATION] -->|visitor opens /i/token,<br/>submits registration form| Registration[Visitor Registration<br/>server re-validates everything]
+    Registration -->|find-by-documentLookupHash,<br/>else create| Visitor[Visitor<br/>+ VisitorIdentity]
+    Registration -->|records| Consent[ConsentRecord<br/>DATA_PROCESSING, versioned]
+    Registration -->|atomic transaction,<br/>invitation claimed first| AccessPass[AccessPass<br/>separate opaque token]
+    Registration -.->|transitions| InvitationRegistered[Invitation<br/>REGISTERED]
+    AccessPass -->|frontend renders| QR[QR code<br/>/p/token — URL only, no PII]
+
+    style Invitation fill:#e2e8f0
+    style InvitationRegistered fill:#dcfce7
+    style AccessPass fill:#dbeafe
+    style QR fill:#fef9c3
+```
+
+**Invitation token ≠ AccessPass token** — the diagram above deliberately
+shows two distinct token-bearing artifacts. The invitation's
+`registrationTokenHash` (Phase 4) authorizes reaching the registration
+form and submitting it exactly once; the `AccessPass`'s own
+`tokenHash` (Phase 5) is a freshly generated, unrelated credential that
+the QR encodes and that will authorize gate validation starting Phase 6. Neither is derived from the other, and only their hashes are ever
+persisted — see
+[security.md "AccessPass token & QR strategy"](./security.md#accesspass-token--qr-strategy).
 
 ## Entry-transaction concurrency (Phase 6 preview)
 
@@ -203,15 +238,15 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done |
 | 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                    |
 | 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                    |
-| **4** | **Resident invitations, invitation policy, public token resolution, resident UI — current phase, done**                                     |
-| 5     | Visitor registration and access-pass/QR generation                                                                                          |
+| 4     | Resident invitations, invitation policy, public token resolution, resident UI — done                                                        |
+| **5** | **Visitor registration and access-pass/QR generation — current phase, done**                                                                |
 | 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                      |
 | 7     | Access history, audit events, in-app notifications                                                                                          |
 | 8     | Recurring visitors                                                                                                                          |
 | 9     | Security hardening                                                                                                                          |
 | 10    | Staging pilot, real-device testing                                                                                                          |
 
-Work stops at the end of Phase 4 until explicitly told to continue.
+Work stops at the end of Phase 5 until explicitly told to continue.
 
 ## Related documents
 

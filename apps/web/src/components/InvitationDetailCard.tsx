@@ -2,8 +2,12 @@
 
 import { useState } from 'react';
 import { Button, StatusBadge, type StatusTone } from '@acceso/ui';
-import type { InvitationDto, InvitationEffectiveStatus } from '@acceso/types';
-import { revokeInvitation } from '@/lib/resources';
+import type {
+  AccessPassEffectiveStatus,
+  InvitationDto,
+  InvitationEffectiveStatus,
+} from '@acceso/types';
+import { revokeAccessPass, revokeInvitation } from '@/lib/resources';
 import { ApiError } from '@/lib/api';
 import { formatInTimeZone } from '@/lib/timezone';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -36,6 +40,29 @@ function statusLabel(status: InvitationEffectiveStatus): string {
   }
 }
 
+const PASS_STATUS_TONE: Record<AccessPassEffectiveStatus, StatusTone> = {
+  ACTIVE: 'authorized',
+  NOT_ACTIVE_YET: 'warning',
+  EXPIRED: 'neutral',
+  REVOKED: 'denied',
+  USED: 'neutral',
+};
+
+function passStatusLabel(status: AccessPassEffectiveStatus): string {
+  switch (status) {
+    case 'ACTIVE':
+      return t.passStatusActive;
+    case 'NOT_ACTIVE_YET':
+      return t.passStatusNotActiveYet;
+    case 'EXPIRED':
+      return t.passStatusExpired;
+    case 'REVOKED':
+      return t.passStatusRevoked;
+    case 'USED':
+      return t.passStatusUsed;
+  }
+}
+
 export interface InvitationDetailCardProps {
   invitation: InvitationDto;
   /** Only present immediately after creation — never re-derivable afterward. */
@@ -51,10 +78,14 @@ export function InvitationDetailCard({
   onRevoked,
 }: InvitationDetailCardProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmPassRevokeOpen, setConfirmPassRevokeOpen] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canRevoke = invitation.status !== 'REVOKED' && invitation.status !== 'REGISTERED';
+  const accessPass = invitation.accessPass;
+  const canRevokePass =
+    accessPass !== null && accessPass.status !== 'REVOKED' && accessPass.status !== 'USED';
 
   async function handleCopy() {
     if (!shareUrl) return;
@@ -99,6 +130,18 @@ export function InvitationDetailCard({
     }
   }
 
+  async function handleRevokePass() {
+    setError(null);
+    try {
+      const updatedPass = await revokeAccessPass(invitation.id);
+      onRevoked({ ...invitation, accessPass: updatedPass });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Error');
+    } finally {
+      setConfirmPassRevokeOpen(false);
+    }
+  }
+
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-6">
       <div className="flex items-start justify-between gap-3">
@@ -124,6 +167,29 @@ export function InvitationDetailCard({
       </dl>
 
       {invitation.status === 'REVOKED' && <p className="mt-4 text-sm text-red-700">{t.revoked}</p>}
+
+      {accessPass && (
+        <div className="mt-6 border-t border-slate-100 pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium text-slate-700">{t.passLabel}</p>
+            <StatusBadge
+              tone={PASS_STATUS_TONE[accessPass.status]}
+              label={passStatusLabel(accessPass.status)}
+            />
+          </div>
+          <p className="mt-1 text-sm text-slate-600">{t.passRegisteredNote}</p>
+          {accessPass.status === 'REVOKED' && (
+            <p className="mt-2 text-sm text-red-700">{t.passRevoked}</p>
+          )}
+          {canRevokePass && (
+            <div className="mt-3">
+              <Button type="button" variant="danger" onClick={() => setConfirmPassRevokeOpen(true)}>
+                {t.revokePassButton}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {shareUrl && (
         <div className="mt-6 border-t border-slate-100 pt-4">
@@ -167,6 +233,16 @@ export function InvitationDetailCard({
         cancelLabel={dictionary.resident.common.cancel}
         onConfirm={handleRevoke}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmPassRevokeOpen}
+        title={t.confirmRevokePassTitle}
+        body={t.confirmRevokePassBody}
+        confirmLabel={t.confirmRevokePassButton}
+        cancelLabel={dictionary.resident.common.cancel}
+        onConfirm={handleRevokePass}
+        onCancel={() => setConfirmPassRevokeOpen(false)}
       />
     </div>
   );

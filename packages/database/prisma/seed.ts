@@ -164,6 +164,96 @@ async function main(): Promise<void> {
     },
   });
 
+  // Visitor registration + access pass (Phase 5): a second demo
+  // invitation that's already REGISTERED, with its own Visitor,
+  // VisitorIdentity, ConsentRecord, and AccessPass — so the resident UI's
+  // "registered" state and the /p/[token] QR pass view both have
+  // something real to show immediately after `pnpm db:seed`, without
+  // requiring a manual registration first. Fixed raw pass token for the
+  // same reproducibility reason as DEMO_INVITATION_RAW_TOKEN above — a
+  // real pass token is always freshly CSPRNG-generated.
+  const DEMO_REGISTERED_INVITATION_RAW_TOKEN = 'demo-registered-invitation-token-do-not-use';
+  const DEMO_PASS_RAW_TOKEN = 'demo-access-pass-token-do-not-use-in-production';
+  const demoRegisteredValidFrom = new Date();
+  const demoRegisteredValidUntil = new Date(
+    demoRegisteredValidFrom.getTime() + 24 * 60 * 60 * 1000,
+  );
+
+  const demoVisitor = await prisma.visitor.upsert({
+    where: { id: 'demo-visitor-1' },
+    update: {},
+    create: {
+      id: 'demo-visitor-1',
+      organizationId: organization.id,
+      fullName: 'Carlos Visitante Demo',
+      phone: null,
+    },
+  });
+
+  await prisma.visitorIdentity.upsert({
+    where: { id: 'demo-visitor-identity-1' },
+    update: {},
+    create: {
+      id: 'demo-visitor-identity-1',
+      organizationId: organization.id,
+      visitorId: demoVisitor.id,
+      documentType: 'CEDULA',
+      documentNumberLast4: '9001',
+      documentLookupHash: null,
+      verificationStatus: 'SELF_REPORTED',
+    },
+  });
+
+  const demoRegisteredInvitation = await prisma.invitation.upsert({
+    where: { id: 'demo-invitation-registered-1' },
+    update: {},
+    create: {
+      id: 'demo-invitation-registered-1',
+      organizationId: organization.id,
+      unitId: casa34.id,
+      createdByUserId: resident.id,
+      visitorName: 'Carlos Visitante Demo',
+      type: 'DAY_PASS',
+      status: 'REGISTERED',
+      validFrom: demoRegisteredValidFrom,
+      validUntil: demoRegisteredValidUntil,
+      maxUses: null,
+      registrationTokenHash: hashToken(DEMO_REGISTERED_INVITATION_RAW_TOKEN),
+      registrationTokenExpiresAt: demoRegisteredValidUntil,
+      registeredAt: new Date(),
+    },
+  });
+
+  await prisma.consentRecord.upsert({
+    where: { id: 'demo-consent-1' },
+    update: {},
+    create: {
+      id: 'demo-consent-1',
+      organizationId: organization.id,
+      visitorId: demoVisitor.id,
+      invitationId: demoRegisteredInvitation.id,
+      consentType: 'DATA_PROCESSING',
+      policyVersion: 'phase5-placeholder-v1',
+    },
+  });
+
+  await prisma.accessPass.upsert({
+    where: { id: 'demo-access-pass-1' },
+    update: {},
+    create: {
+      id: 'demo-access-pass-1',
+      organizationId: organization.id,
+      invitationId: demoRegisteredInvitation.id,
+      visitorId: demoVisitor.id,
+      unitId: casa34.id,
+      status: 'ACTIVE',
+      tokenHash: hashToken(DEMO_PASS_RAW_TOKEN),
+      validFrom: demoRegisteredValidFrom,
+      validUntil: demoRegisteredValidUntil,
+      maxUses: null,
+    },
+  });
+
   console.warn(`Seeded organization "${organization.name}" (${organization.id}).`);
   console.warn(
     `Seeded users: ${superAdmin.email} (platform super admin), ${orgAdmin.email} (org admin), ` +
@@ -173,6 +263,10 @@ async function main(): Promise<void> {
   console.warn(
     `Seeded demo invitation. Resolve it at: ` +
       `GET /api/v1/invitations/resolve/${DEMO_INVITATION_RAW_TOKEN}`,
+  );
+  console.warn(
+    `Seeded demo REGISTERED invitation + access pass. Visitor form: /i/${DEMO_REGISTERED_INVITATION_RAW_TOKEN} ` +
+      `(already registered) — QR pass view: /p/${DEMO_PASS_RAW_TOKEN}`,
   );
 }
 

@@ -7,3 +7,4 @@ export * from './residents.js';
 export * from './guards.js';
 export * from './activation.js';
 export * from './invitations.js';
+export * from './visitor-registration.js';

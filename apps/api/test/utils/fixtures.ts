@@ -1,6 +1,26 @@
-import { hashPassword, hashToken } from '@acceso/security';
-import type { InvitationType, OrganizationRole, UserStatus } from '@acceso/database';
+import { hashIdentityLookup, hashPassword, hashToken } from '@acceso/security';
+import type {
+  AccessPassStatus,
+  DocumentType,
+  InvitationType,
+  OrganizationRole,
+  UserStatus,
+} from '@acceso/database';
 import type { PrismaService } from '../../src/prisma/prisma.service.js';
+
+/**
+ * Reads the same env var VisitorRegistrationService reads (via
+ * @acceso/config), so a fixture-created VisitorIdentity's
+ * documentLookupHash matches what the running app would compute for the
+ * same document — required for identity-reuse tests to be meaningful.
+ */
+function identityHashSecret(): string {
+  const secret = process.env.IDENTITY_HASH_SECRET;
+  if (!secret) {
+    throw new Error('IDENTITY_HASH_SECRET must be set to run these fixtures.');
+  }
+  return secret;
+}
 
 export const TEST_PASSWORD = 'Test-Password-123!';
 
@@ -160,4 +180,107 @@ export async function createInvitation(
       },
     })
     .then((invitation) => ({ invitation, rawToken }));
+}
+
+export async function createVisitor(
+  prisma: PrismaService,
+  organizationId: string,
+  overrides: { fullName?: string; phone?: string } = {},
+) {
+  return prisma.visitor.create({
+    data: {
+      organizationId,
+      fullName: overrides.fullName ?? 'Test Visitor',
+      phone: overrides.phone ?? null,
+    },
+  });
+}
+
+/**
+ * Computes the exact same documentLookupHash the running app would for
+ * this (organizationId, documentType, documentNumber) — see
+ * VisitorRegistrationService.computeDocumentLookupHash. Lets identity-
+ * reuse tests set up a pre-existing VisitorIdentity and then assert a
+ * real registration request against the same document reuses it.
+ */
+export function testDocumentLookupHash(
+  organizationId: string,
+  documentType: DocumentType,
+  documentNumber: string,
+): string {
+  const normalized = documentNumber.replace(/[\s.-]/g, '').toUpperCase();
+  return hashIdentityLookup(
+    identityHashSecret(),
+    `${organizationId}:${documentType}:${normalized}`,
+  );
+}
+
+export async function createVisitorIdentity(
+  prisma: PrismaService,
+  organizationId: string,
+  visitorId: string,
+  overrides: { documentType?: DocumentType; documentNumber?: string } = {},
+) {
+  const documentType = overrides.documentType ?? 'CEDULA';
+  const documentNumber = overrides.documentNumber ?? '001-010190-0001A';
+  const documentLookupHash = testDocumentLookupHash(organizationId, documentType, documentNumber);
+  const normalized = documentNumber.replace(/[\s.-]/g, '').toUpperCase();
+
+  return prisma.visitorIdentity.create({
+    data: {
+      organizationId,
+      visitorId,
+      documentType,
+      documentNumberLast4: normalized.slice(-4),
+      documentLookupHash,
+      verificationStatus: 'SELF_REPORTED',
+    },
+  });
+}
+
+export const TEST_PASS_RAW_TOKEN = 'test-raw-pass-token';
+
+/**
+ * Low-level direct-DB access-pass creation, for tests that need to set
+ * up a specific pass state (expired, revoked, used) without going
+ * through the full registration transaction.
+ */
+export async function createAccessPass(
+  prisma: PrismaService,
+  organizationId: string,
+  invitationId: string,
+  visitorId: string,
+  unitId: string,
+  overrides: {
+    rawToken?: string;
+    status?: AccessPassStatus;
+    validFrom?: Date;
+    validUntil?: Date;
+    maxUses?: number | null;
+    revokedAt?: Date | null;
+    revokedByUserId?: string | null;
+  } = {},
+) {
+  const now = new Date();
+  const validFrom = overrides.validFrom ?? new Date(now.getTime() - 60 * 60 * 1000);
+  const validUntil = overrides.validUntil ?? new Date(now.getTime() + 60 * 60 * 1000);
+  const rawToken = overrides.rawToken ?? `${TEST_PASS_RAW_TOKEN}-${unique('pass-token')}`;
+
+  return prisma.accessPass
+    .create({
+      data: {
+        organizationId,
+        invitationId,
+        visitorId,
+        unitId,
+        status: overrides.status ?? 'ACTIVE',
+        tokenHash: hashToken(rawToken),
+        validFrom,
+        validUntil,
+        maxUses: overrides.maxUses ?? 1,
+        revokedAt: overrides.revokedAt ?? null,
+        revokedByUserId: overrides.revokedByUserId ?? null,
+      },
+    })
+    .then((accessPass) => ({ accessPass, rawToken }));
 }
