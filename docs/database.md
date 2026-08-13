@@ -61,9 +61,13 @@ erDiagram
     Vehicle ||--o{ VisitorVehicle : linked
     Vehicle ||--o{ ResidentVehicle : linked
 
-    User ||--o{ SecuritySession : has
+    User ||--o{ Session : has
+    Session ||--o{ RefreshToken : has
     User ||--o{ RefreshToken : has
-    Device ||--o{ SecuritySession : used_by
+    Device ||--o{ Session : used_by
+
+    User ||--o{ AuditEvent : acts_as
+    Organization ||--o{ AuditEvent : scopes
 
     Visitor ||--o{ ConsentRecord : gives
     Organization ||--o{ DataRetentionRecord : configures
@@ -74,13 +78,15 @@ erDiagram
 
 ## Core entities
 
-### User
+### User — implemented (Phase 2)
 
 Represents any authenticated human: platform admin, org admin, resident, or
 guard. Visitors are **not** `User` rows for the MVP — they interact only
 through invitation/pass tokens.
 
-`id, email, passwordHash, fullName, phone, status (ACTIVE/DISABLED), mfaEnabled, createdAt, updatedAt`
+`id, email, passwordHash, fullName, status (ACTIVE | DISABLED), platformRole (PLATFORM_SUPER_ADMIN | null), createdAt, updatedAt`
+
+`phone` and MFA support are deferred; nothing in Phase 2 depends on them.
 
 ### Organization
 
@@ -88,17 +94,22 @@ A condominium / gated community / apartment complex tenant.
 
 `id, name, slug, status (ACTIVE/SUSPENDED), timezone, defaultLocale, countryCode, createdAt, updatedAt`
 
-### OrganizationMembership
+### OrganizationMembership — implemented (Phase 2)
 
 Join table granting a `User` a `role` within an `Organization`. A user may
 belong to multiple organizations (e.g. a management company employee) but
 every request must resolve role/permissions from this table server-side,
-never from client input.
+never from client input. See [security.md](./security.md#authorization) for
+exactly how a route's `:organizationId` is resolved against this table.
 
-`id, userId, organizationId, role (ORGANIZATION_ADMIN | RESIDENT | SECURITY_GUARD), status, createdAt`
+`id, userId, organizationId, role (ORGANIZATION_ADMIN | RESIDENT | SECURITY_GUARD), status (ACTIVE | DISABLED), createdAt, updatedAt`
 
-`PLATFORM_SUPER_ADMIN` is a platform-level flag on `User`, not an
-organization membership, since it is not scoped to a single tenant.
+Unique constraint on `(userId, organizationId)`; indexed on both `userId`
+and `organizationId` individually for the two access patterns ("this
+user's memberships" and "this org's members").
+
+`PLATFORM_SUPER_ADMIN` is `User.platformRole`, not an organization
+membership, since it is not scoped to a single tenant.
 
 ### Unit
 
@@ -175,12 +186,16 @@ duplicating plate data.
 
 Never queryable across organizations.
 
-### AuditEvent
+### AuditEvent — implemented (Phase 2)
 
-`id, organizationId (nullable for platform-level actions), actorType (USER | SYSTEM), actorId (nullable), action, targetType, targetId, timestamp, ipAddress, deviceInfo, requestId, metadata (jsonb, sanitized)`
+`id, organizationId (nullable for platform-level actions), actorType (USER | SYSTEM), actorId (nullable), action, targetType (nullable), targetId (nullable), createdAt, ipAddress (nullable), requestId (nullable), metadata (jsonb, sanitized, nullable)`
 
-Append-only; no application role has update/delete permission at the
-database-role level, enforced in addition to application-level checks.
+Append-only; no application role has an update/delete path exposed to it —
+enforced today at the application layer (no such endpoint exists), with a
+database-role-level grant restriction planned for Phase 9. Indexed on
+`(organizationId, createdAt)`, `actorId`, and `(targetType, targetId)` for
+the query patterns an audit log actually needs: "this org's recent
+activity," "this actor's history," "this record's history."
 
 ### Notification
 
@@ -197,13 +212,18 @@ business logic never imports a vendor SDK directly.
 
 `id, organizationId, name, gateId, status (ACTIVE | REVOKED), lastSeenAt, createdAt, revokedAt`
 
-### SecuritySession / RefreshToken
+### Session / RefreshToken — implemented (Phase 2)
 
-`SecuritySession(id, userId, deviceId (nullable), organizationId (nullable), createdAt, expiresAt, revokedAt)`
-`RefreshToken(id, userId, sessionId, tokenHash, createdAt, expiresAt, revokedAt, replacedByTokenId)`
+`Session(id, userId, createdAt, expiresAt, revokedAt (nullable), ipAddress (nullable), userAgent (nullable))`
+`RefreshToken(id, sessionId, userId, tokenHash, createdAt, expiresAt, revokedAt (nullable))`
 
-Refresh tokens are rotated on use and stored hashed, never raw. See
-[security.md](./security.md).
+Named `Session` rather than the `SecuritySession` proposed in Phase 0's
+draft — the `deviceId` link deferred until `Device` exists (Phase 6).
+Refresh tokens are rotated on use and stored hashed, never raw; reuse of an
+already-rotated token revokes the entire owning `Session` (and therefore
+all its refresh tokens) in one step rather than tracking a
+`replacedByTokenId` chain — simpler, and every bit as auditable via
+`AuditEvent`. See [security.md](./security.md#authentication).
 
 ### ConsentRecord
 
@@ -230,21 +250,32 @@ on the columns the workflow actually filters by:
 | `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`          |
 | `OrganizationMembership` | `(userId, organizationId)` unique                                             |
 
-## Phase 1 schema scope
+## Schema scope by phase
 
-Phase 1 configures Prisma (datasource, generator, migration tooling) and
-commits an initial schema containing only what proves the toolchain end to
-end without pulling forward Phase 2 business logic:
+The schema is added incrementally, phase by phase, so every migration
+corresponds to real business logic landing in the same change rather than
+one large speculative migration:
 
-- `Organization` (minimal fields)
-- `User` (minimal fields)
-- `HealthCheck` — a trivial model with no product meaning, used solely so
-  `/health` can prove a real read/write round trip against Postgres via
-  Prisma in Phase 1 CI, without implying auth/multitenancy is implemented.
+- **Phase 1** (`20260101000000_init`): `Organization` (minimal fields),
+  `User` (minimal fields), `HealthCheck` — a trivial model with no product
+  meaning, used solely so `/health/ready` can prove a real read/write round
+  trip against Postgres via Prisma in CI, without implying auth/
+  multitenancy is implemented.
+- **Phase 2** (`20260813000000_add_auth_and_membership`): `User` gains
+  `passwordHash`, `status`, `platformRole`; adds `OrganizationMembership`,
+  `Session`, `RefreshToken`, `AuditEvent`. This is the schema documented in
+  full below and matches [security.md](./security.md)'s authentication
+  design exactly — `PlatformRole`/`OrganizationRole`/`MembershipStatus`/
+  `UserStatus` are real enums, not the placeholder inline notes in earlier
+  drafts of this document.
+- **Phase 3+**: `Unit`/`Gate`/guard assignments (Phase 3), `Invitation`
+  (Phase 4), `Visitor`/`AccessPass` (Phase 5), `AccessEvent` (Phase 6), and
+  the remaining entities below, each migrated alongside the business logic
+  that uses them.
 
-Every other entity above is added, migrated, and covered by tests in the
-phase that actually implements its business logic (Phase 2 for `User`
-completion/`OrganizationMembership`, Phase 3 for `Unit`/`Gate`/guard
-assignments, Phase 4 for `Invitation`, Phase 5 for `Visitor`/`AccessPass`,
-Phase 6 for `AccessEvent`, etc.), keeping migrations reviewable and
-schema/docs synchronized instead of landing one large speculative migration.
+Two adjustments from the original Phase 0 proposal, made while implementing
+Phase 2: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable enum),
+not a separate flag field, and refresh-token rotation tracks reuse via the
+owning `Session` rather than a `replacedByTokenId` linked list — reusing an
+already-rotated token revokes the whole session in one step, which is
+simpler and equally auditable.

@@ -4,10 +4,13 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 1 — Foundation.** Only the monorepo, tooling, database
-> connectivity, and health/readiness endpoints exist so far. Authentication,
-> multitenancy, invitations, visitor registration, and QR scanning are not
-> implemented yet — see [Current Development Roadmap](#current-development-roadmap)
+> **Status: Phase 2 — Authentication & Multitenancy.** The monorepo
+> foundation, email/password authentication, session/refresh-token
+> rotation, and `OrganizationMembership`-based role and tenant-isolation
+> enforcement are implemented and tested against a real database.
+> Residential structure (units, gates, guards), invitations, visitor
+> registration, and QR scanning are not implemented yet — see
+> [Current Development Roadmap](#current-development-roadmap)
 > and [docs/architecture.md](docs/architecture.md#development-phases).
 
 ## Core Workflow
@@ -340,11 +343,13 @@ EMAIL_PROVIDER=
 EMAIL_FROM=
 ```
 
-Only `NODE_ENV`, `DATABASE_URL`, and `REDIS_URL` are required for the API
-to boot today (validated by `@acceso/config` via zod — the process fails
-fast with a readable error if they're missing or malformed). The rest are
-declared now so `.env.example` stays authoritative, and become required as
-the phase that consumes them lands.
+`NODE_ENV`, `DATABASE_URL`, `REDIS_URL`, and `SESSION_SECRET` (32+
+characters — generate with `openssl rand -base64 32`; it signs
+access-token JWTs) are required for the API to boot today (validated by
+`@acceso/config` via zod — the process fails fast with a readable error if
+they're missing or malformed). The rest are declared now so `.env.example`
+stays authoritative, and become required as the phase that consumes them
+lands.
 
 Never commit real credentials. Production credentials must use secure
 environment/secret management — see [docs/deployment.md](docs/deployment.md).
@@ -475,6 +480,28 @@ SECURITY_GUARD
 
 Visitors generally do not require permanent user accounts for standard invitations.
 
+There is no public self-registration endpoint. Users are provisioned via
+the seed script for local development; admin-controlled provisioning
+endpoints ship in Phase 3.
+
+---
+
+# Demo Accounts
+
+`pnpm db:seed` creates one demo organization ("Residencial Demo Managua")
+and one user per role, all sharing a **local-development-only** password.
+Never used outside a developer's own machine — staging/production have no
+seed step.
+
+```text
+superadmin@acceso.local     (platform super admin)
+admin@demo.acceso.local     (organization admin)
+resident@demo.acceso.local  (resident)
+guard@demo.acceso.local     (security guard)
+
+password: DevPassword123!
+```
+
 ---
 
 # API
@@ -505,7 +532,22 @@ Main resources:
 /notifications
 ```
 
-OpenAPI documentation must be kept synchronized with API implementation.
+Implemented today (Phase 2):
+
+```text
+POST /api/v1/auth/login
+POST /api/v1/auth/refresh
+POST /api/v1/auth/logout
+POST /api/v1/auth/logout-all
+GET  /api/v1/auth/me
+GET  /api/v1/organizations/:organizationId/members
+GET  /api/v1/organizations/:organizationId/members/:membershipId
+GET  /health
+GET  /health/ready
+```
+
+See [docs/api.md](docs/api.md) for auth details, error codes, and
+conventions. OpenAPI documentation is not implemented yet.
 
 ---
 
@@ -702,11 +744,11 @@ Update documentation when architecture or important business rules change.
 
 # Current Development Roadmap
 
-Phase 0 — Product and architecture
+Phase 0 — Product and architecture (done)
 
-Phase 1 — Repository foundation
+Phase 1 — Repository foundation (done)
 
-Phase 2 — Authentication and multitenancy
+Phase 2 — Authentication and multitenancy (done)
 
 Phase 3 — Organizations, units, residents, guards and gates
 

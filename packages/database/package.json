@@ -17,6 +17,7 @@
     "db:validate": "prisma validate"
   },
   "dependencies": {
+    "@acceso/security": "workspace:^",
     "@prisma/client": "^6.19.3"
   },
   "devDependencies": {

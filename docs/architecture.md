@@ -6,10 +6,12 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phase 0 (Planning) and Phase 1 (Foundation) are the active scope of this
-repository.** Authentication, multitenancy enforcement, and all business
-workflows begin in Phase 2 and are intentionally not implemented yet. See
-[Development phases](#development-phases) below.
+**Phases 0–2 are complete.** Foundation (monorepo/tooling/CI), then
+authentication, `OrganizationMembership`-based authorization, and tenant
+isolation — all covered by automated tests running against a real
+Postgres/Redis, not mocks. Residential structure (units/gates/guards) and
+all later business workflows begin in Phase 3 and are intentionally not
+implemented yet. See [Development phases](#development-phases) below.
 
 ## Guiding constraints
 
@@ -180,21 +182,21 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 
 ## Development phases
 
-| Phase | Scope                                                                                                                                                    |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | Planning: product/architecture/database/security/threat-model docs                                                                                       |
-| **1** | **Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — current phase** |
-| 2     | Authentication, organizations, memberships, roles, tenant isolation                                                                                      |
-| 3     | Units, residents, guards, gates, guard assignments, admin screens                                                                                        |
-| 4     | Resident invitations                                                                                                                                     |
-| 5     | Visitor registration and access-pass/QR generation                                                                                                       |
-| 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                                   |
-| 7     | Access history, audit events, in-app notifications                                                                                                       |
-| 8     | Recurring visitors                                                                                                                                       |
-| 9     | Security hardening                                                                                                                                       |
-| 10    | Staging pilot, real-device testing                                                                                                                       |
+| Phase | Scope                                                                                                                                       |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                   |
+| 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done |
+| **2** | **Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — current phase, done**                 |
+| 3     | Units, residents, guards, gates, guard assignments, admin screens                                                                           |
+| 4     | Resident invitations                                                                                                                        |
+| 5     | Visitor registration and access-pass/QR generation                                                                                          |
+| 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                      |
+| 7     | Access history, audit events, in-app notifications                                                                                          |
+| 8     | Recurring visitors                                                                                                                          |
+| 9     | Security hardening                                                                                                                          |
+| 10    | Staging pilot, real-device testing                                                                                                          |
 
-Work stops at the end of Phase 1 until explicitly told to continue.
+Work stops at the end of Phase 2 until explicitly told to continue.
 
 ## Related documents
 

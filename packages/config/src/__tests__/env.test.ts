@@ -4,6 +4,7 @@ import { loadEnv, resetEnvCache } from '../env.js';
 const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/acceso',
   REDIS_URL: 'redis://localhost:6379',
+  SESSION_SECRET: 'a'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -28,6 +29,12 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...validEnv, DATABASE_URL: 'not-a-url' } as NodeJS.ProcessEnv)).toThrow(
       /DATABASE_URL/,
     );
+  });
+
+  it('throws when SESSION_SECRET is too short', () => {
+    expect(() =>
+      loadEnv({ ...validEnv, SESSION_SECRET: 'too-short' } as NodeJS.ProcessEnv),
+    ).toThrow(/SESSION_SECRET/);
   });
 
   it('memoizes the parsed environment until reset', () => {

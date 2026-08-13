@@ -2,9 +2,8 @@
   "extends": "@acceso/typescript-config/nestjs.json",
   "compilerOptions": {
     "baseUrl": "./",
-    "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "dist", "test"]
+  "include": ["src", "test"],
+  "exclude": ["node_modules", "dist"]
 }

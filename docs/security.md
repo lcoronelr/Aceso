@@ -5,54 +5,102 @@ personal data. Security is core functionality, not an add-on. This document
 explains the mechanisms; see [threat-model.md](./threat-model.md) for
 threat-by-threat analysis.
 
-> **Phase 1 status:** none of the authentication/authorization mechanisms
-> below are implemented yet — they land starting Phase 2. This document
-> describes the target design agreed in Phase 0 so implementation has a
-> single source of truth to build against.
+> **Phase 2 status:** authentication, `OrganizationMembership`-based
+> authorization, and tenant isolation described below are implemented and
+> covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
+> `apps/api/test/tenant-isolation.e2e-spec.ts`). QR/access-pass security,
+> file uploads, retention jobs, and the observability/rate-limiting items
+> not yet built are still target design for their respective later phases,
+> called out inline below.
 
 ## Authentication
 
-- Residents/admins authenticate with email + password. Passwords are hashed
-  with **argon2id** (never plaintext, never reversible encryption).
-- Architecture leaves room for passkeys (WebAuthn) and MFA (TOTP) without a
-  schema rewrite — `User.mfaEnabled` and a future `MfaCredential` table are
-  additive.
-- Admin accounts should enable MFA; the platform must not rely on a 4-digit
-  PIN as the sole factor for an internet-reachable administrative account.
-- Guards authenticate with a real credential (email/username + password),
-  not a shared PIN. A short numeric re-auth may be layered **on top of** an
-  already-established, strongly authenticated device session (e.g. to
-  re-confirm identity mid-shift on a shared kiosk) — never as the
-  first-factor login for an internet-accessible account.
-- Sessions use short-lived access tokens plus rotating refresh tokens
-  (`RefreshToken`, hashed at rest, single-use — reuse of an already-rotated
-  token revokes the whole session family as a theft signal).
-- No long-term secret is stored in `localStorage`. Access tokens live in
-  memory; refresh tokens live in an `HttpOnly`, `Secure`, `SameSite=Strict`
-  (or `Lax` where cross-site redirect flows require it) cookie.
-- Rate limiting (Redis-backed) applies to login, password reset, and OTP
-  endpoints. Account lockout/backoff after repeated failures.
-- "Logout all devices" revokes every `SecuritySession`/`RefreshToken` row
-  for the user.
+- Residents/admins/guards authenticate with email + password against
+  `POST /api/v1/auth/login`. Passwords are hashed with **argon2id**
+  (`@acceso/security`, OWASP-baseline parameters — never plaintext, never
+  reversible encryption).
+- An unknown email still runs a real argon2 verification against a
+  precomputed dummy hash (`getDummyPasswordHash`), so response timing
+  doesn't reveal whether an address is registered; the error response is
+  identical (`AUTH_INVALID_CREDENTIALS`) for a wrong password and an
+  unknown email.
+- A disabled account (`User.status = DISABLED`) is rejected at login with a
+  distinct `AUTH_ACCOUNT_DISABLED` code, even with the correct password.
+- Architecture leaves room for passkeys (WebAuthn) and MFA (TOTP) later —
+  `AuthService`/`AuthController` are the seam where an additional factor
+  would slot in — without requiring a schema rewrite of `Session`.
+- Guards authenticate with the same real email+password credential as
+  every other role; there is no separate shared-PIN login path. A short
+  numeric re-auth layered **on top of** an already-established session
+  remains future scope, never a first-factor login.
+- A login session is a `Session` row plus a short-lived (15 minute) HS256
+  access-token JWT (`{ sub: userId, sid: sessionId }` only — no role/org
+  claims, see [Authorization](#authorization)) and a rotating opaque
+  refresh token (`RefreshToken`, hashed at rest with SHA-256, single-use).
+  Reusing an already-rotated refresh token revokes the whole session
+  immediately and is audited as `REFRESH_TOKEN_REUSE_DETECTED`.
+- No long-term secret is stored in `localStorage`. The access token is
+  returned in the JSON response body for the client to hold in memory;
+  the refresh token is set via an `HttpOnly`, `SameSite=Strict` cookie
+  (`Secure` in production) scoped to the `/api/v1/auth` path only.
+- Login and refresh are rate-limited (Redis `INCR`/`EXPIRE`, keyed by IP +
+  normalized email) — see [Rate limiting](#rate-limiting). Password reset
+  is not implemented yet (no email delivery exists before Phase 7); when
+  it lands it must follow the same "don't reveal whether the email exists"
+  rule already applied to login.
+- `POST /api/v1/auth/logout` revokes the current session; because
+  `JwtAuthGuard` re-checks the `Session` row (not just the JWT's
+  signature/expiry) on every request, revocation is immediate — an
+  already-issued, still-unexpired access token stops working the instant
+  its session is revoked. `POST /api/v1/auth/logout-all` revokes every
+  session for the user.
+- There is no public self-registration endpoint. Only
+  `login`/`logout`/`logout-all`/`refresh`/`me` exist under `/api/v1/auth`;
+  provisioning users (and granting `OrganizationMembership` roles) is an
+  admin-controlled action, not something a client can request for itself —
+  see [Authorization](#authorization).
 
 ## Authorization
 
 - Authentication answers "who is this." Authorization answers "what may
   this identity do, to which organization's data." They are always checked
-  separately.
+  separately, and role/membership is **always re-resolved from the
+  database per request** — never trusted from a JWT claim, which could go
+  stale the moment a membership or role changes.
 - **`organizationId` is never trusted from client input for authorization
-  decisions.** Every request resolves the acting user's organization
-  membership(s) and role server-side, then intersects that against the
-  resource actually being accessed.
-- Authorization policy is centralized (NestJS guards + a policy service),
-  not scattered across controllers, and not implemented by hiding buttons
-  in the UI.
-- Every domain query that touches a tenant-owned table filters by the
-  resolved `organizationId` at the data-access layer, so a missing filter
-  in one controller cannot silently leak cross-tenant data.
-- Guards are scoped to their `GuardGateAssignment` rows; assignment to Gate
-  1 does not implicitly grant visibility into another gate's or another
-  organization's data.
+  decisions.** `OrganizationRolesGuard` reads `:organizationId` from the
+  route purely as a lookup key into the caller's own
+  `OrganizationMembership` rows
+  (`findFirst({ userId, organizationId, status: 'ACTIVE' })`); if that
+  returns nothing, the request is denied regardless of whether the
+  organization or the referenced resource actually exists. A malicious or
+  mistaken organization id can therefore never resolve to anything but the
+  caller's own real memberships.
+- Authorization is centralized in reusable guards
+  (`apps/api/src/common/guards/`) and decorators (`@Public()`, `@Roles()`,
+  `@RequirePlatformSuperAdmin()`), not scattered role checks in
+  controllers, and not implemented by hiding UI buttons.
+  `JwtAuthGuard` is registered globally (`APP_GUARD`) so every route
+  requires a valid session **unless** explicitly marked `@Public()` —
+  fail-closed by default.
+- **Platform super admin does not automatically bypass tenant checks.** A
+  `PLATFORM_SUPER_ADMIN` has no `OrganizationMembership` row by design
+  (see [database.md](./database.md)), so `OrganizationRolesGuard` denies
+  them on ordinary tenant routes exactly like anyone else without a
+  membership. Cross-tenant platform access requires the separate, explicit
+  `@RequirePlatformSuperAdmin()` pathway, and every successful use of it is
+  audited (`PLATFORM_ADMIN_SENSITIVE_ACCESS`) — there is intentionally no
+  silent bypass.
+- Authorization supports both **role** (`@Roles('ORGANIZATION_ADMIN')`,
+  checked against the resolved membership) and **resource ownership**
+  (e.g. a resident may fetch their own `OrganizationMembership` detail row
+  but not another member's; an org admin may fetch any row in their own
+  org) — enforced at the service/query level
+  (`apps/api/src/organizations/members.service.ts`), not only in the
+  guard.
+- Guard-to-gate scoping (`GuardGateAssignment`) lands with gates in
+  Phase 3; the guard-role authorization pattern above already generalizes
+  to it.
 
 ## Tenant isolation
 
@@ -60,12 +108,16 @@ Tenant isolation is treated as a security boundary, not a convenience
 filter:
 
 - Every tenant-owned table has a required `organizationId` foreign key.
-- Repository/query-layer helpers require an `organizationId` argument by
-  type signature wherever practical, so "forgot to scope the query" fails
-  to compile rather than fails silently at runtime.
-- Automated tests explicitly attempt cross-tenant reads/writes (Resident A
-  vs. Resident B, Admin A vs. Organization B) and assert denial — required
-  starting Phase 2, expanded every phase after.
+- `OrganizationMembership` is the single source of truth for who can act
+  within a given organization and with what role — resolved fresh from
+  the database on every request, never cached in or trusted from a token.
+- Automated tests explicitly attempt cross-tenant reads/writes — resident
+  vs. resident, org admin vs. another org, a user with memberships in
+  multiple organizations, and a client-supplied `organizationId` that
+  refers to a real organization the caller simply isn't a member of — and
+  assert denial. See `apps/api/test/tenant-isolation.e2e-spec.ts`, which
+  runs against a real Postgres database rather than mocking the
+  membership lookup.
 
 ## QR / access-pass security
 
@@ -93,16 +145,17 @@ filter:
 
 ## Token storage
 
-| Token                         | Stored as                                                 |
-| ----------------------------- | --------------------------------------------------------- |
-| Invitation registration token | SHA-256 hash only                                         |
-| Access-pass (QR) token        | SHA-256 hash only                                         |
-| Refresh token                 | SHA-256 hash only, rotated on use                         |
-| Access token (JWT or opaque)  | Not stored server-side beyond session metadata; short TTL |
-| Passwords                     | argon2id                                                  |
+| Token                         | Stored as                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| Invitation registration token | SHA-256 hash only (Phase 4)                                                      |
+| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                      |
+| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use               |
+| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL |
+| Passwords                     | argon2id (`User.passwordHash`)                                                   |
 
-All tokens are generated with a CSPRNG (`crypto.randomBytes`), never
-`Math.random()` or a predictable counter.
+All tokens are generated with a CSPRNG (`crypto.randomBytes`, via
+`generateSecureToken` in `@acceso/security`), never `Math.random()` or a
+predictable counter.
 
 ## Input validation and output handling
 
@@ -121,10 +174,15 @@ All tokens are generated with a CSPRNG (`crypto.randomBytes`), never
 
 ## Rate limiting
 
-Redis-backed rate limiting applies to: login, password reset, OTP/MFA
-verification, invitation-token lookup (visitor-facing), QR validation, and
-manual-lookup search — the last two specifically to prevent enumeration of
-valid passes or visitor records.
+`RateLimitGuard` (`apps/api/src/common/guards/rate-limit.guard.ts`) is a
+fixed-window limiter backed by Redis `INCR`/`EXPIRE`, keyed by client IP
+and (when present) the normalized email in the request body — so brute
+force against one account spread across many IPs, and a credential spray
+across many accounts from one IP, are both bounded independently. Applied
+today via `@RateLimit()` to `POST /auth/login` (10/5 min) and
+`POST /auth/refresh` (30/5 min). Password reset, OTP/MFA verification,
+invitation-token lookup, QR validation, and manual-lookup search will get
+the same treatment as each ships in its respective phase.
 
 ## Secrets management
 
@@ -134,7 +192,23 @@ valid passes or visitor records.
   deployment platform's secret manager.
 - The application fails fast at boot if a required environment variable is
   missing or malformed — enforced by `packages/config`'s zod-validated
-  environment schema.
+  environment schema. `SESSION_SECRET` (the access-token JWT signing key,
+  minimum 32 characters) is required as of Phase 2.
+
+## CSRF
+
+Login is authenticated purely by request body (email/password); there is
+no ambient credential for a cross-site request to ride along on, so it
+needs no CSRF-specific defense. `POST /auth/refresh`, by contrast,
+authenticates via the ambient `HttpOnly` refresh cookie — the classic CSRF
+shape — so it additionally requires `@RequireTrustedOrigin()`
+(`OriginCheckGuard`), which rejects the request unless its `Origin`
+(falling back to `Referer`) matches the configured `APP_URL`. This is
+defense in depth on top of the cookie's `SameSite=Strict` attribute, which
+already blocks it from being attached to most cross-site requests.
+`POST /auth/logout` authenticates via the `Authorization` header instead
+of a cookie, so it isn't CSRF-exposed the same way and doesn't need the
+Origin check.
 
 ## File uploads
 
@@ -147,15 +221,26 @@ retention.
 
 ## Logging and PII
 
-- Logs are structured JSON with a `requestId` and, where practical, a
-  correlation ID.
-- A log-sanitization layer strips/redacts: passwords, session tokens, raw
-  QR/invitation tokens, full document numbers, signed URLs, and other
-  fields flagged sensitive in the shared logging utility, before any log
-  line is emitted.
+- Every request gets a `requestId` (`RequestIdMiddleware` — reuses an
+  inbound `X-Request-Id` header if present, otherwise generates one),
+  echoed in the response header and in the standardized error envelope, so
+  a client-reported error can be correlated to server-side logs.
+- `redactSensitiveData` (`@acceso/security`) recursively strips any object
+  key matching password/token/secret/authorization/cookie-like patterns
+  before it reaches `AuditEvent.metadata` or an error-filter log line —
+  applied defensively at that boundary so a call site forgetting to omit a
+  sensitive field can't leak it into durable storage or logs.
 - Audit logs (`AuditEvent`) are the durable, queryable record of
   security-relevant actions and are append-only at both the application
-  and database-role level — no role has UPDATE/DELETE grants on that table.
+  and database-role level (no application role has an UPDATE/DELETE path
+  exposed; a DB-level grant restriction is Phase 9). Actions recorded as
+  of Phase 2: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGOUT`,
+  `LOGOUT_ALL_SESSIONS`, `REFRESH_TOKEN_REUSE_DETECTED`,
+  `AUTHORIZATION_DENIED_TENANT`, `AUTHORIZATION_DENIED_ROLE`, and
+  `PLATFORM_ADMIN_SENSITIVE_ACCESS`.
+- A failed audit write is logged and swallowed rather than failing the
+  request it's observing — losing an audit row is bad, a 500 on a
+  successful login because the audit write hiccuped is worse.
 
 ## Privacy and retention
 

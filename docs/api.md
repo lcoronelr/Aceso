@@ -1,8 +1,11 @@
 # API Conventions
 
-> **Phase 1 status:** only `GET /health` and `GET /health/ready` exist
-> today. Everything else below is the agreed convention for Phase 2+
-> endpoints so every domain module follows the same shape from the start.
+> **Phase 2 status:** `/api/v1/auth/*` (below) and a minimal
+> `/api/v1/organizations/:organizationId/members` resource — used
+> specifically to exercise the authorization guards — are implemented.
+> `GET /health` and `GET /health/ready` stay unprefixed (Phase 1). Every
+> other resource group below is the agreed convention for the phase that
+> implements it.
 
 ## Versioning
 
@@ -82,16 +85,40 @@ exact input that failed.
 
 ## Authentication
 
-Bearer access token (short-lived) in the `Authorization` header for
-API calls from the SPA after login; the refresh token lives only in an
-`HttpOnly` cookie and is never readable by JavaScript. Visitor-facing
-endpoints (invitation lookup, registration, pass display) are
-token-in-URL-path authenticated (the opaque invitation/pass token itself)
-and require no account.
+Bearer access token (short-lived, 15 minutes) in the `Authorization`
+header for API calls after login; the refresh token lives only in an
+`HttpOnly` cookie (`refreshToken`, path `/api/v1/auth`) and is never
+readable by JavaScript. Every route requires a valid session by default —
+`JwtAuthGuard` is registered globally — unless explicitly marked
+`@Public()`. Visitor-facing endpoints (invitation lookup, registration,
+pass display) will be token-in-URL-path authenticated (the opaque
+invitation/pass token itself) and require no account; they land in
+Phase 4/5.
+
+### Implemented endpoints (Phase 2)
+
+| Method | Path                                                          | Auth                                            | Notes                                             |
+| ------ | ------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------- |
+| `POST` | `/api/v1/auth/login`                                          | Public, rate-limited                            | Body: `{ email, password }`. Sets refresh cookie. |
+| `POST` | `/api/v1/auth/refresh`                                        | Public, rate-limited, requires trusted `Origin` | Reads refresh cookie, rotates it.                 |
+| `POST` | `/api/v1/auth/logout`                                         | Bearer access token                             | Revokes the current session.                      |
+| `POST` | `/api/v1/auth/logout-all`                                     | Bearer access token                             | Revokes every session for the user.               |
+| `GET`  | `/api/v1/auth/me`                                             | Bearer access token                             | Current user + active memberships.                |
+| `GET`  | `/api/v1/organizations/:organizationId/members`               | Bearer, `ORGANIZATION_ADMIN` in that org        | Lists members.                                    |
+| `GET`  | `/api/v1/organizations/:organizationId/members/:membershipId` | Bearer, admin or self                           | Single member.                                    |
+
+### Auth-specific error codes
+
+`AUTH_INVALID_CREDENTIALS`, `AUTH_ACCOUNT_DISABLED`, `AUTH_UNAUTHENTICATED`,
+`AUTH_SESSION_REVOKED`, `AUTH_REFRESH_TOKEN_INVALID`,
+`AUTH_REFRESH_TOKEN_REUSE_DETECTED`, `AUTH_RATE_LIMITED`,
+`AUTH_ORIGIN_MISMATCH`, `FORBIDDEN_ROLE`, `FORBIDDEN_TENANT` — all defined
+in `packages/types` (`ErrorCode`) and thrown via typed `AppException`
+subclasses in `apps/api/src/common/exceptions/app-exception.ts`, so a
+client can branch on `error.code` without parsing `error.message`.
 
 ## OpenAPI
 
-The NestJS API generates OpenAPI/Swagger documentation from decorators,
-served at `/api/docs` in non-production environments. Keeping annotations
-on DTOs (not ad hoc route comments) is what keeps this synchronized with
-the real implementation.
+Not implemented yet. When added, it should generate from the same DTOs
+already used for validation/responses rather than ad hoc route comments,
+so the spec can't drift from the real implementation.

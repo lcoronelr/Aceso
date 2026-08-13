@@ -1,9 +1,9 @@
 // Acceso database schema.
 //
-// Phase 1 scope only: this file intentionally contains the minimal models
-// needed to prove the Prisma toolchain (generate/migrate/seed) end to end.
-// The full target data model is documented in docs/database.md and is
-// added incrementally, phase by phase, so every migration corresponds to
+// Phase 1 laid the minimal foundation (Organization, User, HealthCheck).
+// Phase 2 adds authentication, membership, and audit models. The full
+// target data model remains documented in docs/database.md and continues
+// to land incrementally, phase by phase, so every migration corresponds to
 // real business logic landing in the same change.
 
 generator client {
@@ -16,32 +16,153 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Minimal tenant record. Full fields (slug, status, timezone, locale,
-/// countryCode) land in Phase 2 alongside OrganizationMembership and auth.
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Platform-level role. Deliberately not an OrganizationMembership row:
+/// platform super admin is not scoped to a single tenant, and must not be
+/// grantable through the same path as an org-scoped role.
+enum PlatformRole {
+  PLATFORM_SUPER_ADMIN
+}
+
+enum OrganizationRole {
+  ORGANIZATION_ADMIN
+  RESIDENT
+  SECURITY_GUARD
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Represents any authenticated human: platform admin, org admin, resident,
+/// or guard. Visitors are not User rows (Phase 4/5) — they interact only
+/// through invitation/pass tokens.
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String
+  fullName     String
+  status       UserStatus    @default(ACTIVE)
+  platformRole PlatformRole?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  memberships   OrganizationMembership[]
+  sessions      Session[]
+  refreshTokens RefreshToken[]
+  auditEvents   AuditEvent[]              @relation("AuditEventActor")
+
+  @@map("users")
+}
+
+/// A condominium / gated community / apartment complex tenant.
 model Organization {
   id        String   @id @default(cuid())
   name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  memberships OrganizationMembership[]
+  auditEvents AuditEvent[]
+
   @@map("organizations")
 }
 
-/// Minimal user record. Password hash, roles, and membership relations
-/// land in Phase 2 with authentication and authorization.
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  fullName  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+/// Grants a User a role within an Organization. This is the sole source of
+/// truth for tenant access — organizationId supplied by a client is never
+/// authorization by itself, only a lookup key into this table for the
+/// authenticated user.
+model OrganizationMembership {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  role           OrganizationRole
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
-  @@map("users")
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("organization_memberships")
+}
+
+/// A logical login session. Access-token JWTs carry only the session id
+/// (`sid`) — validity is re-checked against this row on every request, so
+/// revocation (logout, reuse detection, admin disablement) takes effect
+/// immediately rather than waiting for JWT expiry.
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  ipAddress String?
+  userAgent String?
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Rotating refresh token. Only a hash is ever stored — the raw token
+/// exists solely in the HttpOnly cookie handed to the client. Reuse of an
+/// already-revoked token is treated as theft and revokes the whole session.
+model RefreshToken {
+  id         String    @id @default(cuid())
+  sessionId  String
+  userId     String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// Append-only record of security-sensitive actions. No application role
+/// has UPDATE/DELETE on this table (enforced by never exposing such a
+/// path in the API, and to be reinforced with a DB-role grant in Phase 9).
+model AuditEvent {
+  id             String   @id @default(cuid())
+  organizationId String?
+  actorType      String
+  actorId        String?
+  action         String
+  targetType     String?
+  targetId       String?
+  metadata       Json?
+  ipAddress      String?
+  requestId      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  actor        User?         @relation("AuditEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@map("audit_events")
 }
 
 /// No product meaning. Exists solely so /health/ready can prove a real
-/// read/write round trip against Postgres through Prisma in Phase 1 CI,
-/// without implying any multitenancy/auth model is implemented yet.
+/// read/write round trip against Postgres through Prisma in CI, without
+/// implying any business model is implemented.
 model HealthCheck {
   id        String   @id @default(cuid())
   checkedAt DateTime @default(now())

@@ -1,11 +1,28 @@
+export type AuthErrorCode =
+  | 'AUTH_INVALID_CREDENTIALS'
+  | 'AUTH_ACCOUNT_DISABLED'
+  | 'AUTH_UNAUTHENTICATED'
+  | 'AUTH_SESSION_REVOKED'
+  | 'AUTH_REFRESH_TOKEN_INVALID'
+  | 'AUTH_REFRESH_TOKEN_REUSE_DETECTED'
+  | 'AUTH_RATE_LIMITED'
+  | 'AUTH_ORIGIN_MISMATCH';
+
+export type AuthorizationErrorCode = 'FORBIDDEN_ROLE' | 'FORBIDDEN_TENANT';
+
+export type ErrorCode =
+  AuthErrorCode | AuthorizationErrorCode | 'VALIDATION_ERROR' | 'NOT_FOUND' | 'INTERNAL_ERROR';
+
 /**
  * Standard API error envelope. See docs/api.md.
  * Never expose stack traces or raw exception messages through this shape.
  */
 export interface ApiErrorResponse {
   error: {
-    code: string;
+    code: ErrorCode;
     message: string;
     requestId: string;
+    /** e.g. field -> issue map for VALIDATION_ERROR */
+    metadata?: Record<string, unknown>;
   };
 }

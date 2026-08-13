@@ -1,0 +1,146 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+  Get,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { loginRequestSchema } from '@acceso/validation';
+import type { LoginResponseDto, RefreshResponseDto } from '@acceso/types';
+import type { Env } from '@acceso/config';
+import { ENV } from '../config/env.module.js';
+import { Public } from '../common/decorators/public.decorator.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
+import { RequireTrustedOrigin } from '../common/decorators/require-trusted-origin.decorator.js';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard.js';
+import { OriginCheckGuard } from '../common/guards/origin-check.guard.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { RefreshTokenInvalidException } from '../common/exceptions/app-exception.js';
+import type { AuthContext } from './auth-context.js';
+import { ACCESS_TOKEN_TTL_SECONDS, AuthService, type IssuedTokens } from './auth.service.js';
+
+const REFRESH_COOKIE_NAME = 'refreshToken';
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'login', limit: 10, windowSeconds: 300 })
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  async login(
+    @Body(new ZodValidationPipe(loginRequestSchema)) body: { email: string; password: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<LoginResponseDto> {
+    const { tokens, user } = await this.authService.login(body.email, body.password, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+
+    this.setRefreshCookie(res, tokens);
+
+    return {
+      accessToken: tokens.accessToken,
+      accessTokenExpiresInSeconds: ACCESS_TOKEN_TTL_SECONDS,
+      user,
+    };
+  }
+
+  @Public()
+  @UseGuards(RateLimitGuard, OriginCheckGuard)
+  @RateLimit({ scope: 'refresh', limit: 30, windowSeconds: 300 })
+  @RequireTrustedOrigin()
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RefreshResponseDto> {
+    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    if (!rawRefreshToken) {
+      throw new RefreshTokenInvalidException();
+    }
+
+    const tokens = await this.authService.refresh(rawRefreshToken, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+
+    this.setRefreshCookie(res, tokens);
+
+    return {
+      accessToken: tokens.accessToken,
+      accessTokenExpiresInSeconds: ACCESS_TOKEN_TTL_SECONDS,
+    };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.authService.logout(user.sessionId, user.userId, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+    this.clearRefreshCookie(res);
+  }
+
+  @Post('logout-all')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logoutAll(
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.authService.logoutAllSessions(user.userId, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+    this.clearRefreshCookie(res);
+  }
+
+  @Get('me')
+  async me(@CurrentUser() user: AuthContext) {
+    return this.authService.getAuthenticatedUser(user.userId);
+  }
+
+  private setRefreshCookie(res: Response, tokens: IssuedTokens): void {
+    res.cookie(REFRESH_COOKIE_NAME, tokens.refreshToken, {
+      httpOnly: true,
+      secure: this.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: REFRESH_COOKIE_PATH,
+      expires: tokens.refreshTokenExpiresAt,
+    });
+  }
+
+  private clearRefreshCookie(res: Response): void {
+    res.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: this.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: REFRESH_COOKIE_PATH,
+    });
+  }
+}

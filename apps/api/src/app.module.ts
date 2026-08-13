@@ -1,10 +1,38 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { EnvModule } from './config/env.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { HealthModule } from './health/health.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
+import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
+import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.guard.js';
 
 @Module({
-  imports: [EnvModule, PrismaModule, RedisModule, HealthModule],
+  imports: [
+    EnvModule,
+    PrismaModule,
+    RedisModule,
+    AuditModule,
+    HealthModule,
+    AuthModule,
+    OrganizationsModule,
+  ],
+  providers: [
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // Order matters: JwtAuthGuard populates request.authContext, which
+    // PlatformSuperAdminGuard (and controller-level guards further down
+    // the chain) depend on.
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PlatformSuperAdminGuard },
+  ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}
