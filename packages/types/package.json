@@ -1,0 +1,17 @@
+{
+  "name": "@acceso/types",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@acceso/eslint-config": "workspace:*",
+    "@acceso/typescript-config": "workspace:*"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "home": {
+    "title": "Acceso",
+    "tagline": "Digital visitor access management for condominiums and residential communities.",
+    "statusLabel": "Project foundation status",
+    "statusDescription": "Authentication, visitor management, and QR scanning are not implemented yet. This screen confirms the monorepo foundation (Next.js, NestJS, PostgreSQL, and Redis) is working.",
+    "apiHealthy": "API connected and healthy",
+    "apiUnhealthy": "Could not connect to the API"
+  }
+}

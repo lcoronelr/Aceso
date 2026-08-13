@@ -1,0 +1,10 @@
+{
+  "home": {
+    "title": "Acceso",
+    "tagline": "Gestión digital de acceso de visitantes para condominios y comunidades residenciales.",
+    "statusLabel": "Estado de la base del proyecto",
+    "statusDescription": "La autenticación, la gestión de visitantes y el escaneo de códigos QR aún no están implementados. Esta pantalla confirma que la base del monorepo (Next.js, NestJS, PostgreSQL y Redis) está funcionando.",
+    "apiHealthy": "API conectada y saludable",
+    "apiUnhealthy": "No se pudo conectar con la API"
+  }
+}

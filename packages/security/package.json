@@ -1,0 +1,21 @@
+{
+  "name": "@acceso/security",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@acceso/eslint-config": "workspace:*",
+    "@acceso/typescript-config": "workspace:*",
+    "@types/node": "^22.10.2",
+    "vite": "8",
+    "vitest": "^4.1.10"
+  }
+}

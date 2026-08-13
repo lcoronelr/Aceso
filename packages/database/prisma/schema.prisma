@@ -1,0 +1,50 @@
+// Acceso database schema.
+//
+// Phase 1 scope only: this file intentionally contains the minimal models
+// needed to prove the Prisma toolchain (generate/migrate/seed) end to end.
+// The full target data model is documented in docs/database.md and is
+// added incrementally, phase by phase, so every migration corresponds to
+// real business logic landing in the same change.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Minimal tenant record. Full fields (slug, status, timezone, locale,
+/// countryCode) land in Phase 2 alongside OrganizationMembership and auth.
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("organizations")
+}
+
+/// Minimal user record. Password hash, roles, and membership relations
+/// land in Phase 2 with authentication and authorization.
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  fullName  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+/// No product meaning. Exists solely so /health/ready can prove a real
+/// read/write round trip against Postgres through Prisma in Phase 1 CI,
+/// without implying any multitenancy/auth model is implemented yet.
+model HealthCheck {
+  id        String   @id @default(cuid())
+  checkedAt DateTime @default(now())
+
+  @@map("health_checks")
+}

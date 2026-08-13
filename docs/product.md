@@ -1,0 +1,105 @@
+# Product Overview
+
+## Working name
+
+**Acceso** — a temporary internal codename for a condominium digital access
+platform. The name is isolated to branding/config so it can be renamed later
+without touching business logic.
+
+## Problem
+
+Residential communities (condominiums, gated neighborhoods, apartment
+complexes) in Nicaragua and, eventually, the wider Latin American market
+currently manage visitor access with paper notebooks, phone calls to
+residents, and manual transcription of names and license plates at the gate.
+This is slow, error-prone, unauditable, and creates friction for residents,
+visitors, and guards alike.
+
+## Users
+
+| User                     | Summary                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Platform Super Admin** | Internal Acceso staff. Creates/disables organizations, manages subscription status, has no casual access to resident/visitor personal data (access is audited when it happens). |
+| **Organization Admin**   | Condominium administrator. Manages units, residents, guards, gates, policies, blocklists, vehicles, reports, and audit records for their organization only.                     |
+| **Resident**             | Invites visitors, manages their own recurring access and vehicles, sees their own visitor history and arrival notifications. Cannot see other residents' data.                  |
+| **Security Guard**       | Scans QR passes at assigned gates, performs manual lookup, confirms/denies entry, records exits. Sees only what is required to do gate duty.                                    |
+| **Visitor**              | No permanent account required. Interacts only through a secure, single-purpose invitation URL.                                                                                  |
+
+## Core workflow (MVP)
+
+```
+Resident invites visitor
+   -> secure link generated
+   -> link shared (copy / Web Share / WhatsApp)
+   -> visitor opens link on their own phone, no app install
+   -> visitor registers minimal required identity data
+   -> secure, opaque QR access pass issued
+   -> visitor arrives at gate
+   -> guard scans QR
+   -> server authoritatively validates pass (tenant, time, status, use count, blocklist)
+   -> guard sees AUTHORIZED (green) or DENIED (red) with reason
+   -> guard confirms entry (transactional, race-safe)
+   -> access event + audit event recorded
+   -> resident is notified their visitor arrived
+```
+
+## MVP scope
+
+In scope for the first release:
+
+- Organization / unit / resident / guard / gate administration
+- Single-use, day-pass, and recurring invitation types (backend models
+  support more types; UI exposes only these three initially)
+- Visitor self-registration without an account
+- Secure opaque QR access passes, server-authoritative validation
+- Guard scanning UI with manual-lookup fallback
+- Transactional, race-safe entry confirmation
+- Resident/admin visibility into access history
+- Append-only audit log for security-sensitive actions
+- Strict multi-tenant isolation
+
+Explicitly out of scope until later phases (see [architecture.md](./architecture.md)
+for the phased roadmap): offline/degraded scanning, event passes with bulk
+generation, dynamic/rotating QR codes, license-plate recognition, RFID/NFC,
+payments, amenity reservations, package management, contractor management,
+white-labeling, and native mobile apps.
+
+## Design philosophy
+
+Security, reliability, simplicity, speed, auditability, privacy, and low
+hardware requirements — in that priority order. The system must never treat
+QR possession alone as proof of identity, must never trust client-supplied
+tenant/organization context, and must default to collecting the minimum
+personal data an organization's policy requires.
+
+## Internationalization
+
+The UI is architected for Spanish and English from the start, defaulting to
+Spanish (`es-NI`). Nicaragua-specific defaults (timezone `America/Managua`,
+`CEDULA` document type, WhatsApp-first sharing) are configuration, not
+hard-coded assumptions — the platform must remain country-neutral at the
+architecture level.
+
+## MVP release criteria
+
+The MVP is complete only when the full path below works end-to-end, is
+covered by automated tests, passes CI, and deploys to staging behind a
+controlled production-approval process:
+
+1. Super admin creates an Organization.
+2. Organization admin creates a gate, unit, resident, and guard.
+3. Resident logs in and creates an invitation.
+4. Resident shares the invitation URL.
+5. Visitor opens the URL on a phone with no account and registers.
+6. A secure QR pass is issued.
+7. Guard logs in, scans the QR pass with a camera.
+8. Server validates the pass and the guard sees an authorized result.
+9. Guard confirms entry; the pass becomes unusable if single-use.
+10. Resident sees the visitor entered; admin sees the access record; audit
+    records exist for every step.
+11. Re-scanning the same pass, or scanning an expired/revoked pass, is
+    rejected.
+12. Organization A can never read Organization B's data.
+
+See [MASTER_SPEC prompt](../PROMPT.md) for the complete, unabridged product
+and engineering specification driving this repository.

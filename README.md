@@ -1,1 +1,754 @@
-# NCGate
+# Acceso
+
+Digital visitor and physical-access management for condominiums, gated communities and residential developments.
+
+Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
+
+> **Status: Phase 1 — Foundation.** Only the monorepo, tooling, database
+> connectivity, and health/readiness endpoints exist so far. Authentication,
+> multitenancy, invitations, visitor registration, and QR scanning are not
+> implemented yet — see [Current Development Roadmap](#current-development-roadmap)
+> and [docs/architecture.md](docs/architecture.md#development-phases).
+
+## Core Workflow
+
+Resident → Creates invitation → Sends secure link → Visitor registers → Secure access pass generated → Visitor arrives → Guard scans QR → Server validates → Guard authorizes entry → Access event recorded → Resident notified.
+
+## Product Interfaces
+
+### Resident Portal
+
+Residents can:
+
+- create visitor invitations
+- share invitations
+- create permitted recurring access
+- revoke passes
+- see visitor activity
+- manage permitted vehicles
+- receive arrival notifications
+
+### Visitor Portal
+
+Visitors can:
+
+- open invitation links without an account
+- register required identity information
+- review access validity
+- receive a secure QR pass
+
+No native application installation is required.
+
+### Security Portal
+
+Security personnel can:
+
+- scan QR passes
+- see authorization status
+- verify visitor information
+- confirm or deny entry
+- search authorized visitors manually
+- record exits
+- operate in approved degraded workflows
+
+### Administration Portal
+
+Administrators can manage:
+
+- units
+- residents
+- security personnel
+- gates
+- visitors
+- access history
+- policies
+- blocklists
+- devices
+- reports
+- audit records
+
+---
+
+# Architecture
+
+Acceso is designed as a multi-tenant SaaS platform.
+
+Each condominium or residential community is represented as an isolated Organization.
+
+Tenant isolation is enforced server-side.
+
+High-level architecture:
+
+```mermaid
+flowchart LR
+
+    Resident[Resident PWA]
+    Visitor[Visitor Web Portal]
+    Guard[Security Scanner PWA]
+    Admin[Admin Dashboard]
+
+    Resident --> API
+    Visitor --> API
+    Guard --> API
+    Admin --> API
+
+    API[Backend API]
+
+    API --> Postgres[(PostgreSQL)]
+    API --> Redis[(Redis)]
+    API --> Queue[Background Jobs]
+    API --> Storage[Private Object Storage]
+
+    Queue --> Notify[Notification Providers]
+
+    CI[GitHub Actions / Jenkins]
+    CI --> Registry[Container Registry]
+    Registry --> Staging
+    Registry --> Production
+```
+
+---
+
+# Technology Stack
+
+Frontend:
+
+- Next.js
+- React
+- TypeScript
+- Tailwind CSS
+- Progressive Web Application
+
+Backend:
+
+- Node.js
+- TypeScript
+- modular API architecture
+- REST
+- OpenAPI
+
+Data:
+
+- PostgreSQL
+- Prisma
+- Redis
+
+Infrastructure:
+
+- Docker
+- Docker Compose
+- GitHub Actions
+- optional Jenkins Pipeline
+
+Testing:
+
+- unit tests
+- integration tests
+- end-to-end tests
+- security-oriented authorization tests
+
+---
+
+# Repository Structure
+
+```text
+apps/
+  web/                  Next.js PWA (Resident, Visitor, Guard, Admin UIs)
+  api/                  NestJS modular monolith API
+
+packages/
+  ui/                   Shared, accessible React component library
+  database/             Prisma schema, migrations, seed scripts
+  config/               Centralized environment validation (zod)
+  types/                Shared TypeScript types
+  validation/           Shared zod validation schemas
+  security/             Token generation, hashing, crypto helpers
+  eslint-config/        Shared ESLint flat config
+  typescript-config/    Shared tsconfig bases
+
+docs/
+  product.md
+  architecture.md
+  database.md
+  security.md
+  threat-model.md
+  deployment.md
+  api.md
+
+infrastructure/
+  docker/                Dockerfiles for web and api
+
+tests/
+  e2e/                   Playwright end-to-end tests (added from Phase 4 onward)
+
+.github/
+  workflows/              GitHub Actions CI
+
+Jenkinsfile              Alternative CI/CD reference implementation
+docker-compose.yml        Local Postgres, Redis, and MinIO
+.env.example
+README.md
+```
+
+See [docs/architecture.md](docs/architecture.md) for the full rationale behind
+this structure and how it maps onto the development phases.
+
+---
+
+# Requirements
+
+Install:
+
+- Node.js 20+ (developed against Node 22)
+- pnpm, via Corepack (`corepack enable`) — do not install pnpm separately
+- Docker and Docker Compose
+- Git
+
+No local PostgreSQL or Redis installation is necessary; Docker Compose runs
+both, plus a local MinIO instance for object storage.
+
+---
+
+# Local Development
+
+Clone the repository.
+
+```bash
+git clone <repository-url>
+cd NCGate
+```
+
+Install dependencies.
+
+```bash
+corepack enable
+pnpm install
+```
+
+Create local environment configuration.
+
+```bash
+cp .env.example .env
+```
+
+Start infrastructure (PostgreSQL, Redis, MinIO).
+
+```bash
+docker compose up -d
+```
+
+Generate the Prisma client and run database migrations.
+
+```bash
+pnpm db:generate
+pnpm db:migrate
+```
+
+Seed local development data.
+
+```bash
+pnpm db:seed
+```
+
+Start development servers (web on :3000, api on :4000).
+
+```bash
+pnpm dev
+```
+
+Confirm the foundation is working: open http://localhost:3000 (shows an
+API-connected/disconnected status badge) and http://localhost:4000/health/ready
+(reports database and Redis connectivity as JSON).
+
+---
+
+# Quality Checks
+
+Formatting:
+
+```bash
+pnpm format:check
+```
+
+Lint:
+
+```bash
+pnpm lint
+```
+
+TypeScript:
+
+```bash
+pnpm typecheck
+```
+
+Tests:
+
+```bash
+pnpm test
+```
+
+Integration tests (requires a running Postgres + Redis — `docker compose up -d`):
+
+```bash
+pnpm test:integration
+```
+
+End-to-end tests: not implemented yet — `tests/e2e` is scaffolded and
+populated starting Phase 4, once there is a user-facing flow to exercise.
+
+Production build:
+
+```bash
+pnpm build
+```
+
+Commands must be kept synchronized with the actual repository.
+
+---
+
+# Environment Variables
+
+See:
+
+```text
+.env.example
+```
+
+Possible configuration categories include:
+
+```text
+NODE_ENV=
+LOG_LEVEL=
+
+DATABASE_URL=
+REDIS_URL=
+
+API_PORT=
+APP_URL=
+API_URL=
+NEXT_PUBLIC_API_URL=
+
+SESSION_SECRET=
+
+OBJECT_STORAGE_ENDPOINT=
+OBJECT_STORAGE_BUCKET=
+OBJECT_STORAGE_ACCESS_KEY=
+OBJECT_STORAGE_SECRET_KEY=
+
+EMAIL_PROVIDER=
+EMAIL_FROM=
+```
+
+Only `NODE_ENV`, `DATABASE_URL`, and `REDIS_URL` are required for the API
+to boot today (validated by `@acceso/config` via zod — the process fails
+fast with a readable error if they're missing or malformed). The rest are
+declared now so `.env.example` stays authoritative, and become required as
+the phase that consumes them lands.
+
+Never commit real credentials. Production credentials must use secure
+environment/secret management — see [docs/deployment.md](docs/deployment.md).
+
+---
+
+# Docker
+
+Build the production images locally (from the repository root, using
+`turbo prune` under the hood so each image only ships its own workspace
+subgraph):
+
+```bash
+docker build -f infrastructure/docker/api.Dockerfile -t acceso-api .
+docker build -f infrastructure/docker/web.Dockerfile -t acceso-web .
+```
+
+For local development, prefer `docker compose up -d` (Postgres, Redis,
+MinIO only) plus `pnpm dev` — the app images above are for staging/production
+parity testing, not day-to-day development.
+
+---
+
+# Security Model
+
+Acceso controls access to physical residential environments and processes personal information.
+
+Security is therefore considered part of core functionality.
+
+Important controls include:
+
+- server-side authorization
+- strict tenant isolation
+- secure authentication
+- cryptographically random access tokens
+- hashed QR/pass tokens where possible
+- time-limited passes
+- revocation
+- replay protection
+- rate limiting
+- secure cookies/session management
+- audit logging
+- input validation
+- data minimization
+- encrypted network communication
+- protected storage
+- secrets management
+- security headers
+- dependency scanning
+- PII-safe logging
+
+See:
+
+```text
+docs/security.md
+docs/threat-model.md
+```
+
+---
+
+# QR Security
+
+QR codes must not contain plaintext visitor identity information.
+
+A QR represents an authorization credential.
+
+It does not independently prove a visitor's identity.
+
+The normal online process is:
+
+```text
+QR token
+    ↓
+API
+    ↓
+Token lookup
+    ↓
+Validate organization
+    ↓
+Validate time
+    ↓
+Validate pass status
+    ↓
+Validate use count
+    ↓
+Validate revocation
+    ↓
+Validate blocklist
+    ↓
+AUTHORIZED / DENIED
+```
+
+Single-use redemption must be transactionally protected against concurrent scans.
+
+---
+
+# Privacy
+
+Acceso follows a data-minimization approach.
+
+An organization may configure which information is necessary for visitor admission.
+
+Possible visitor information:
+
+- legal name
+- document type
+- document number
+- phone
+- date of birth
+- vehicle plate
+
+Not every organization should necessarily collect every field.
+
+Sensitive data retention must be configurable and legally reviewed before production launch.
+
+---
+
+# Roles
+
+Initial roles:
+
+```text
+PLATFORM_SUPER_ADMIN
+ORGANIZATION_ADMIN
+RESIDENT
+SECURITY_GUARD
+```
+
+Visitors generally do not require permanent user accounts for standard invitations.
+
+---
+
+# API
+
+API prefix:
+
+```text
+/api/v1
+```
+
+Main resources:
+
+```text
+/auth
+/organizations
+/units
+/residents
+/visitors
+/invitations
+/access-passes
+/access-events
+/gates
+/guards
+/devices
+/vehicles
+/policies
+/audit
+/notifications
+```
+
+OpenAPI documentation must be kept synchronized with API implementation.
+
+---
+
+# Database
+
+PostgreSQL is the source of truth.
+
+Database schema is managed through Prisma migrations.
+
+Production databases must never use destructive schema synchronization commands as a substitute for reviewed migrations.
+
+See:
+
+```text
+docs/database.md
+```
+
+---
+
+# CI/CD
+
+Default CI/CD platform:
+
+GitHub Actions.
+
+Pull-request gates include:
+
+```text
+Formatting
+Lint
+Typecheck
+Unit tests
+Integration tests
+Build
+Migration validation
+Security checks
+Docker build
+```
+
+Merge to main triggers staging deployment after successful CI.
+
+Production deployment uses a protected production environment and approval process.
+
+The production artifact should be the same immutable container image validated in staging.
+
+An equivalent `Jenkinsfile` is maintained for environments using Jenkins.
+
+---
+
+# Environments
+
+```text
+LOCAL
+TEST
+STAGING
+PRODUCTION
+```
+
+Each environment must use isolated:
+
+- databases
+- caches
+- storage configuration
+- credentials
+
+---
+
+# Deployment
+
+Applications are containerized using Docker.
+
+General deployment process:
+
+```text
+Commit
+  ↓
+Pull Request
+  ↓
+CI Quality Gates
+  ↓
+Merge
+  ↓
+Build Docker Image
+  ↓
+Push Immutable Image
+  ↓
+Deploy Staging
+  ↓
+Smoke / E2E Test
+  ↓
+Production Approval
+  ↓
+Deploy Same Image
+  ↓
+Health Check
+```
+
+See:
+
+```text
+docs/deployment.md
+```
+
+---
+
+# Auditability
+
+Security-sensitive actions create audit events.
+
+Examples:
+
+- login
+- invitation creation
+- visitor registration
+- pass revocation
+- QR validation
+- entry
+- denial
+- manual override
+- permission changes
+- device changes
+- policy changes
+
+Audit records are not editable through normal application workflows.
+
+---
+
+# Testing Philosophy
+
+Critical physical-access logic requires automated testing.
+
+Important test scenarios include:
+
+- valid pass accepted
+- expired pass rejected
+- revoked pass rejected
+- reused single-use pass rejected
+- visitor outside allowed time rejected
+- blocked visitor rejected
+- unauthorized role rejected
+- cross-tenant access rejected
+- concurrent double redemption allows exactly one successful entry
+
+---
+
+# Development Workflow
+
+Create feature branch.
+
+```bash
+git checkout -b feature/example
+```
+
+Make changes.
+
+Run:
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Open pull request.
+
+Required CI checks must pass before merge.
+
+---
+
+# Documentation
+
+Technical documentation lives in:
+
+```text
+docs/
+```
+
+Important documents:
+
+```text
+product.md
+architecture.md
+database.md
+security.md
+threat-model.md
+api.md
+deployment.md
+```
+
+Update documentation when architecture or important business rules change.
+
+---
+
+# Current Development Roadmap
+
+Phase 0 — Product and architecture
+
+Phase 1 — Repository foundation
+
+Phase 2 — Authentication and multitenancy
+
+Phase 3 — Organizations, units, residents, guards and gates
+
+Phase 4 — Invitations
+
+Phase 5 — Visitor registration and access passes
+
+Phase 6 — QR scanner and gate admission
+
+Phase 7 — Logs and notifications
+
+Phase 8 — Recurring access
+
+Phase 9 — Security hardening
+
+Phase 10 — Staging pilot
+
+---
+
+# MVP Success Condition
+
+The MVP succeeds when a real resident can invite a real visitor from a phone, that visitor can register without installing an application, receive a secure access pass, arrive at the community, have the pass scanned by a guard, and have the resulting authorized or denied admission securely recorded.
+
+---
+
+# Legal / Privacy Review
+
+Before production use, obtain appropriate local legal review regarding:
+
+- collection of personal information
+- visitor consent
+- identity-document processing
+- retention periods
+- security-camera integrations
+- biometric processing if ever introduced
+- resident/visitor privacy notices
+- data-processing agreements
+
+Technical implementation must not be treated as legal approval.
+
+---
+
+# License
+
+License to be determined.

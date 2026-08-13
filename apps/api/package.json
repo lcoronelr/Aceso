@@ -1,0 +1,42 @@
+{
+  "name": "@acceso/api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.mts"
+  },
+  "dependencies": {
+    "@acceso/config": "workspace:^",
+    "@acceso/database": "workspace:^",
+    "@acceso/types": "workspace:^",
+    "@acceso/validation": "workspace:^",
+    "@nestjs/common": "^11.1.29",
+    "@nestjs/core": "^11.1.29",
+    "@nestjs/platform-express": "^11.1.29",
+    "@nestjs/terminus": "^11.1.1",
+    "@prisma/client": "6",
+    "ioredis": "^6.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@acceso/eslint-config": "workspace:^",
+    "@acceso/typescript-config": "workspace:^",
+    "@nestjs/cli": "^11.0.24",
+    "@nestjs/testing": "^11.1.29",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.10.2",
+    "@types/supertest": "^7.2.1",
+    "express": "^5.2.1",
+    "supertest": "^7.2.2",
+    "vite": "8",
+    "vitest": "^4.1.10"
+  }
+}

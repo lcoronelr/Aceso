@@ -1,0 +1,40 @@
+import { StatusBadge } from '@acceso/ui';
+import { getDictionary } from '@/i18n/get-dictionary';
+
+async function checkApiHealth(): Promise<boolean> {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+
+  try {
+    const response = await fetch(`${apiUrl}/health`, { cache: 'no-store' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export default async function HomePage() {
+  const dictionary = getDictionary();
+  const apiHealthy = await checkApiHealth();
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center gap-8 px-6 py-16">
+      <div>
+        <h1 className="text-4xl font-bold tracking-tight">{dictionary.home.title}</h1>
+        <p className="mt-3 text-lg text-slate-600">{dictionary.home.tagline}</p>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+          {dictionary.home.statusLabel}
+        </h2>
+        <p className="mt-2 text-slate-600">{dictionary.home.statusDescription}</p>
+        <div className="mt-4">
+          <StatusBadge
+            tone={apiHealthy ? 'authorized' : 'denied'}
+            label={apiHealthy ? dictionary.home.apiHealthy : dictionary.home.apiUnhealthy}
+          />
+        </div>
+      </div>
+    </main>
+  );
+}

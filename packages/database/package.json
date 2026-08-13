@@ -1,0 +1,29 @@
+{
+  "name": "@acceso/database",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"no unit tests in @acceso/database yet\"",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:validate": "prisma validate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3"
+  },
+  "devDependencies": {
+    "@acceso/eslint-config": "workspace:*",
+    "@acceso/typescript-config": "workspace:*",
+    "@types/node": "22",
+    "prisma": "^6.19.3",
+    "tsx": "^4.19.2"
+  }
+}
