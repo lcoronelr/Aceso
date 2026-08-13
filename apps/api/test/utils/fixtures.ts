@@ -52,3 +52,33 @@ export async function createUserWithMembership(
   const membership = await createMembership(prisma, user.id, organization.id, role);
   return { user, organization, membership };
 }
+
+export async function createUnit(
+  prisma: PrismaService,
+  organizationId: string,
+  overrides: { code?: string; displayName?: string } = {},
+) {
+  const code = overrides.code ?? unique('unit');
+  return prisma.unit.create({
+    data: {
+      organizationId,
+      code,
+      displayName: overrides.displayName ?? `Unit ${code}`,
+    },
+  });
+}
+
+export async function createGate(
+  prisma: PrismaService,
+  organizationId: string,
+  overrides: { code?: string; name?: string } = {},
+) {
+  const code = overrides.code ?? unique('gate');
+  return prisma.gate.create({
+    data: {
+      organizationId,
+      code,
+      name: overrides.name ?? `Gate ${code}`,
+    },
+  });
+}

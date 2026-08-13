@@ -129,6 +129,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@acceso/types':
+        specifier: workspace:^
+        version: link:../../packages/types
       '@acceso/ui':
         specifier: workspace:^
         version: link:../../packages/ui

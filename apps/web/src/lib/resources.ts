@@ -1,0 +1,233 @@
+import type {
+  AuthenticatedUserDto,
+  GateDetailDto,
+  GateDto,
+  GuardMembershipDto,
+  LoginResponseDto,
+  MyGateDto,
+  MyUnitDto,
+  PaginatedDto,
+  ProvisionGuardResponseDto,
+  ProvisionResidentResponseDto,
+  ResidentMembershipDto,
+  UnitDetailDto,
+  UnitDto,
+} from '@acceso/types';
+import { apiFetch, setAccessToken } from './api';
+
+export interface ListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+}
+
+function toQuery(params: ListParams = {}): string {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.limit) query.set('limit', String(params.limit));
+  if (params.search) query.set('search', params.search);
+  if (params.status) query.set('status', params.status);
+  const qs = query.toString();
+  return qs ? `?${qs}` : '';
+}
+
+// ---- Auth ----
+
+export async function login(email: string, password: string): Promise<LoginResponseDto> {
+  const result = await apiFetch<LoginResponseDto>('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+  setAccessToken(result.accessToken);
+  return result;
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch('/auth/logout', { method: 'POST' });
+  setAccessToken(null);
+}
+
+export async function getMe(): Promise<AuthenticatedUserDto> {
+  return apiFetch<AuthenticatedUserDto>('/auth/me');
+}
+
+export async function activateAccount(token: string, password: string): Promise<void> {
+  await apiFetch('/auth/activate', { method: 'POST', body: { token, password } });
+}
+
+// ---- Units ----
+
+export function listUnits(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<UnitDto>>(
+    `/organizations/${organizationId}/units${toQuery(params)}`,
+  );
+}
+
+export function getUnit(organizationId: string, unitId: string) {
+  return apiFetch<UnitDetailDto>(`/organizations/${organizationId}/units/${unitId}`);
+}
+
+export function createUnit(
+  organizationId: string,
+  body: { code: string; displayName: string; building?: string; floor?: string },
+) {
+  return apiFetch<UnitDto>(`/organizations/${organizationId}/units`, { method: 'POST', body });
+}
+
+export function updateUnit(organizationId: string, unitId: string, body: Record<string, unknown>) {
+  return apiFetch<UnitDto>(`/organizations/${organizationId}/units/${unitId}`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function assignResidentToUnit(
+  organizationId: string,
+  unitId: string,
+  body: { membershipId: string; relationshipType: string; isPrimary?: boolean },
+) {
+  return apiFetch<ResidentMembershipDto>(
+    `/organizations/${organizationId}/units/${unitId}/residents`,
+    { method: 'POST', body },
+  );
+}
+
+export function removeResidentFromUnit(
+  organizationId: string,
+  unitId: string,
+  membershipId: string,
+) {
+  return apiFetch<void>(
+    `/organizations/${organizationId}/units/${unitId}/residents/${membershipId}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+// ---- Gates ----
+
+export function listGates(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<GateDto>>(
+    `/organizations/${organizationId}/gates${toQuery(params)}`,
+  );
+}
+
+export function getGate(organizationId: string, gateId: string) {
+  return apiFetch<GateDetailDto>(`/organizations/${organizationId}/gates/${gateId}`);
+}
+
+export function createGate(
+  organizationId: string,
+  body: { code: string; name: string; description?: string },
+) {
+  return apiFetch<GateDto>(`/organizations/${organizationId}/gates`, { method: 'POST', body });
+}
+
+export function updateGate(organizationId: string, gateId: string, body: Record<string, unknown>) {
+  return apiFetch<GateDto>(`/organizations/${organizationId}/gates/${gateId}`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function assignGuardToGate(organizationId: string, gateId: string, membershipId: string) {
+  return apiFetch<GuardMembershipDto>(`/organizations/${organizationId}/gates/${gateId}/guards`, {
+    method: 'POST',
+    body: { membershipId },
+  });
+}
+
+export function removeGuardFromGate(organizationId: string, gateId: string, membershipId: string) {
+  return apiFetch<void>(`/organizations/${organizationId}/gates/${gateId}/guards/${membershipId}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---- Residents ----
+
+export function listResidents(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<ResidentMembershipDto>>(
+    `/organizations/${organizationId}/residents${toQuery(params)}`,
+  );
+}
+
+export function getResident(organizationId: string, membershipId: string) {
+  return apiFetch<ResidentMembershipDto>(
+    `/organizations/${organizationId}/residents/${membershipId}`,
+  );
+}
+
+export function provisionResident(
+  organizationId: string,
+  body: {
+    email: string;
+    fullName: string;
+    unitId?: string;
+    relationshipType?: string;
+    isPrimary?: boolean;
+  },
+) {
+  return apiFetch<ProvisionResidentResponseDto>(`/organizations/${organizationId}/residents`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function updateResidentStatus(
+  organizationId: string,
+  membershipId: string,
+  status: 'ACTIVE' | 'DISABLED',
+) {
+  return apiFetch<ResidentMembershipDto>(
+    `/organizations/${organizationId}/residents/${membershipId}`,
+    {
+      method: 'PATCH',
+      body: { status },
+    },
+  );
+}
+
+// ---- Guards ----
+
+export function listGuards(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<GuardMembershipDto>>(
+    `/organizations/${organizationId}/guards${toQuery(params)}`,
+  );
+}
+
+export function getGuard(organizationId: string, membershipId: string) {
+  return apiFetch<GuardMembershipDto>(`/organizations/${organizationId}/guards/${membershipId}`);
+}
+
+export function provisionGuard(
+  organizationId: string,
+  body: { email: string; fullName: string; gateId?: string },
+) {
+  return apiFetch<ProvisionGuardResponseDto>(`/organizations/${organizationId}/guards`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function updateGuardStatus(
+  organizationId: string,
+  membershipId: string,
+  status: 'ACTIVE' | 'DISABLED',
+) {
+  return apiFetch<GuardMembershipDto>(`/organizations/${organizationId}/guards/${membershipId}`, {
+    method: 'PATCH',
+    body: { status },
+  });
+}
+
+// ---- Me ----
+
+export function getMyUnits() {
+  return apiFetch<MyUnitDto[]>('/me/units');
+}
+
+export function getMyGates() {
+  return apiFetch<MyGateDto[]>('/me/gates');
+}

@@ -46,7 +46,9 @@ erDiagram
     User ||--o{ Invitation : creates
 
     Gate ||--o{ GuardGateAssignment : has
-    User ||--o{ GuardGateAssignment : assigned_as_guard
+    OrganizationMembership ||--o{ GuardGateAssignment : assigned_as_guard
+
+    User ||--o{ ActivationToken : redeems
 
     Invitation ||--o| Visitor : registers
     Visitor ||--o{ VisitorIdentity : has
@@ -111,27 +113,68 @@ user's memberships" and "this org's members").
 `PLATFORM_SUPER_ADMIN` is `User.platformRole`, not an organization
 membership, since it is not scoped to a single tenant.
 
-### Unit
+### Unit — implemented (Phase 3)
 
-`id, organizationId, code, displayName, building, floor, unitNumber, lotNumber, status, createdAt, updatedAt`
+`id, organizationId, code, displayName, building (nullable), floor (nullable), unitNumber (nullable), lotNumber (nullable), status (ACTIVE | INACTIVE), createdAt, updatedAt`
 
-Unique constraint on `(organizationId, code)`.
+Unique constraint on `(organizationId, code)` — a unit code only has to be
+unique within its own organization, so two different condominiums may both
+have a unit `"12"`. Also `@@unique([id, organizationId])` so mutations can
+embed the tenant check directly in the WHERE clause
+(`where: { id_organizationId: { id, organizationId } }`) instead of a
+fetch-then-check step — see
+[Database safety](./security.md#database-safety-tenant-scoped-queries).
 
-### ResidentUnitMembership
+### ResidentUnitMembership — implemented (Phase 3)
 
-`id, userId, unitId, organizationId, role (PRIMARY | HOUSEHOLD_MEMBER), createdAt`
+`id, organizationId, unitId, userId, relationshipType (OWNER | TENANT | FAMILY_MEMBER | AUTHORIZED_OCCUPANT | OTHER), isPrimary (boolean), status (ACTIVE | INACTIVE), createdAt, updatedAt`
 
 A resident may belong to more than one unit (rare but real: multi-unit
-owners). `organizationId` is denormalized here to keep tenant filtering a
-single indexed column on every query.
+owners) via distinct rows unique on `(unitId, userId)`. `organizationId` is
+denormalized from `Unit` so tenant filtering is a single indexed column,
+and so the service layer can verify the unit and the resident's
+`OrganizationMembership` both belong to the same organization before
+writing — the FK relations alone don't prevent a caller from pairing a
+unit and a user from two different organizations; that check is explicit
+application logic (`ResidentsService.assignToUnit`), not implied by the
+schema. "Removing" a resident from a unit sets `status = INACTIVE` rather
+than deleting the row (preserves history; re-assignment reactivates the
+same row via upsert instead of creating a duplicate).
 
-### Gate
+### Gate — implemented (Phase 3)
 
-`id, organizationId, name, description, status, createdAt, updatedAt`
+`id, organizationId, code, name, description (nullable), status (ACTIVE | INACTIVE), createdAt, updatedAt`
 
-### GuardGateAssignment
+Unique constraint on `(organizationId, code)` and `(id, organizationId)`,
+same rationale as `Unit`.
 
-`id, guardUserId, gateId, organizationId, createdAt, revokedAt`
+### GuardGateAssignment — implemented (Phase 3)
+
+`id, organizationId, membershipId, gateId, status (ACTIVE | INACTIVE), createdAt, updatedAt`
+
+References the guard's `OrganizationMembership` (not `User` directly) so
+the same person's memberships in two different organizations can never be
+confused, and so a service-level check ("this membership's role is
+`SECURITY_GUARD`") proves the assignment is actually a guard assignment
+before it's created. Unique on `(membershipId, gateId)`; removal sets
+`status = INACTIVE` rather than deleting, same as
+`ResidentUnitMembership`.
+
+### ActivationToken — implemented (Phase 3)
+
+`id, userId, tokenHash, createdAt, expiresAt, usedAt (nullable)`
+
+Backs admin-controlled user provisioning (see
+[security.md](./security.md#admin-controlled-provisioning-and-account-activation)):
+when an org admin creates a resident or guard whose email doesn't already
+have a `User`, the new `User.passwordHash` is left `null` and a
+one-time `ActivationToken` is issued so the person can set their own
+password via `POST /api/v1/auth/activate`. Only the SHA-256 hash is
+stored; the raw token is returned solely in the provisioning API response,
+and only when `NODE_ENV !== 'production'` — see security.md. Claiming a
+token is an atomic `updateMany({ where: { id, usedAt: null } })`, the same
+race-safe pattern used for refresh-token rotation, so two concurrent
+activation attempts with the same token can't both succeed.
 
 ### Visitor
 
@@ -240,15 +283,19 @@ Backs the scheduled cleanup jobs described in [security.md](./security.md).
 Every tenant-scoped table is indexed on `organizationId`, and additionally
 on the columns the workflow actually filters by:
 
-| Table                    | Indexes                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `Unit`                   | `(organizationId, code)` unique                                               |
-| `Invitation`             | `(organizationId, status)`, `(tokenHash)` unique                              |
-| `AccessPass`             | `(organizationId, status)`, `(tokenHash)` unique, `(validUntil)`              |
-| `AccessEvent`            | `(organizationId, eventTimestamp)`, `(gateId, eventTimestamp)`, `(visitorId)` |
-| `BlockedEntity`          | `(organizationId, type, value)`                                               |
-| `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`          |
-| `OrganizationMembership` | `(userId, organizationId)` unique                                             |
+| Table                    | Indexes                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `Unit`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                               |
+| `Gate`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                               |
+| `ResidentUnitMembership` | `(unitId, userId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(unitId)`, `(userId)`             |
+| `GuardGateAssignment`    | `(membershipId, gateId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(gateId)`, `(membershipId)` |
+| `ActivationToken`        | `(tokenHash)` unique, `(userId)`                                                                                 |
+| `Invitation`             | `(organizationId, status)`, `(tokenHash)` unique                                                                 |
+| `AccessPass`             | `(organizationId, status)`, `(tokenHash)` unique, `(validUntil)`                                                 |
+| `AccessEvent`            | `(organizationId, eventTimestamp)`, `(gateId, eventTimestamp)`, `(visitorId)`                                    |
+| `BlockedEntity`          | `(organizationId, type, value)`                                                                                  |
+| `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                             |
+| `OrganizationMembership` | `(userId, organizationId)` unique, `(id, organizationId)` unique                                                 |
 
 ## Schema scope by phase
 
@@ -268,14 +315,27 @@ one large speculative migration:
   design exactly — `PlatformRole`/`OrganizationRole`/`MembershipStatus`/
   `UserStatus` are real enums, not the placeholder inline notes in earlier
   drafts of this document.
-- **Phase 3+**: `Unit`/`Gate`/guard assignments (Phase 3), `Invitation`
-  (Phase 4), `Visitor`/`AccessPass` (Phase 5), `AccessEvent` (Phase 6), and
-  the remaining entities below, each migrated alongside the business logic
-  that uses them.
+- **Phase 3** (`20260814000000_add_residential_structure`): adds `Unit`,
+  `ResidentUnitMembership`, `Gate`, `GuardGateAssignment`,
+  `ActivationToken`; makes `User.passwordHash` nullable (admin-provisioned,
+  not-yet-activated accounts); adds `@@unique([id, organizationId])` to
+  `Unit`, `Gate`, `ResidentUnitMembership`, `GuardGateAssignment`, and
+  `OrganizationMembership` for atomic tenant-scoped mutations. This is the
+  schema documented in full above.
+- **Phase 4+**: `Invitation` (Phase 4), `Visitor`/`AccessPass` (Phase 5),
+  `AccessEvent` (Phase 6), and the remaining entities below, each migrated
+  alongside the business logic that uses them.
 
-Two adjustments from the original Phase 0 proposal, made while implementing
-Phase 2: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable enum),
-not a separate flag field, and refresh-token rotation tracks reuse via the
-owning `Session` rather than a `replacedByTokenId` linked list — reusing an
-already-rotated token revokes the whole session in one step, which is
-simpler and equally auditable.
+Adjustments from the original Phase 0 proposal, made while implementing
+Phases 2–3: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable
+enum), not a separate flag field; refresh-token rotation tracks reuse via
+the owning `Session` rather than a `replacedByTokenId` linked list;
+`ResidentUnitMembership`'s relationship field is `relationshipType`
+(`OWNER | TENANT | FAMILY_MEMBER | AUTHORIZED_OCCUPANT | OTHER`) plus a
+separate `isPrimary` boolean, not the two-value `role` originally sketched
+— condominium residents are more often owners/tenants/family than a flat
+"primary vs. household member" split, and `isPrimary` still answers "who's
+the main contact for this unit" independently of the relationship type.
+`GuardGateAssignment` references the guard's `OrganizationMembership`
+(`membershipId`), not `User` directly, so a service-level check can prove
+the assignment is actually a guard-role membership before it's created.

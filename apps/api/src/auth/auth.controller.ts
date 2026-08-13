@@ -11,7 +11,11 @@ import {
   Get,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { loginRequestSchema } from '@acceso/validation';
+import {
+  activateAccountSchema,
+  loginRequestSchema,
+  type ActivateAccountRequest,
+} from '@acceso/validation';
 import type { LoginResponseDto, RefreshResponseDto } from '@acceso/types';
 import type { Env } from '@acceso/config';
 import { ENV } from '../config/env.module.js';
@@ -88,6 +92,22 @@ export class AuthController {
       accessToken: tokens.accessToken,
       accessTokenExpiresInSeconds: ACCESS_TOKEN_TTL_SECONDS,
     };
+  }
+
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'activate', limit: 10, windowSeconds: 300 })
+  @Post('activate')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async activate(
+    @Body(new ZodValidationPipe(activateAccountSchema)) body: ActivateAccountRequest,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.authService.activate(body.token, body.password, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
   }
 
   @Post('logout')

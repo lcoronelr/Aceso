@@ -79,16 +79,69 @@ async function main(): Promise<void> {
     create: { userId: resident.id, organizationId: organization.id, role: 'RESIDENT' },
   });
 
-  await prisma.organizationMembership.upsert({
+  const guardMembership = await prisma.organizationMembership.upsert({
     where: { userId_organizationId: { userId: guard.id, organizationId: organization.id } },
     update: {},
     create: { userId: guard.id, organizationId: organization.id, role: 'SECURITY_GUARD' },
   });
 
+  // Residential structure (Phase 3): a few units, a gate, and the demo
+  // resident/guard attached to them, so the admin UI has something to show
+  // immediately after `pnpm db:seed`.
+  const [, casa34] = await Promise.all(
+    [
+      { code: '12', displayName: 'Casa 12' },
+      { code: '34', displayName: 'Casa 34' },
+      { code: '71', displayName: 'Casa 71' },
+    ].map(({ code, displayName }) =>
+      prisma.unit.upsert({
+        where: { organizationId_code: { organizationId: organization.id, code } },
+        update: {},
+        create: { organizationId: organization.id, code, displayName },
+      }),
+    ),
+  );
+  if (!casa34) {
+    throw new Error('Expected Casa 34 to be seeded.');
+  }
+
+  const mainGate = await prisma.gate.upsert({
+    where: { organizationId_code: { organizationId: organization.id, code: 'principal' } },
+    update: {},
+    create: {
+      organizationId: organization.id,
+      code: 'principal',
+      name: 'Entrada Principal',
+    },
+  });
+
+  await prisma.residentUnitMembership.upsert({
+    where: { unitId_userId: { unitId: casa34.id, userId: resident.id } },
+    update: {},
+    create: {
+      organizationId: organization.id,
+      unitId: casa34.id,
+      userId: resident.id,
+      relationshipType: 'OWNER',
+      isPrimary: true,
+    },
+  });
+
+  await prisma.guardGateAssignment.upsert({
+    where: { membershipId_gateId: { membershipId: guardMembership.id, gateId: mainGate.id } },
+    update: {},
+    create: {
+      organizationId: organization.id,
+      membershipId: guardMembership.id,
+      gateId: mainGate.id,
+    },
+  });
+
   console.warn(`Seeded organization "${organization.name}" (${organization.id}).`);
   console.warn(
     `Seeded users: ${superAdmin.email} (platform super admin), ${orgAdmin.email} (org admin), ` +
-      `${resident.email} (resident), ${guard.email} (guard) — password: ${LOCAL_DEV_PASSWORD}`,
+      `${resident.email} (resident of Casa 34), ${guard.email} (guard at Entrada Principal) — ` +
+      `password: ${LOCAL_DEV_PASSWORD}`,
   );
 }
 

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   generateSecureToken,
   getDummyPasswordHash,
+  hashPassword,
   hashToken,
   signAccessToken,
   verifyPassword,
@@ -13,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   AccountDisabledException,
+  ActivationTokenInvalidException,
   InvalidCredentialsException,
   RefreshTokenInvalidException,
   RefreshTokenReuseException,
@@ -64,13 +66,19 @@ export class AuthService {
       throw new InvalidCredentialsException();
     }
 
-    const passwordValid = await verifyPassword(user.passwordHash, password);
+    // An admin-provisioned account that hasn't completed activation yet
+    // (see ActivationToken) has no password to check against. Reject with
+    // the same generic error as a wrong password — the account's
+    // activation state is not something a login attempt should reveal.
+    const passwordValid = user.passwordHash
+      ? await verifyPassword(user.passwordHash, password)
+      : await verifyPassword(await getDummyPasswordHash(), password).then(() => false);
     if (!passwordValid) {
       await this.audit.record({
         actorType: 'USER',
         actorId: user.id,
         action: 'LOGIN_FAILURE',
-        metadata: { reason: 'bad_password' },
+        metadata: { reason: user.passwordHash ? 'bad_password' : 'not_activated' },
         ipAddress: context.ipAddress,
         requestId: context.requestId,
       });
@@ -203,6 +211,43 @@ export class AuthService {
       actorId: userId,
       action: 'LOGOUT_ALL_SESSIONS',
       metadata: { sessionCount: active.length },
+      ipAddress: context.ipAddress,
+      requestId: context.requestId,
+    });
+  }
+
+  /**
+   * Completes admin-provisioned onboarding: sets a password for a User
+   * created with passwordHash=null (see ProvisioningService). Claiming the
+   * token is atomic (updateMany on usedAt: null) so two concurrent
+   * activation attempts with the same token can't both succeed — the same
+   * race-safety pattern as refresh-token rotation.
+   */
+  async activate(rawToken: string, newPassword: string, context: RequestContext): Promise<void> {
+    const tokenHash = hashToken(rawToken);
+    const activation = await this.prisma.activationToken.findUnique({ where: { tokenHash } });
+
+    if (!activation || activation.expiresAt.getTime() < Date.now()) {
+      throw new ActivationTokenInvalidException();
+    }
+
+    const claim = await this.prisma.activationToken.updateMany({
+      where: { id: activation.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    if (claim.count === 0) {
+      throw new ActivationTokenInvalidException();
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    await this.prisma.user.update({ where: { id: activation.userId }, data: { passwordHash } });
+
+    await this.audit.record({
+      actorType: 'USER',
+      actorId: activation.userId,
+      action: 'USER_ACTIVATED',
+      targetType: 'User',
+      targetId: activation.userId,
       ipAddress: context.ipAddress,
       requestId: context.requestId,
     });

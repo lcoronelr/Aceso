@@ -1,0 +1,123 @@
+export type ActiveStatus = 'ACTIVE' | 'INACTIVE';
+export type ResidentRelationshipType =
+  'OWNER' | 'TENANT' | 'FAMILY_MEMBER' | 'AUTHORIZED_OCCUPANT' | 'OTHER';
+
+export interface UnitDto {
+  id: string;
+  organizationId: string;
+  code: string;
+  displayName: string;
+  building: string | null;
+  floor: string | null;
+  unitNumber: string | null;
+  lotNumber: string | null;
+  status: ActiveStatus;
+  residentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnitResidentSummaryDto {
+  membershipId: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  relationshipType: ResidentRelationshipType;
+  isPrimary: boolean;
+}
+
+export interface UnitDetailDto extends UnitDto {
+  residents: UnitResidentSummaryDto[];
+}
+
+export interface GateDto {
+  id: string;
+  organizationId: string;
+  name: string;
+  code: string;
+  description: string | null;
+  status: ActiveStatus;
+  guardCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GateGuardSummaryDto {
+  membershipId: string;
+  userId: string;
+  fullName: string;
+  email: string;
+}
+
+export interface GateDetailDto extends GateDto {
+  guards: GateGuardSummaryDto[];
+}
+
+export interface UnitAssignmentSummaryDto {
+  unitId: string;
+  code: string;
+  displayName: string;
+  relationshipType: ResidentRelationshipType;
+  isPrimary: boolean;
+}
+
+export interface ResidentMembershipDto {
+  membershipId: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  status: 'ACTIVE' | 'DISABLED';
+  units: UnitAssignmentSummaryDto[];
+  createdAt: string;
+}
+
+export interface GateAssignmentSummaryDto {
+  gateId: string;
+  code: string;
+  name: string;
+}
+
+export interface GuardMembershipDto {
+  membershipId: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  status: 'ACTIVE' | 'DISABLED';
+  gates: GateAssignmentSummaryDto[];
+  createdAt: string;
+}
+
+export interface ActivationInfoDto {
+  required: boolean;
+  expiresAt?: string;
+  /** Only present outside production — see docs/security.md. */
+  activationUrl?: string;
+}
+
+export interface ProvisionResidentResponseDto {
+  membership: ResidentMembershipDto;
+  activation: ActivationInfoDto;
+}
+
+export interface ProvisionGuardResponseDto {
+  membership: GuardMembershipDto;
+  activation: ActivationInfoDto;
+}
+
+export interface MyUnitDto {
+  unitId: string;
+  organizationId: string;
+  organizationName: string;
+  code: string;
+  displayName: string;
+  relationshipType: ResidentRelationshipType;
+  isPrimary: boolean;
+}
+
+export interface MyGateDto {
+  gateId: string;
+  organizationId: string;
+  organizationName: string;
+  code: string;
+  name: string;
+}

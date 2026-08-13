@@ -75,6 +75,16 @@ export class AuthRateLimitedException extends AppException {
   }
 }
 
+export class ActivationTokenInvalidException extends AppException {
+  constructor() {
+    super(
+      'AUTH_ACTIVATION_TOKEN_INVALID',
+      'This activation link is invalid or has expired.',
+      HttpStatus.UNAUTHORIZED,
+    );
+  }
+}
+
 export class OriginMismatchException extends AppException {
   constructor() {
     super('AUTH_ORIGIN_MISMATCH', 'Request origin could not be verified.', HttpStatus.FORBIDDEN);

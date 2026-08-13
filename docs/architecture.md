@@ -6,11 +6,15 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phases 0–2 are complete.** Foundation (monorepo/tooling/CI), then
+**Phases 0–3 are complete.** Foundation (monorepo/tooling/CI), then
 authentication, `OrganizationMembership`-based authorization, and tenant
-isolation — all covered by automated tests running against a real
-Postgres/Redis, not mocks. Residential structure (units/gates/guards) and
-all later business workflows begin in Phase 3 and are intentionally not
+isolation (Phase 2), then the residential structure — units, gates,
+resident/guard-to-unit/gate relationships, admin-controlled user
+provisioning with one-time account activation, resident/guard
+self-service (`/me/units`, `/me/gates`), and the first real admin UI in
+`apps/web` — all covered by automated tests running against a real
+Postgres/Redis, not mocks (Phase 3). Visitor invitations, QR access
+passes, and gate scanning begin in Phase 4 and are intentionally not
 implemented yet. See [Development phases](#development-phases) below.
 
 ## Guiding constraints
@@ -186,8 +190,8 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                   |
 | 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done |
-| **2** | **Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — current phase, done**                 |
-| 3     | Units, residents, guards, gates, guard assignments, admin screens                                                                           |
+| 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                    |
+| **3** | **Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — current phase, done** |
 | 4     | Resident invitations                                                                                                                        |
 | 5     | Visitor registration and access-pass/QR generation                                                                                          |
 | 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                      |
@@ -196,7 +200,7 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | 9     | Security hardening                                                                                                                          |
 | 10    | Staging pilot, real-device testing                                                                                                          |
 
-Work stops at the end of Phase 2 until explicitly told to continue.
+Work stops at the end of Phase 3 until explicitly told to continue.
 
 ## Related documents
 

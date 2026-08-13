@@ -4,12 +4,15 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 2 — Authentication & Multitenancy.** The monorepo
+> **Status: Phase 3 — Residential Structure & Admin UI.** The monorepo
 > foundation, email/password authentication, session/refresh-token
 > rotation, and `OrganizationMembership`-based role and tenant-isolation
-> enforcement are implemented and tested against a real database.
-> Residential structure (units, gates, guards), invitations, visitor
-> registration, and QR scanning are not implemented yet — see
+> enforcement (Phase 2) are implemented and tested against a real
+> database. As of Phase 3, organization admins can manage units,
+> residents, gates, and security guards — including admin-controlled user
+> provisioning with one-time account activation — through both a REST API
+> and a real admin UI (`apps/web/src/app/admin`). Visitor invitations,
+> visitor registration, and QR scanning are not implemented yet — see
 > [Current Development Roadmap](#current-development-roadmap)
 > and [docs/architecture.md](docs/architecture.md#development-phases).
 
@@ -480,27 +483,35 @@ SECURITY_GUARD
 
 Visitors generally do not require permanent user accounts for standard invitations.
 
-There is no public self-registration endpoint. Users are provisioned via
-the seed script for local development; admin-controlled provisioning
-endpoints ship in Phase 3.
+There is no public self-registration endpoint. For local development the
+seed script creates one demo user per role; in the running application,
+organization admins provision residents and guards themselves (name +
+email + role) — see [Demo Accounts](#demo-accounts) and
+[docs/security.md](docs/security.md#admin-controlled-provisioning-and-account-activation).
 
 ---
 
 # Demo Accounts
 
-`pnpm db:seed` creates one demo organization ("Residencial Demo Managua")
-and one user per role, all sharing a **local-development-only** password.
-Never used outside a developer's own machine — staging/production have no
-seed step.
+`pnpm db:seed` creates one demo organization ("Residencial Demo Managua"),
+one user per role, three units (Casa 12/34/71), one gate (Entrada
+Principal), the demo resident assigned to Casa 34, and the demo guard
+assigned to Entrada Principal — all sharing a **local-development-only**
+password. Never used outside a developer's own machine —
+staging/production have no seed step. The seed script is idempotent
+(upsert-based), so re-running it is safe.
 
 ```text
 superadmin@acceso.local     (platform super admin)
 admin@demo.acceso.local     (organization admin)
-resident@demo.acceso.local  (resident)
-guard@demo.acceso.local     (security guard)
+resident@demo.acceso.local  (resident of Casa 34)
+guard@demo.acceso.local     (security guard at Entrada Principal)
 
 password: DevPassword123!
 ```
+
+Log in as `admin@demo.acceso.local` at `/login` to reach the admin UI
+(`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`).
 
 ---
 
@@ -532,18 +543,47 @@ Main resources:
 /notifications
 ```
 
-Implemented today (Phase 2):
+Implemented today (Phase 2 + Phase 3):
 
 ```text
-POST /api/v1/auth/login
-POST /api/v1/auth/refresh
-POST /api/v1/auth/logout
-POST /api/v1/auth/logout-all
-GET  /api/v1/auth/me
-GET  /api/v1/organizations/:organizationId/members
-GET  /api/v1/organizations/:organizationId/members/:membershipId
-GET  /health
-GET  /health/ready
+POST   /api/v1/auth/login
+POST   /api/v1/auth/refresh
+POST   /api/v1/auth/activate
+POST   /api/v1/auth/logout
+POST   /api/v1/auth/logout-all
+GET    /api/v1/auth/me
+GET    /api/v1/organizations/:organizationId/members
+GET    /api/v1/organizations/:organizationId/members/:membershipId
+
+GET    /api/v1/organizations/:organizationId/units
+POST   /api/v1/organizations/:organizationId/units
+GET    /api/v1/organizations/:organizationId/units/:unitId
+PATCH  /api/v1/organizations/:organizationId/units/:unitId
+POST   /api/v1/organizations/:organizationId/units/:unitId/residents
+DELETE /api/v1/organizations/:organizationId/units/:unitId/residents/:membershipId
+
+GET    /api/v1/organizations/:organizationId/residents
+POST   /api/v1/organizations/:organizationId/residents
+GET    /api/v1/organizations/:organizationId/residents/:membershipId
+PATCH  /api/v1/organizations/:organizationId/residents/:membershipId
+
+GET    /api/v1/organizations/:organizationId/gates
+POST   /api/v1/organizations/:organizationId/gates
+GET    /api/v1/organizations/:organizationId/gates/:gateId
+PATCH  /api/v1/organizations/:organizationId/gates/:gateId
+POST   /api/v1/organizations/:organizationId/gates/:gateId/guards
+DELETE /api/v1/organizations/:organizationId/gates/:gateId/guards/:membershipId
+
+GET    /api/v1/organizations/:organizationId/guards
+POST   /api/v1/organizations/:organizationId/guards
+GET    /api/v1/organizations/:organizationId/guards/:membershipId
+PATCH  /api/v1/organizations/:organizationId/guards/:membershipId
+
+GET    /api/v1/me/units
+GET    /api/v1/me/gates
+
+GET    /health
+GET    /health/ready
 ```
 
 See [docs/api.md](docs/api.md) for auth details, error codes, and
@@ -657,19 +697,15 @@ docs/deployment.md
 
 Security-sensitive actions create audit events.
 
-Examples:
-
-- login
-- invitation creation
-- visitor registration
-- pass revocation
-- QR validation
-- entry
-- denial
-- manual override
-- permission changes
-- device changes
-- policy changes
+Implemented today (Phase 2 + Phase 3): login/logout, refresh-token reuse
+detection, authorization denials, unit/gate creation and updates, resident
+and guard membership creation/updates, resident-to-unit and
+guard-to-gate assignment/removal, account activation issuance and
+completion. Examples planned for later phases: invitation creation,
+visitor registration, pass revocation, QR validation, entry/denial,
+manual override, device changes, policy changes. See
+[docs/security.md](docs/security.md#logging-and-pii) for the exact,
+current action list.
 
 Audit records are not editable through normal application workflows.
 
@@ -750,7 +786,7 @@ Phase 1 — Repository foundation (done)
 
 Phase 2 — Authentication and multitenancy (done)
 
-Phase 3 — Organizations, units, residents, guards and gates
+Phase 3 — Units, residents, guards, gates, and admin UI (done)
 
 Phase 4 — Invitations
 

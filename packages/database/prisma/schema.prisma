@@ -1,10 +1,12 @@
 // Acceso database schema.
 //
 // Phase 1 laid the minimal foundation (Organization, User, HealthCheck).
-// Phase 2 adds authentication, membership, and audit models. The full
-// target data model remains documented in docs/database.md and continues
-// to land incrementally, phase by phase, so every migration corresponds to
-// real business logic landing in the same change.
+// Phase 2 added authentication, membership, and audit models. Phase 3 adds
+// the residential structure (units, gates) and the relationships that
+// attach residents/guards to them. The full target data model remains
+// documented in docs/database.md and continues to land incrementally,
+// phase by phase, so every migration corresponds to real business logic
+// landing in the same change.
 
 generator client {
   provider = "prisma-client-js"
@@ -39,23 +41,47 @@ enum MembershipStatus {
   DISABLED
 }
 
+/// Shared active/inactive lifecycle for residential-structure records
+/// (units, gates, and the relationships attaching residents/guards to
+/// them). Deliberately distinct from MembershipStatus (ACTIVE/DISABLED,
+/// which governs org-level access) since "this unit is inactive" and
+/// "this membership is disabled" are different concerns.
+enum ActiveStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ResidentRelationshipType {
+  OWNER
+  TENANT
+  FAMILY_MEMBER
+  AUTHORIZED_OCCUPANT
+  OTHER
+}
+
 /// Represents any authenticated human: platform admin, org admin, resident,
 /// or guard. Visitors are not User rows (Phase 4/5) — they interact only
 /// through invitation/pass tokens.
+///
+/// `passwordHash` is nullable to represent an admin-provisioned account
+/// that hasn't been activated yet (see ActivationToken) — such a user
+/// cannot log in until they set a password via POST /auth/activate.
 model User {
   id           String        @id @default(cuid())
   email        String        @unique
-  passwordHash String
+  passwordHash String?
   fullName     String
   status       UserStatus    @default(ACTIVE)
   platformRole PlatformRole?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  memberships   OrganizationMembership[]
-  sessions      Session[]
-  refreshTokens RefreshToken[]
-  auditEvents   AuditEvent[]              @relation("AuditEventActor")
+  memberships             OrganizationMembership[]
+  sessions                Session[]
+  refreshTokens           RefreshToken[]
+  auditEvents             AuditEvent[]              @relation("AuditEventActor")
+  residentUnitMemberships ResidentUnitMembership[]
+  activationTokens        ActivationToken[]
 
   @@map("users")
 }
@@ -67,8 +93,12 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  memberships OrganizationMembership[]
-  auditEvents AuditEvent[]
+  memberships             OrganizationMembership[]
+  auditEvents             AuditEvent[]
+  units                   Unit[]
+  gates                   Gate[]
+  residentUnitMemberships ResidentUnitMembership[]
+  guardGateAssignments    GuardGateAssignment[]
 
   @@map("organizations")
 }
@@ -86,13 +116,149 @@ model OrganizationMembership {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  guardGateAssignments GuardGateAssignment[]
 
   @@unique([userId, organizationId])
+  @@unique([id, organizationId])
   @@index([organizationId])
   @@index([userId])
   @@map("organization_memberships")
+}
+
+/// A physical residential unit within an organization — a house, lot, or
+/// apartment. `code` is the short internal identifier (e.g. "casa-34");
+/// `displayName` is what's shown in the UI (e.g. "Casa 34").
+model Unit {
+  id             String       @id @default(cuid())
+  organizationId String
+  code           String
+  displayName    String
+  building       String?
+  floor          String?
+  unitNumber     String?
+  lotNumber      String?
+  status         ActiveStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  residents    ResidentUnitMembership[]
+
+  @@unique([organizationId, code])
+  // Lets update/delete queries embed the tenant check directly in the
+  // WHERE clause (`where: { id_organizationId: { id, organizationId } }`)
+  // as one atomic, tenant-scoped operation, instead of a separate
+  // find-then-trust step. See docs/security.md "Database safety."
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("units")
+}
+
+/// Attaches a User to a Unit as a resident with a given relationship
+/// (owner, tenant, etc). organizationId is denormalized from Unit so
+/// tenant-scoped queries never need to join through Unit to filter, and so
+/// the FK constraints below can enforce same-organization membership at
+/// the database level, not just in application code.
+///
+/// A user may have relationships to multiple units; a unit may have
+/// multiple residents. Removing a resident from a unit sets status to
+/// INACTIVE (see ActiveStatus) rather than deleting the row, preserving
+/// history — re-adding the same (unit, user) pair reactivates it instead
+/// of creating a duplicate.
+model ResidentUnitMembership {
+  id               String                   @id @default(cuid())
+  organizationId   String
+  unitId           String
+  userId           String
+  relationshipType ResidentRelationshipType
+  isPrimary        Boolean                  @default(false)
+  status           ActiveStatus             @default(ACTIVE)
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([unitId, userId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([unitId])
+  @@index([userId])
+  @@map("resident_unit_memberships")
+}
+
+/// A physical entrance/gate within an organization.
+model Gate {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  description    String?
+  status         ActiveStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  guards       GuardGateAssignment[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("gates")
+}
+
+/// Assigns a guard's OrganizationMembership to a Gate. Referencing the
+/// membership (not the User directly) lets the FK relation plus a
+/// service-level role check ("this membership's role is SECURITY_GUARD")
+/// prove the assignment is actually a guard assignment, and lets a single
+/// User's separate memberships in different organizations never be
+/// confused with each other. organizationId is denormalized from Gate for
+/// the same tenant-scoped-query reasons as ResidentUnitMembership.
+///
+/// A guard may be assigned to multiple gates; a gate may have multiple
+/// guards. Removing an assignment sets status to INACTIVE rather than
+/// deleting the row.
+model GuardGateAssignment {
+  id             String       @id @default(cuid())
+  organizationId String
+  membershipId   String
+  gateId         String
+  status         ActiveStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  gate         Gate                   @relation(fields: [gateId], references: [id], onDelete: Cascade)
+  membership   OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, gateId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([gateId])
+  @@index([membershipId])
+  @@map("guard_gate_assignments")
+}
+
+/// A one-time token letting an admin-provisioned user (User.passwordHash
+/// is null until this is redeemed) set their own password. Only a hash is
+/// ever stored — the raw token exists solely in the admin-provisioning API
+/// response (and only outside production, see docs/security.md) until a
+/// real email provider exists in Phase 7.
+model ActivationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("activation_tokens")
 }
 
 /// A logical login session. Access-token JWTs carry only the session id

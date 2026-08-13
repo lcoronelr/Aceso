@@ -30,6 +30,7 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "@acceso/types": "workspace:^",
     "@acceso/ui": "workspace:^",
     "next": "16",
     "react": "19",

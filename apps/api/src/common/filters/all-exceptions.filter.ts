@@ -19,6 +19,8 @@ function codeForStatus(status: number): ErrorCode {
       return 'FORBIDDEN_ROLE';
     case HttpStatus.NOT_FOUND:
       return 'NOT_FOUND';
+    case HttpStatus.CONFLICT:
+      return 'CONFLICT';
     case HttpStatus.TOO_MANY_REQUESTS:
       return 'AUTH_RATE_LIMITED';
     case HttpStatus.INTERNAL_SERVER_ERROR:

@@ -5,13 +5,18 @@ personal data. Security is core functionality, not an add-on. This document
 explains the mechanisms; see [threat-model.md](./threat-model.md) for
 threat-by-threat analysis.
 
-> **Phase 2 status:** authentication, `OrganizationMembership`-based
-> authorization, and tenant isolation described below are implemented and
-> covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
-> `apps/api/test/tenant-isolation.e2e-spec.ts`). QR/access-pass security,
-> file uploads, retention jobs, and the observability/rate-limiting items
-> not yet built are still target design for their respective later phases,
-> called out inline below.
+> **Phase 3 status:** authentication, `OrganizationMembership`-based
+> authorization, tenant isolation, and — as of Phase 3 — admin-controlled
+> user provisioning/activation and the units/residents/gates/guards
+> authorization model described below are implemented and covered by
+> automated tests (`apps/api/test/auth.e2e-spec.ts`,
+> `apps/api/test/tenant-isolation.e2e-spec.ts`,
+> `apps/api/test/units.e2e-spec.ts`, `apps/api/test/gates.e2e-spec.ts`,
+> `apps/api/test/residents.e2e-spec.ts`, `apps/api/test/guards.e2e-spec.ts`,
+> `apps/api/test/phase3-authorization.e2e-spec.ts`). QR/access-pass
+> security, file uploads, retention jobs, and the observability/
+> rate-limiting items not yet built are still target design for their
+> respective later phases, called out inline below.
 
 ## Authentication
 
@@ -55,10 +60,11 @@ threat-by-threat analysis.
   its session is revoked. `POST /api/v1/auth/logout-all` revokes every
   session for the user.
 - There is no public self-registration endpoint. Only
-  `login`/`logout`/`logout-all`/`refresh`/`me` exist under `/api/v1/auth`;
-  provisioning users (and granting `OrganizationMembership` roles) is an
-  admin-controlled action, not something a client can request for itself —
-  see [Authorization](#authorization).
+  `login`/`logout`/`logout-all`/`refresh`/`me`/`activate` exist under
+  `/api/v1/auth`; provisioning users (and granting `OrganizationMembership`
+  roles) is an admin-controlled action, not something a client can request
+  for itself — see [Authorization](#authorization) and
+  [Admin-controlled provisioning](#admin-controlled-provisioning-and-account-activation).
 
 ## Authorization
 
@@ -98,9 +104,86 @@ threat-by-threat analysis.
   org) — enforced at the service/query level
   (`apps/api/src/organizations/members.service.ts`), not only in the
   guard.
-- Guard-to-gate scoping (`GuardGateAssignment`) lands with gates in
-  Phase 3; the guard-role authorization pattern above already generalizes
-  to it.
+- Guard-to-gate scoping (`GuardGateAssignment`) is implemented as of
+  Phase 3, generalizing the same role/ownership pattern: an
+  `ORGANIZATION_ADMIN` may create gates and assign/remove any guard within
+  their organization; a `SECURITY_GUARD` may only read their own
+  membership and assigned gates (`GET /api/v1/me/gates`) — they cannot
+  list other guards, create gates, or modify assignments. Likewise a
+  `RESIDENT` may only read their own unit memberships
+  (`GET /api/v1/me/units`) — they cannot list other residents or modify
+  units. Both are enforced at the service/query level
+  (`residents.service.ts`, `guards.service.ts`, `me.service.ts`), scoped
+  by `userId` from the authenticated session, never a client-supplied id.
+
+### Database safety: tenant-scoped queries
+
+Every query that reads or writes a tenant-owned row embeds the
+organization check **in the query itself** — never a `findUnique` by `id`
+followed by an application-level "does this belong to the caller's org"
+check performed on the result. Two patterns are used, depending on
+whether the mutation needs to filter on anything beyond the primary key:
+
+- **Composite unique key.** `Unit`, `Gate`, `ResidentUnitMembership`,
+  `GuardGateAssignment`, and `OrganizationMembership` each have
+  `@@unique([id, organizationId])`, so an update/delete can target
+  `where: { id_organizationId: { id, organizationId } }` — a row from
+  another organization simply doesn't match the WHERE clause; there is no
+  window where a row is fetched, "found," and then trusted before the
+  tenant is verified.
+- **`updateMany` with the extra filter in WHERE.** Where a mutation also
+  needs to assert something a composite unique key doesn't cover — e.g.
+  "this membership's role is `RESIDENT`" before changing its status — the
+  filter is added to `updateMany`'s `where` instead of read-then-check:
+  `updateMany({ where: { id, organizationId, role: 'RESIDENT' }, data: {...} })`.
+  A zero-row result (membership doesn't exist, belongs to another org, or
+  isn't a resident membership) is indistinguishable from "not found" to
+  the caller, and is treated as a 404, never a partial success.
+
+This rule applies uniformly regardless of role — an `ORGANIZATION_ADMIN`
+operating within their own organization still can't mutate another
+organization's `Unit` by id, because the query for that `Unit` never
+matches in the first place.
+
+### Admin-controlled provisioning and account activation
+
+There is no public "create your own account" flow. An `ORGANIZATION_ADMIN`
+provisions a resident or guard with just a name, email, and role
+(`ProvisioningService.provisionMembership`):
+
+- If a `User` with that email already exists, a new
+  `OrganizationMembership` is created for the existing user (their
+  password is unchanged) — a `ConflictException` is raised instead if an
+  **active** membership for that user in that organization already
+  exists, so provisioning can't silently duplicate or re-grant a role.
+- If no `User` exists for that email, a new `User` is created with
+  `passwordHash = null` (cannot log in yet) and a one-time
+  `ActivationToken` is issued: a CSPRNG token is generated
+  (`generateSecureToken`), only its SHA-256 hash is persisted, and the raw
+  token is returned **once**, in the provisioning API response body only.
+- The admin cannot request `PLATFORM_SUPER_ADMIN` through this path — the
+  provisioning DTOs only accept `RESIDENT`/`SECURITY_GUARD`, and there is
+  no endpoint that grants or changes `platformRole`. Provisioning an
+  existing user only ever **adds** a membership; it never silently
+  changes an existing membership's role.
+- `POST /api/v1/auth/activate` (public, rate-limited) accepts the raw
+  token + a new password. The claim is atomic —
+  `updateMany({ where: { id, usedAt: null }, data: { usedAt: now } })` —
+  the same race-safe pattern as refresh-token rotation, so two concurrent
+  activation attempts with the same token can't both succeed. An
+  already-used, expired, or unknown token is rejected with
+  `AUTH_ACTIVATION_TOKEN_INVALID`. On success the user's `passwordHash` is
+  set and `USER_ACTIVATED` is audited.
+- **The raw activation token/URL is never exposed outside of local
+  development.** The admin-provisioning API response includes it only
+  when `NODE_ENV !== 'production'`; in production the response confirms
+  the membership/user was created but omits the token entirely, since no
+  email-delivery provider exists yet (Phase 7 scope). The raw token is
+  never written to `AuditEvent.metadata` or any log line — only
+  `USER_ACTIVATION_CREATED` (no secret in its metadata) and
+  `USER_ACTIVATED` are audited for this flow. `redactSensitiveData` (see
+  [Logging and PII](#logging-and-pii)) provides a second layer of defense
+  against a token accidentally reaching a log or audit call site.
 
 ## Tenant isolation
 
@@ -145,13 +228,14 @@ filter:
 
 ## Token storage
 
-| Token                         | Stored as                                                                        |
-| ----------------------------- | -------------------------------------------------------------------------------- |
-| Invitation registration token | SHA-256 hash only (Phase 4)                                                      |
-| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                      |
-| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use               |
-| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL |
-| Passwords                     | argon2id (`User.passwordHash`)                                                   |
+| Token                         | Stored as                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| Invitation registration token | SHA-256 hash only (Phase 4)                                                             |
+| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                             |
+| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use                      |
+| Activation token              | SHA-256 hash only (`ActivationToken.tokenHash`), single-use, dev-only response exposure |
+| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL        |
+| Passwords                     | argon2id (`User.passwordHash`)                                                          |
 
 All tokens are generated with a CSPRNG (`crypto.randomBytes`, via
 `generateSecureToken` in `@acceso/security`), never `Math.random()` or a
@@ -237,7 +321,18 @@ retention.
   of Phase 2: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGOUT`,
   `LOGOUT_ALL_SESSIONS`, `REFRESH_TOKEN_REUSE_DETECTED`,
   `AUTHORIZATION_DENIED_TENANT`, `AUTHORIZATION_DENIED_ROLE`, and
-  `PLATFORM_ADMIN_SENSITIVE_ACCESS`.
+  `PLATFORM_ADMIN_SENSITIVE_ACCESS`. Added in Phase 3: `UNIT_CREATED`,
+  `UNIT_UPDATED`, `GATE_CREATED`, `GATE_UPDATED`,
+  `RESIDENT_MEMBERSHIP_CREATED`, `RESIDENT_MEMBERSHIP_UPDATED`,
+  `RESIDENT_ASSIGNED_TO_UNIT`, `RESIDENT_REMOVED_FROM_UNIT`,
+  `GUARD_MEMBERSHIP_CREATED`, `GUARD_MEMBERSHIP_UPDATED`,
+  `GUARD_ASSIGNED_TO_GATE`, `GUARD_REMOVED_FROM_GATE`,
+  `USER_ACTIVATION_CREATED`, `USER_ACTIVATED`. All metadata passes through
+  `redactSensitiveData` before it's persisted, and provisioning/activation
+  audit metadata specifically never includes a password, the raw
+  activation token, or more identity detail than is already visible to
+  the actor's own role (see
+  [Admin-controlled provisioning](#admin-controlled-provisioning-and-account-activation)).
 - A failed audit write is logged and swallowed rather than failing the
   request it's observing — losing an audit row is bad, a 500 on a
   successful login because the audit write hiccuped is worse.

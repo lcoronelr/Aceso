@@ -6,12 +6,18 @@ export type AuthErrorCode =
   | 'AUTH_REFRESH_TOKEN_INVALID'
   | 'AUTH_REFRESH_TOKEN_REUSE_DETECTED'
   | 'AUTH_RATE_LIMITED'
-  | 'AUTH_ORIGIN_MISMATCH';
+  | 'AUTH_ORIGIN_MISMATCH'
+  | 'AUTH_ACTIVATION_TOKEN_INVALID';
 
 export type AuthorizationErrorCode = 'FORBIDDEN_ROLE' | 'FORBIDDEN_TENANT';
 
 export type ErrorCode =
-  AuthErrorCode | AuthorizationErrorCode | 'VALIDATION_ERROR' | 'NOT_FOUND' | 'INTERNAL_ERROR';
+  | AuthErrorCode
+  | AuthorizationErrorCode
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'INTERNAL_ERROR';
 
 /**
  * Standard API error envelope. See docs/api.md.

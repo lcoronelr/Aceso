@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
 import {
@@ -59,6 +64,16 @@ describe('AllExceptionsFilter', () => {
 
     expect(status).toHaveBeenCalledWith(404);
     expect(json.mock.calls[0]?.[0].error.code).toBe('NOT_FOUND');
+  });
+
+  it('maps a generic ConflictException to CONFLICT', () => {
+    const filter = new AllExceptionsFilter();
+    const { host, status, json } = mockHost();
+
+    filter.catch(new ConflictException('already exists'), host);
+
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json.mock.calls[0]?.[0].error.code).toBe('CONFLICT');
   });
 
   it('maps a generic ForbiddenException to FORBIDDEN_ROLE', () => {

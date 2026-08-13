@@ -7,6 +7,12 @@ import { HealthModule } from './health/health.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
+import { ProvisioningModule } from './provisioning/provisioning.module.js';
+import { UnitsModule } from './units/units.module.js';
+import { GatesModule } from './gates/gates.module.js';
+import { ResidentsModule } from './residents/residents.module.js';
+import { GuardsModule } from './guards/guards.module.js';
+import { MeModule } from './me/me.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
@@ -21,6 +27,12 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     HealthModule,
     AuthModule,
     OrganizationsModule,
+    ProvisioningModule,
+    UnitsModule,
+    GatesModule,
+    ResidentsModule,
+    GuardsModule,
+    MeModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

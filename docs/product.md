@@ -1,5 +1,15 @@
 # Product Overview
 
+> **Implementation status (through Phase 3):** organization admins can
+> securely manage units, residents, gates, and security guards through a
+> real admin UI, with admin-controlled provisioning (no public
+> self-registration) and residents/guards able to self-serve only their
+> own unit/gate assignments. The visitor-facing workflow below (invite →
+> register → QR pass → gate scan) is the target design and begins
+> implementation in Phase 4 — none of it exists yet. See
+> [architecture.md](./architecture.md#current-status) for exactly what's
+> built.
+
 ## Working name
 
 **Acceso** — a temporary internal codename for a condominium digital access
