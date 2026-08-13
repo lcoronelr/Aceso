@@ -6,16 +6,24 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phases 0–3 are complete.** Foundation (monorepo/tooling/CI), then
+**Phases 0–4 are complete.** Foundation (monorepo/tooling/CI), then
 authentication, `OrganizationMembership`-based authorization, and tenant
 isolation (Phase 2), then the residential structure — units, gates,
 resident/guard-to-unit/gate relationships, admin-controlled user
 provisioning with one-time account activation, resident/guard
 self-service (`/me/units`, `/me/gates`), and the first real admin UI in
-`apps/web` — all covered by automated tests running against a real
-Postgres/Redis, not mocks (Phase 3). Visitor invitations, QR access
-passes, and gate scanning begin in Phase 4 and are intentionally not
-implemented yet. See [Development phases](#development-phases) below.
+`apps/web` (Phase 3). Phase 4 adds resident-created visitor invitations:
+a secure, opaque registration link a resident can share, a public
+token-resolution endpoint (the foundation Phase 5 builds visitor
+registration on top of), server-enforced per-organization invitation
+policy, and the first resident-facing UI (`apps/web/src/app/resident`).
+Visitor self-registration and QR access-pass issuance begin in Phase 5
+and are intentionally not implemented yet — opening a shared invitation
+link today only shows its status, never a registration form. All of the
+above is covered by automated tests running against a real, dedicated
+test database (see [database.md](./database.md) and
+[security.md](./security.md#time-handling)), not mocks. See
+[Development phases](#development-phases) below.
 
 ## Guiding constraints
 
@@ -122,6 +130,7 @@ packages/
 
 infrastructure/
   docker/               Production Dockerfiles for web and api
+  postgres-init/        First-boot SQL creating the separate test database (docker-compose only)
 
 docs/
   product.md
@@ -133,7 +142,7 @@ docs/
   api.md
 
 tests/
-  e2e/                  Playwright end-to-end tests (added from Phase 4 onward)
+  e2e/                  Playwright critical-path suite (Phase 4) — local-only, not yet in CI; see tests/e2e/README.md
 
 .github/workflows/      CI (ci.yml)
 Jenkinsfile              Alternative CI/CD reference implementation
@@ -141,12 +150,14 @@ docker-compose.yml       Local Postgres + Redis + MinIO
 PROMPT.md                 Full unabridged engineering specification
 ```
 
-This matches the structure suggested in the spec, with two intentional
-simplifications for Phase 1: `infrastructure/deployment` and `.github`
-top-level casing are deferred until Phase 9/10 actually need
-provider-specific deployment manifests, and `tests/e2e` is created empty now
-and populated starting Phase 4, since there is no user-facing flow to test
-end-to-end until then.
+This matches the structure suggested in the spec, with one intentional
+simplification carried from Phase 1: `infrastructure/deployment` and
+`.github` top-level casing are deferred until Phase 9/10 actually need
+provider-specific deployment manifests. `tests/e2e` was created empty in
+Phase 1 and is populated starting Phase 4, once there was a real
+user-facing flow (resident invitation creation) worth driving through a
+browser — see [tests/e2e/README.md](../tests/e2e/README.md) for why it
+isn't wired into CI yet.
 
 ## Entry-transaction concurrency (Phase 6 preview)
 
@@ -191,8 +202,8 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                   |
 | 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done |
 | 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                    |
-| **3** | **Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — current phase, done** |
-| 4     | Resident invitations                                                                                                                        |
+| 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                    |
+| **4** | **Resident invitations, invitation policy, public token resolution, resident UI — current phase, done**                                     |
 | 5     | Visitor registration and access-pass/QR generation                                                                                          |
 | 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                      |
 | 7     | Access history, audit events, in-app notifications                                                                                          |
@@ -200,7 +211,7 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | 9     | Security hardening                                                                                                                          |
 | 10    | Staging pilot, real-device testing                                                                                                          |
 
-Work stops at the end of Phase 3 until explicitly told to continue.
+Work stops at the end of Phase 4 until explicitly told to continue.
 
 ## Related documents
 

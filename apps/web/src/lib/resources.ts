@@ -1,8 +1,10 @@
 import type {
   AuthenticatedUserDto,
+  CreateInvitationResponseDto,
   GateDetailDto,
   GateDto,
   GuardMembershipDto,
+  InvitationDto,
   LoginResponseDto,
   MyGateDto,
   MyUnitDto,
@@ -10,6 +12,7 @@ import type {
   ProvisionGuardResponseDto,
   ProvisionResidentResponseDto,
   ResidentMembershipDto,
+  TokenResolveResponseDto,
   UnitDetailDto,
   UnitDto,
 } from '@acceso/types';
@@ -230,4 +233,38 @@ export function getMyUnits() {
 
 export function getMyGates() {
   return apiFetch<MyGateDto[]>('/me/gates');
+}
+
+// ---- Invitations ----
+
+export function listInvitations(params?: ListParams) {
+  return apiFetch<PaginatedDto<InvitationDto>>(`/me/invitations${toQuery(params)}`);
+}
+
+export function getInvitation(invitationId: string) {
+  return apiFetch<InvitationDto>(`/me/invitations/${invitationId}`);
+}
+
+export function createInvitation(body: {
+  unitId: string;
+  visitorName: string;
+  visitorPhone?: string;
+  vehiclePlate?: string;
+  type: 'SINGLE_USE' | 'DAY_PASS';
+  validFrom: string;
+  validUntil: string;
+}) {
+  return apiFetch<CreateInvitationResponseDto>('/me/invitations', { method: 'POST', body });
+}
+
+export function revokeInvitation(invitationId: string, reason?: string) {
+  return apiFetch<InvitationDto>(`/me/invitations/${invitationId}/revoke`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  });
+}
+
+/** Public — no account required. Resolves a shared invitation token. */
+export function resolveInvitationToken(token: string) {
+  return apiFetch<TokenResolveResponseDto>(`/invitations/resolve/${encodeURIComponent(token)}`);
 }

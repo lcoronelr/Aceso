@@ -59,6 +59,35 @@ enum ResidentRelationshipType {
   OTHER
 }
 
+/// V1 exposes only SINGLE_USE and DAY_PASS through the API/UI (Phase 4).
+/// The remaining values exist now so later phases (recurring visitors,
+/// event passes, etc.) don't need an enum-widening migration — but no
+/// workflow for them is implemented yet; creating one via the API is
+/// rejected by validation.
+enum InvitationType {
+  SINGLE_USE
+  DAY_PASS
+  MULTI_USE
+  DATE_RANGE
+  RECURRING
+  DELIVERY
+  EVENT
+  SERVICE_WORKER
+}
+
+/// Deliberately only three *stored* states. EXPIRED and "not active yet"
+/// are not stored — they're derived from `validFrom`/`validUntil` vs. the
+/// current time (see InvitationsService.computeEffectiveStatus), so a
+/// background job is never needed to keep them accurate and there's no
+/// window where a row's stored status lags reality. REGISTERED is set
+/// starting Phase 5 once visitor registration exists; nothing in Phase 4
+/// transitions an invitation to it.
+enum InvitationStatus {
+  PENDING_REGISTRATION
+  REGISTERED
+  REVOKED
+}
+
 /// Represents any authenticated human: platform admin, org admin, resident,
 /// or guard. Visitors are not User rows (Phase 4/5) — they interact only
 /// through invitation/pass tokens.
@@ -79,9 +108,11 @@ model User {
   memberships             OrganizationMembership[]
   sessions                Session[]
   refreshTokens           RefreshToken[]
-  auditEvents             AuditEvent[]              @relation("AuditEventActor")
+  auditEvents             AuditEvent[]             @relation("AuditEventActor")
   residentUnitMemberships ResidentUnitMembership[]
   activationTokens        ActivationToken[]
+  invitationsCreated      Invitation[]             @relation("InvitationCreatedBy")
+  invitationsRevoked      Invitation[]             @relation("InvitationRevokedBy")
 
   @@map("users")
 }
@@ -90,6 +121,12 @@ model User {
 model Organization {
   id        String   @id @default(cuid())
   name      String
+  /// IANA timezone identifier. Determines how a resident's invitation
+  /// validFrom/validUntil input (entered as organization-local wall-clock
+  /// time) is converted to the UTC instant actually stored — see
+  /// docs/security.md "Time handling." Nicaragua-launch default, not a
+  /// hard-coded assumption: every organization can be a different zone.
+  timezone  String   @default("America/Managua")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -99,8 +136,104 @@ model Organization {
   gates                   Gate[]
   residentUnitMemberships ResidentUnitMembership[]
   guardGateAssignments    GuardGateAssignment[]
+  invitations             Invitation[]
+  policy                  OrganizationPolicy?
 
   @@map("organizations")
+}
+
+/// Per-organization invitation limits, enforced server-side
+/// (InvitationsService) — the frontend's own validation is convenience
+/// only. Deliberately minimal: exactly the constraints Phase 4 needs, not
+/// a general policy/settings engine. A missing row (no admin UI creates
+/// one yet) means "use the defaults below" — see
+/// InvitationsService.DEFAULT_POLICY, which mirrors these column
+/// defaults exactly.
+model OrganizationPolicy {
+  id                              String   @id @default(cuid())
+  organizationId                  String   @unique
+  /// Longest a single invitation's (validUntil - validFrom) window may be.
+  maxInvitationDurationHours      Int      @default(24)
+  /// How far into the future validFrom may be scheduled.
+  maxFutureInvitationDays         Int      @default(14)
+  allowResidentVehiclePlate       Boolean  @default(true)
+  allowDayPass                    Boolean  @default(true)
+  /// Caps how many non-terminal (not expired/revoked) invitations one
+  /// resident may have open at once, across all their units.
+  maxActiveInvitationsPerResident Int      @default(20)
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_policies")
+}
+
+/// A resident-created secure visitor invitation. The registration token
+/// is stored inline (tokenHash + expiry columns) rather than in a
+/// separate table: it's a strict 1:1 with the invitation, never rotates,
+/// and every query that needs it is already loading the invitation row —
+/// a join table would only pay off if multiple tokens could exist per
+/// invitation (e.g. resend/regenerate), which is not a requirement here.
+/// Contrast with RefreshToken (genuinely 1:many per Session, rotates on
+/// every use) and ActivationToken (belongs to User, not a role-specific
+/// entity). See docs/database.md.
+///
+/// Phase 4 stops at producing the shareable link; visitor registration
+/// and QR-pass issuance (`Invitation ||--o| Visitor`, `AccessPass`) are
+/// Phase 5.
+model Invitation {
+  id              String @id @default(cuid())
+  organizationId  String
+  unitId          String
+  /// The resident who created this invitation. A plain User FK (not an
+  /// OrganizationMembership id), matching ResidentUnitMembership's own
+  /// precedent — ownership is proven at creation time by requiring an
+  /// ACTIVE ResidentUnitMembership for (userId, unitId), not by this
+  /// column alone. See InvitationsService.assertResidentOwnsUnit.
+  createdByUserId String
+
+  visitorName  String
+  visitorPhone String?
+  vehiclePlate String?
+
+  type   InvitationType
+  status InvitationStatus @default(PENDING_REGISTRATION)
+
+  validFrom  DateTime
+  validUntil DateTime
+  /// Null = unlimited within the validity window (e.g. DAY_PASS).
+  /// SINGLE_USE is always created with maxUses = 1.
+  maxUses    Int?
+
+  /// SHA-256 hash only — see @acceso/security generateSecureToken/
+  /// hashToken. The raw token exists solely in the create-response body
+  /// (the resident is its legitimate first recipient, unlike
+  /// ActivationToken) and in whatever share channel the resident chooses.
+  registrationTokenHash      String   @unique
+  registrationTokenExpiresAt DateTime
+
+  revokedAt        DateTime?
+  revokedByUserId  String?
+  revocationReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  revokedBy    User?        @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([unitId])
+  @@index([createdByUserId])
+  @@index([status])
+  @@index([validFrom])
+  @@index([validUntil])
+  @@index([createdAt])
+  @@map("invitations")
 }
 
 /// Grants a User a role within an Organization. This is the sole source of
@@ -145,6 +278,7 @@ model Unit {
 
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   residents    ResidentUnitMembership[]
+  invitations  Invitation[]
 
   @@unique([organizationId, code])
   // Lets update/delete queries embed the tenant check directly in the
@@ -285,13 +419,13 @@ model Session {
 /// exists solely in the HttpOnly cookie handed to the client. Reuse of an
 /// already-revoked token is treated as theft and revokes the whole session.
 model RefreshToken {
-  id         String    @id @default(cuid())
-  sessionId  String
-  userId     String
-  tokenHash  String    @unique
-  createdAt  DateTime  @default(now())
-  expiresAt  DateTime
-  revokedAt  DateTime?
+  id        String    @id @default(cuid())
+  sessionId String
+  userId    String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
 
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)

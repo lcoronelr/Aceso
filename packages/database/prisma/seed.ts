@@ -5,7 +5,7 @@
  * the LOCAL-DEVELOPMENT-ONLY password documented in README.md. Never used
  * for staging/production — those environments have no seed step.
  */
-import { hashPassword } from '@acceso/security';
+import { hashPassword, hashToken } from '@acceso/security';
 import { PrismaClient } from '../generated/client/index.js';
 
 const prisma = new PrismaClient();
@@ -137,11 +137,42 @@ async function main(): Promise<void> {
     },
   });
 
+  // Invitations (Phase 4): one demo invitation from the demo resident, so
+  // the /resident UI and GET /invitations/resolve/:token both have
+  // something real to show immediately after `pnpm db:seed`. Fixed raw
+  // token so the share link is reproducible across reseeds for manual
+  // testing — never done this way for a real invitation, whose token is
+  // always freshly CSPRNG-generated (see InvitationsService.create).
+  const DEMO_INVITATION_RAW_TOKEN = 'demo-invitation-token-do-not-use-in-production';
+  const demoValidFrom = new Date();
+  const demoValidUntil = new Date(demoValidFrom.getTime() + 24 * 60 * 60 * 1000);
+  await prisma.invitation.upsert({
+    where: { id: 'demo-invitation-1' },
+    update: {},
+    create: {
+      id: 'demo-invitation-1',
+      organizationId: organization.id,
+      unitId: casa34.id,
+      createdByUserId: resident.id,
+      visitorName: 'Visitante Demo',
+      type: 'DAY_PASS',
+      validFrom: demoValidFrom,
+      validUntil: demoValidUntil,
+      maxUses: null,
+      registrationTokenHash: hashToken(DEMO_INVITATION_RAW_TOKEN),
+      registrationTokenExpiresAt: demoValidUntil,
+    },
+  });
+
   console.warn(`Seeded organization "${organization.name}" (${organization.id}).`);
   console.warn(
     `Seeded users: ${superAdmin.email} (platform super admin), ${orgAdmin.email} (org admin), ` +
       `${resident.email} (resident of Casa 34), ${guard.email} (guard at Entrada Principal) — ` +
       `password: ${LOCAL_DEV_PASSWORD}`,
+  );
+  console.warn(
+    `Seeded demo invitation. Resolve it at: ` +
+      `GET /api/v1/invitations/resolve/${DEMO_INVITATION_RAW_TOKEN}`,
   );
 }
 

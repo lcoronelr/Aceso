@@ -46,11 +46,18 @@ of MVP scope and must not be implied to users.
 
 **Impact:** attacker creates fraudulent invitations for a resident's unit.
 **Mitigation:** rate-limited login, password hashing, session
-expiration/rotation, audit trail of invitation creation, resident-visible
-history of their own invitations, revocation available.
+expiration/rotation, audit trail of invitation creation
+(`INVITATION_CREATED`/`INVITATION_REVOKED`), resident-visible history of
+their own invitations (`GET /me/invitations`), revocation available
+(`POST /me/invitations/:id/revoke`) — all implemented as of Phase 4.
+Organization-level policy additionally caps how many active invitations
+one resident can hold at once (`maxActiveInvitationsPerResident`,
+default 20), bounding the damage a single compromised session can do
+before detection even without MFA.
 **Residual risk:** an attacker with valid resident credentials can still
-create real invitations until the compromise is detected; MFA (architected
-for, not MVP-mandatory for residents) reduces likelihood.
+create real invitations (up to the policy cap) until the compromise is
+detected; MFA (architected for, not MVP-mandatory for residents) reduces
+likelihood.
 
 ## 5. Compromised guard account
 
@@ -78,10 +85,20 @@ the system. This is an operational/HR control, not purely technical.
 
 **Impact:** brute-forcing invitation tokens, QR tokens, or manual-lookup
 search to discover valid visitors/units.
-**Mitigation:** tokens are CSPRNG-generated with sufficient entropy and
-stored only as hashes; Redis-backed rate limiting on token lookup, QR
-validation, and manual-lookup search endpoints; manual lookup uses
-constrained partial matching and never returns an entire visitor database.
+**Mitigation:** tokens are CSPRNG-generated (256 bits) with sufficient
+entropy and stored only as hashes; Redis-backed rate limiting on token
+lookup, QR validation, and manual-lookup search endpoints; manual lookup
+uses constrained partial matching and never returns an entire visitor
+database. **Implemented as of Phase 4 for invitation tokens**
+specifically: `GET /invitations/resolve/:token` always returns HTTP 200
+with a `state` field rather than a 404 for "not found" — varying HTTP
+status by outcome is itself an enumeration oracle — and collapses
+"doesn't exist," "malformed," and "wrong organization" into the same
+`INVALID` state and response shape, indistinguishable from the outside.
+It is rate-limited at 30 requests / 5 minutes per IP. See
+[security.md](./security.md#enumeration-safe-token-resolution). QR
+token validation and manual-lookup search get the equivalent treatment
+starting Phase 5/6.
 **Residual risk:** rate limiting bounds but does not eliminate slow,
 distributed enumeration attempts; monitored via failed-lookup metrics
 (Phase 9).
@@ -153,11 +170,19 @@ introduced later; covered by security-focused code review.
 
 **Impact:** a malicious site triggers a state-changing request using an
 authenticated user's browser session.
-**Mitigation:** `SameSite` cookies for session/refresh tokens; CSRF tokens
-or double-submit pattern for cookie-authenticated mutating requests where
-applicable; strict CORS configuration.
-**Residual risk:** low once implemented per design; not yet implemented
-(Phase 2).
+**Mitigation:** implemented since Phase 2 — `SameSite=Strict` (`Secure`
+in production) on the refresh cookie; `POST /auth/refresh` (the one
+endpoint authenticated via ambient cookie rather than an `Authorization`
+header, the classic CSRF shape) additionally requires
+`@RequireTrustedOrigin()` (`OriginCheckGuard`), rejecting the request
+unless its `Origin`/`Referer` matches the configured `APP_URL`; strict
+CORS configuration (`app.enableCors({ origin: env.APP_URL, credentials:
+true })`). Every other mutating endpoint authenticates via the
+`Authorization` header, which a cross-site request cannot forge. See
+[security.md](./security.md#csrf).
+**Residual risk:** low; contingent on every future cookie-authenticated
+endpoint remembering to apply the same Origin check — not automatic for
+a newly added route.
 
 ## 15. File upload abuse
 

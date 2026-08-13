@@ -13,6 +13,7 @@ import { GatesModule } from './gates/gates.module.js';
 import { ResidentsModule } from './residents/residents.module.js';
 import { GuardsModule } from './guards/guards.module.js';
 import { MeModule } from './me/me.module.js';
+import { InvitationsModule } from './invitations/invitations.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
@@ -33,6 +34,7 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     ResidentsModule,
     GuardsModule,
     MeModule,
+    InvitationsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

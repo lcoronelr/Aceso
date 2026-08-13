@@ -4,15 +4,21 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 3 — Residential Structure & Admin UI.** The monorepo
-> foundation, email/password authentication, session/refresh-token
-> rotation, and `OrganizationMembership`-based role and tenant-isolation
-> enforcement (Phase 2) are implemented and tested against a real
-> database. As of Phase 3, organization admins can manage units,
-> residents, gates, and security guards — including admin-controlled user
-> provisioning with one-time account activation — through both a REST API
-> and a real admin UI (`apps/web/src/app/admin`). Visitor invitations,
-> visitor registration, and QR scanning are not implemented yet — see
+> **Status: Phase 4 — Resident Invitations.** The monorepo foundation,
+> email/password authentication, session/refresh-token rotation, and
+> `OrganizationMembership`-based role and tenant-isolation enforcement
+> (Phase 2) are implemented and tested against a real database. As of
+> Phase 3, organization admins can manage units, residents, gates, and
+> security guards — including admin-controlled user provisioning with
+> one-time account activation — through both a REST API and a real admin
+> UI (`apps/web/src/app/admin`). As of Phase 4, a resident can create a
+> secure visitor invitation for their own unit, get a shareable
+> registration link (copy / Web Share / WhatsApp), and view/revoke their
+> own invitations, through both a REST API and a real resident UI
+> (`apps/web/src/app/resident`) — server-enforced per-organization
+> policy limits how long/far-ahead/how-many. Opening a shared invitation
+> link today shows only its status; visitor self-registration and QR
+> access-pass issuance are not implemented yet — see
 > [Current Development Roadmap](#current-development-roadmap)
 > and [docs/architecture.md](docs/architecture.md#development-phases).
 
@@ -183,9 +189,10 @@ docs/
 
 infrastructure/
   docker/                Dockerfiles for web and api
+  postgres-init/         First-boot SQL creating the separate test database (docker-compose only)
 
 tests/
-  e2e/                   Playwright end-to-end tests (added from Phase 4 onward)
+  e2e/                   Playwright critical-path suite (Phase 4) — local-only, not yet in CI
 
 .github/
   workflows/              GitHub Actions CI
@@ -237,17 +244,29 @@ Create local environment configuration.
 cp .env.example .env
 ```
 
+Fill in `SESSION_SECRET` (`openssl rand -base64 32`). `TEST_DATABASE_URL`
+already points at a separate database name (`acceso_test`) by default —
+see [Dev/test database separation](#devtest-database-separation) below
+for why this must stay a different database from `DATABASE_URL`.
+
 Start infrastructure (PostgreSQL, Redis, MinIO).
 
 ```bash
 docker compose up -d
 ```
 
-Generate the Prisma client and run database migrations.
+This also creates the `acceso_test` database on first boot (see
+`infrastructure/postgres-init/`). Not using Docker Compose? Create it
+once yourself: `createdb acceso_test` (or `psql -c "CREATE DATABASE
+acceso_test"`).
+
+Generate the Prisma client and run database migrations — against both
+databases, since each is independently migrated.
 
 ```bash
 pnpm db:generate
 pnpm db:migrate
+pnpm db:migrate:test
 ```
 
 Seed local development data.
@@ -265,6 +284,23 @@ pnpm dev
 Confirm the foundation is working: open http://localhost:3000 (shows an
 API-connected/disconnected status badge) and http://localhost:4000/health/ready
 (reports database and Redis connectivity as JSON).
+
+---
+
+# Dev/test database separation
+
+`DATABASE_URL` (your normal local dev database, `acceso`) and
+`TEST_DATABASE_URL` (a separate database, `acceso_test`) must never be
+the same database. `pnpm test:integration` truncates every table before
+each test via `resetDatabase()` — pointed at your dev database, it would
+silently destroy real local data every time you ran it.
+`apps/api/vitest.integration.config.mts` enforces this itself: it
+refuses to run at all if `TEST_DATABASE_URL` is unset or identical to
+`DATABASE_URL`, rather than silently falling back to `DATABASE_URL`.
+CI uses two genuinely separate Postgres service containers for the same
+reason, not just two databases on one server. See
+[docs/architecture.md](docs/architecture.md) and
+`.github/workflows/ci.yml`.
 
 ---
 
@@ -294,14 +330,23 @@ Tests:
 pnpm test
 ```
 
-Integration tests (requires a running Postgres + Redis — `docker compose up -d`):
+Integration tests (requires a running Postgres + Redis, and
+`TEST_DATABASE_URL` set to a database distinct from `DATABASE_URL` — see
+[Dev/test database separation](#devtest-database-separation)):
 
 ```bash
 pnpm test:integration
 ```
 
-End-to-end tests: not implemented yet — `tests/e2e` is scaffolded and
-populated starting Phase 4, once there is a user-facing flow to exercise.
+End-to-end tests (Phase 4, `tests/e2e/`): a small critical-path Playwright
+suite, not yet wired into CI — see
+[tests/e2e/README.md](tests/e2e/README.md) for why and how to run it.
+Requires the dev servers already running against seeded data
+(`pnpm dev` + `pnpm db:seed`):
+
+```bash
+pnpm test:e2e
+```
 
 Production build:
 
@@ -328,6 +373,7 @@ NODE_ENV=
 LOG_LEVEL=
 
 DATABASE_URL=
+TEST_DATABASE_URL=
 REDIS_URL=
 
 API_PORT=
@@ -350,9 +396,12 @@ EMAIL_FROM=
 characters — generate with `openssl rand -base64 32`; it signs
 access-token JWTs) are required for the API to boot today (validated by
 `@acceso/config` via zod — the process fails fast with a readable error if
-they're missing or malformed). The rest are declared now so `.env.example`
-stays authoritative, and become required as the phase that consumes them
-lands.
+they're missing or malformed). `TEST_DATABASE_URL` is not read by the API
+at all — it's only consumed by `vitest.integration.config.mts`, and only
+required to run `pnpm test:integration` — see
+[Dev/test database separation](#devtest-database-separation). The rest
+are declared now so `.env.example` stays authoritative, and become
+required as the phase that consumes them lands.
 
 Never commit real credentials. Production credentials must use secure
 environment/secret management — see [docs/deployment.md](docs/deployment.md).
@@ -495,11 +544,12 @@ email + role) — see [Demo Accounts](#demo-accounts) and
 
 `pnpm db:seed` creates one demo organization ("Residencial Demo Managua"),
 one user per role, three units (Casa 12/34/71), one gate (Entrada
-Principal), the demo resident assigned to Casa 34, and the demo guard
-assigned to Entrada Principal — all sharing a **local-development-only**
-password. Never used outside a developer's own machine —
-staging/production have no seed step. The seed script is idempotent
-(upsert-based), so re-running it is safe.
+Principal), the demo resident assigned to Casa 34, the demo guard
+assigned to Entrada Principal, and one demo invitation (Casa 34, day
+pass) — all sharing a **local-development-only** password. Never used
+outside a developer's own machine — staging/production have no seed
+step. The seed script is idempotent (upsert-based), so re-running it is
+safe.
 
 ```text
 superadmin@acceso.local     (platform super admin)
@@ -511,7 +561,11 @@ password: DevPassword123!
 ```
 
 Log in as `admin@demo.acceso.local` at `/login` to reach the admin UI
-(`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`).
+(`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`), or
+as `resident@demo.acceso.local` to reach the resident UI
+(`/resident`, `/resident/invitations`). The seed script prints the demo
+invitation's public resolve URL
+(`GET /api/v1/invitations/resolve/:token`) for manual testing.
 
 ---
 
@@ -543,7 +597,7 @@ Main resources:
 /notifications
 ```
 
-Implemented today (Phase 2 + Phase 3):
+Implemented today (Phase 2 + Phase 3 + Phase 4):
 
 ```text
 POST   /api/v1/auth/login
@@ -581,6 +635,12 @@ PATCH  /api/v1/organizations/:organizationId/guards/:membershipId
 
 GET    /api/v1/me/units
 GET    /api/v1/me/gates
+GET    /api/v1/me/invitations
+POST   /api/v1/me/invitations
+GET    /api/v1/me/invitations/:invitationId
+POST   /api/v1/me/invitations/:invitationId/revoke
+
+GET    /api/v1/invitations/resolve/:token   (public, no account required)
 
 GET    /health
 GET    /health/ready
@@ -697,13 +757,14 @@ docs/deployment.md
 
 Security-sensitive actions create audit events.
 
-Implemented today (Phase 2 + Phase 3): login/logout, refresh-token reuse
-detection, authorization denials, unit/gate creation and updates, resident
-and guard membership creation/updates, resident-to-unit and
-guard-to-gate assignment/removal, account activation issuance and
-completion. Examples planned for later phases: invitation creation,
-visitor registration, pass revocation, QR validation, entry/denial,
-manual override, device changes, policy changes. See
+Implemented today (Phase 2 + Phase 3 + Phase 4): login/logout,
+refresh-token reuse detection, authorization denials, unit/gate creation
+and updates, resident and guard membership creation/updates,
+resident-to-unit and guard-to-gate assignment/removal, account
+activation issuance and completion, invitation creation and revocation.
+Examples planned for later phases: visitor registration, pass
+revocation, QR validation, entry/denial, manual override, device
+changes, policy changes. See
 [docs/security.md](docs/security.md#logging-and-pii) for the exact,
 current action list.
 
@@ -788,7 +849,7 @@ Phase 2 — Authentication and multitenancy (done)
 
 Phase 3 — Units, residents, guards, gates, and admin UI (done)
 
-Phase 4 — Invitations
+Phase 4 — Resident invitations, invitation policy, public token resolution, resident UI (done)
 
 Phase 5 — Visitor registration and access passes
 

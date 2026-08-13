@@ -1,12 +1,15 @@
 # API Conventions
 
-> **Phase 3 status:** `/api/v1/auth/*` (including `activate`), a minimal
-> `/api/v1/organizations/:organizationId/members` resource, and — as of
-> Phase 3 — `/api/v1/organizations/:organizationId/units`,
-> `/residents`, `/gates`, `/guards` (with nested assignment routes) and
-> `/api/v1/me/units` / `/api/v1/me/gates` are implemented. `GET /health`
-> and `GET /health/ready` stay unprefixed (Phase 1). Every other resource
-> group below is the agreed convention for the phase that implements it.
+> **Phase 4 status:** `/api/v1/auth/*` (including `activate`), a minimal
+> `/api/v1/organizations/:organizationId/members` resource, and
+> `/api/v1/organizations/:organizationId/units`, `/residents`, `/gates`,
+> `/guards` (with nested assignment routes) and `/api/v1/me/units` /
+> `/api/v1/me/gates` (Phase 3) are implemented. As of Phase 4,
+> `/api/v1/me/invitations` (list/create/detail/revoke) and the public
+> `/api/v1/invitations/resolve/:token` are also implemented.
+> `GET /health` and `GET /health/ready` stay unprefixed (Phase 1). Every
+> other resource group below is the agreed convention for the phase that
+> implements it.
 
 ## Versioning
 
@@ -22,7 +25,7 @@ ship as `/api/v2` rather than mutating v1 behavior in place.
 /units         implemented
 /residents     implemented
 /visitors      Phase 5
-/invitations   Phase 4
+/invitations   implemented (/me/invitations + public /invitations/resolve/:token)
 /access-passes Phase 5
 /access-events Phase 6
 /gates         implemented
@@ -44,8 +47,9 @@ changes don't silently become public API changes, and so sensitive columns
 ## Pagination
 
 Page-based pagination for list endpoints (`units`, `residents`, `gates`,
-`guards` as of Phase 3), chosen over cursor-based so the admin UI can show
-conventional "page X of Y" navigation with page-number controls:
+`guards`, and — as of Phase 4 — `me/invitations`), chosen over
+cursor-based so the admin/resident UI can show conventional "page X of Y"
+navigation with page-number controls:
 
 ```json
 {
@@ -67,11 +71,19 @@ Filterable/sortable fields are explicitly allow-listed per endpoint (never
 arbitrary field passthrough) to avoid accidentally exposing internal column
 names or enabling expensive unindexed queries. Convention: `?status=ACTIVE`
 for filters, `?sort=-createdAt` for sorting (`-` prefix = descending).
-As of Phase 3, `status` filtering and `search` are implemented on the
-units/residents/gates/guards list endpoints; explicit `sort` query-param
-support is not implemented yet — each endpoint uses a fixed server-side
-order (units/gates by name; residents/guards by `createdAt`) — and remains
-this doc's convention for when an endpoint needs client-chosen sorting.
+`status` filtering and `search` are implemented on the
+units/residents/gates/guards list endpoints (Phase 3); `GET
+/me/invitations` also supports `status` (Phase 4), but its value set is
+the richer _effective_ status
+(`PENDING_REGISTRATION | NOT_ACTIVE_YET | EXPIRED | REVOKED | REGISTERED`
+— see [database.md](./database.md#invitation--implemented-phase-4)) since
+`EXPIRED`/`NOT_ACTIVE_YET` aren't stored columns; it has no `search`
+(nothing free-text-searchable on an invitation belongs to a visitor who
+never sees this endpoint). Explicit `sort` query-param support is not
+implemented on any endpoint yet — each uses a fixed server-side order
+(units/gates by name; residents/guards by `createdAt` ascending;
+invitations by `createdAt` descending, newest first) — and remains this
+doc's convention for when an endpoint needs client-chosen sorting.
 
 ## Error format
 
@@ -104,12 +116,12 @@ header for API calls after login; the refresh token lives only in an
 `HttpOnly` cookie (`refreshToken`, path `/api/v1/auth`) and is never
 readable by JavaScript. Every route requires a valid session by default —
 `JwtAuthGuard` is registered globally — unless explicitly marked
-`@Public()`. Visitor-facing endpoints (invitation lookup, registration,
-pass display) will be token-in-URL-path authenticated (the opaque
-invitation/pass token itself) and require no account; they land in
-Phase 4/5.
+`@Public()`. Visitor-facing endpoints are token-in-URL-path
+authenticated (the opaque invitation/pass token itself) and require no
+account — `GET /invitations/resolve/:token` (Phase 4) is the first of
+these; visitor registration and pass display land in Phase 5.
 
-### Implemented endpoints (Phase 2 + Phase 3)
+### Implemented endpoints (Phase 2 + Phase 3 + Phase 4)
 
 | Method   | Path                                                                          | Auth                                            | Notes                                                                                                                                    |
 | -------- | ----------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -143,11 +155,47 @@ Phase 4/5.
 | `PATCH`  | `/api/v1/organizations/:organizationId/guards/:membershipId`                  | Bearer, `ORGANIZATION_ADMIN`                    | Status only. Audits `GUARD_MEMBERSHIP_UPDATED`.                                                                                          |
 | `GET`    | `/api/v1/me/units`                                                            | Bearer, any role                                | Caller's own active unit memberships only.                                                                                               |
 | `GET`    | `/api/v1/me/gates`                                                            | Bearer, any role                                | Caller's own active gate assignments only.                                                                                               |
+| `GET`    | `/api/v1/me/invitations`                                                      | Bearer, any role                                | Caller's own invitations only. Paginated; `status` (effective status set).                                                               |
+| `POST`   | `/api/v1/me/invitations`                                                      | Bearer, rate-limited (20/5 min per user)        | Requires ACTIVE `ResidentUnitMembership` for the unit. Policy-enforced. Audits `INVITATION_CREATED`.                                     |
+| `GET`    | `/api/v1/me/invitations/:invitationId`                                        | Bearer, owner only                              | 404 if not the caller's own invitation.                                                                                                  |
+| `POST`   | `/api/v1/me/invitations/:invitationId/revoke`                                 | Bearer, owner only                              | Idempotent if already revoked; 409 if already REGISTERED. Audits `INVITATION_REVOKED`.                                                   |
+| `GET`    | `/api/v1/invitations/resolve/:token`                                          | Public, rate-limited (30/5 min per IP)          | Always `200`; see the `state` field. No account, no internal ids.                                                                        |
 
 Provisioning responses (`POST .../residents`, `POST .../guards`) include
 an `activation` object with `activationUrl` **only** when
 `NODE_ENV !== 'production'` — see
 [security.md](./security.md#admin-controlled-provisioning-and-account-activation).
+
+`POST /me/invitations` responses include a `shareUrl` (the full
+registration link, raw token embedded) **in every environment** — unlike
+the activation URL above, the caller (the resident) is the invitation's
+legitimate first recipient, not a third party. It is present only in the
+create response; `GET /me/invitations` and `GET
+/me/invitations/:invitationId` never include it, since only the token's
+hash is persisted and it can't be re-derived. See
+[security.md](./security.md#resident-invitations-phase-4).
+
+### Invitation token resolution response
+
+`GET /invitations/resolve/:token` always returns `200` with:
+
+```json
+{
+  "state": "VALID",
+  "organizationName": "Residencial Demo Managua",
+  "organizationTimezone": "America/Managua",
+  "unitLabel": "Casa 34",
+  "type": "DAY_PASS",
+  "validFrom": "2026-08-20T14:00:00.000Z",
+  "validUntil": "2026-08-20T20:00:00.000Z"
+}
+```
+
+`state` is one of `VALID`, `NOT_ACTIVE_YET`, `EXPIRED`, `REVOKED`,
+`INVALID`. Every field except `state` is omitted when `state` is
+`INVALID` — a token that doesn't exist, is malformed, or belongs to a
+different organization is indistinguishable from the outside; see
+[security.md](./security.md#enumeration-safe-token-resolution) for why.
 
 ### Auth-specific error codes
 
@@ -155,13 +203,19 @@ an `activation` object with `activationUrl` **only** when
 `AUTH_SESSION_REVOKED`, `AUTH_REFRESH_TOKEN_INVALID`,
 `AUTH_REFRESH_TOKEN_REUSE_DETECTED`, `AUTH_RATE_LIMITED`,
 `AUTH_ORIGIN_MISMATCH`, `AUTH_ACTIVATION_TOKEN_INVALID`, `FORBIDDEN_ROLE`,
-`FORBIDDEN_TENANT`, `CONFLICT` — all defined in `packages/types`
-(`ErrorCode`) and thrown via typed `AppException` subclasses in
+`FORBIDDEN_TENANT`, `CONFLICT`, `INVITATION_POLICY_VIOLATION` — all
+defined in `packages/types` (`ErrorCode`) and thrown via typed
+`AppException` subclasses in
 `apps/api/src/common/exceptions/app-exception.ts`, so a client can branch
 on `error.code` without parsing `error.message`. `CONFLICT` (HTTP 409) is
-used for a duplicate unit/gate code within an organization and for
+used for a duplicate unit/gate code within an organization, for
 re-provisioning a user who already has an active membership in that
-organization.
+organization, and for revoking an invitation that has already reached
+`REGISTERED`. `INVITATION_POLICY_VIOLATION` (HTTP 400) is used when a
+creation request violates the organization's `OrganizationPolicy` limits
+(duration, how-far-in-advance, day-pass/vehicle-plate allowance, or
+max-active-invitations-per-resident) — see
+[database.md](./database.md#organizationpolicy--implemented-phase-4-invitation-fields-only).
 
 ## OpenAPI
 

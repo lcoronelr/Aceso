@@ -12,6 +12,10 @@ services:
       - '5432:5432'
     volumes:
       - acceso_postgres_data:/var/lib/postgresql/data
+      # Creates the separate `acceso_test` database on first init, so
+      # `pnpm test:integration` (TEST_DATABASE_URL) never touches the
+      # `acceso` database `pnpm dev` (DATABASE_URL) uses.
+      - ./infrastructure/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U acceso -d acceso']
       interval: 5s

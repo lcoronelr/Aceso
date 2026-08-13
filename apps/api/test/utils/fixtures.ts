@@ -1,5 +1,5 @@
-import { hashPassword } from '@acceso/security';
-import type { OrganizationRole, UserStatus } from '@acceso/database';
+import { hashPassword, hashToken } from '@acceso/security';
+import type { InvitationType, OrganizationRole, UserStatus } from '@acceso/database';
 import type { PrismaService } from '../../src/prisma/prisma.service.js';
 
 export const TEST_PASSWORD = 'Test-Password-123!';
@@ -81,4 +81,83 @@ export async function createGate(
       name: overrides.name ?? `Gate ${code}`,
     },
   });
+}
+
+export async function createResidentUnitMembership(
+  prisma: PrismaService,
+  organizationId: string,
+  unitId: string,
+  userId: string,
+  overrides: { status?: 'ACTIVE' | 'INACTIVE' } = {},
+) {
+  return prisma.residentUnitMembership.create({
+    data: {
+      organizationId,
+      unitId,
+      userId,
+      relationshipType: 'OWNER',
+      isPrimary: true,
+      status: overrides.status ?? 'ACTIVE',
+    },
+  });
+}
+
+/** Convenience bundle: an organization, a RESIDENT user, a unit, and an active link between them. */
+export async function createResidentWithUnit(prisma: PrismaService) {
+  const organization = await createOrganization(prisma);
+  const { user, membership } = await createUserWithMembership(prisma, 'RESIDENT', organization.id);
+  const unit = await createUnit(prisma, organization.id);
+  await createResidentUnitMembership(prisma, organization.id, unit.id, user.id);
+  return { organization, user, membership, unit };
+}
+
+export const TEST_INVITATION_RAW_TOKEN = 'test-raw-invitation-token';
+
+/**
+ * Low-level direct-DB invitation creation, for tests that need to set up
+ * a specific state (expired, revoked, etc.) without going through
+ * InvitationsService's policy validation. Uses a fixed raw token by
+ * default so resolve-token tests can reference it directly; pass
+ * `rawToken` to create more than one in the same test.
+ */
+export async function createInvitation(
+  prisma: PrismaService,
+  organizationId: string,
+  unitId: string,
+  createdByUserId: string,
+  overrides: {
+    rawToken?: string;
+    type?: InvitationType;
+    status?: 'PENDING_REGISTRATION' | 'REGISTERED' | 'REVOKED';
+    validFrom?: Date;
+    validUntil?: Date;
+    registrationTokenExpiresAt?: Date;
+    revokedAt?: Date | null;
+    revokedByUserId?: string | null;
+  } = {},
+) {
+  const now = new Date();
+  const validFrom = overrides.validFrom ?? new Date(now.getTime() - 60 * 60 * 1000);
+  const validUntil = overrides.validUntil ?? new Date(now.getTime() + 60 * 60 * 1000);
+  const rawToken = overrides.rawToken ?? `${TEST_INVITATION_RAW_TOKEN}-${unique('token')}`;
+
+  return prisma.invitation
+    .create({
+      data: {
+        organizationId,
+        unitId,
+        createdByUserId,
+        visitorName: 'Test Visitor',
+        type: overrides.type ?? 'SINGLE_USE',
+        status: overrides.status ?? 'PENDING_REGISTRATION',
+        validFrom,
+        validUntil,
+        maxUses: 1,
+        registrationTokenHash: hashToken(rawToken),
+        registrationTokenExpiresAt: overrides.registrationTokenExpiresAt ?? validUntil,
+        revokedAt: overrides.revokedAt ?? null,
+        revokedByUserId: overrides.revokedByUserId ?? null,
+      },
+    })
+    .then((invitation) => ({ invitation, rawToken }));
 }

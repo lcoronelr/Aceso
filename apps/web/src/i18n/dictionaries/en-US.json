@@ -143,5 +143,98 @@
       "disableButton": "Disable",
       "enableButton": "Enable"
     }
+  },
+  "resident": {
+    "nav": {
+      "home": "Home",
+      "newInvitation": "Invite a visitor",
+      "invitations": "My invitations",
+      "units": "My units"
+    },
+    "home": {
+      "title": "Home",
+      "welcome": "Welcome",
+      "activeInvitationsCard": "Active invitations",
+      "unitsCard": "My units",
+      "newInvitationButton": "Invite a visitor"
+    },
+    "common": {
+      "loading": "Loading...",
+      "errorTitle": "Something went wrong",
+      "errorRetry": "Try again",
+      "cancel": "Cancel",
+      "close": "Close",
+      "page": "Page",
+      "of": "of",
+      "previous": "Previous",
+      "next": "Next",
+      "noResults": "No results found."
+    },
+    "invitations": {
+      "title": "My invitations",
+      "newButton": "Invite a visitor",
+      "emptyTitle": "You haven't invited anyone yet",
+      "emptyBody": "Create your first visitor invitation.",
+      "visitor": "Visitor",
+      "unit": "Unit",
+      "validity": "Validity",
+      "status": "Status",
+      "statusFilterAll": "All",
+      "statusPendingRegistration": "Pending",
+      "statusNotActiveYet": "Not active yet",
+      "statusExpired": "Expired",
+      "statusRevoked": "Revoked",
+      "statusRegistered": "Registered",
+      "backToList": "Back to my invitations"
+    },
+    "newInvitation": {
+      "title": "Invite a visitor",
+      "unitLabel": "Unit",
+      "visitorNameLabel": "Visitor name",
+      "visitorPhoneLabel": "Phone (optional)",
+      "vehiclePlateLabel": "Vehicle plate (optional)",
+      "typeLabel": "Invitation type",
+      "typeSingleUse": "Single use",
+      "typeDayPass": "Day pass",
+      "validFromLabel": "Visit starts",
+      "validUntilLabel": "Visit ends",
+      "submitButton": "Create invitation",
+      "cancelButton": "Cancel"
+    },
+    "detail": {
+      "title": "Invitation",
+      "visitor": "Visitor",
+      "destination": "Destination",
+      "validity": "Validity",
+      "status": "Status",
+      "shareLinkLabel": "Secure registration link",
+      "copyLink": "Copy link",
+      "share": "Share",
+      "shareWhatsApp": "Share via WhatsApp",
+      "copied": "Link copied!",
+      "revokeButton": "Revoke invitation",
+      "confirmRevokeTitle": "Confirm revocation?",
+      "confirmRevokeBody": "The link will stop working immediately. This cannot be undone.",
+      "confirmRevokeButton": "Yes, revoke",
+      "revoked": "This invitation was revoked.",
+      "whatsAppMessage": "Here's a link to register your visit: "
+    }
+  },
+  "invitationLookup": {
+    "title": "Visitor invitation",
+    "loading": "Looking up invitation...",
+    "invalidTitle": "Invalid link",
+    "invalidBody": "This invitation link doesn't exist or is no longer valid.",
+    "expiredTitle": "Invitation expired",
+    "expiredBody": "This invitation is no longer valid.",
+    "revokedTitle": "Invitation revoked",
+    "revokedBody": "This invitation was revoked by the resident.",
+    "notActiveYetTitle": "Not active yet",
+    "notActiveYetBody": "This invitation hasn't started yet.",
+    "validTitle": "Valid invitation",
+    "validBody": "Visitor registration will be available soon.",
+    "organization": "Community",
+    "unit": "Unit",
+    "validity": "Validity"
   }
 }

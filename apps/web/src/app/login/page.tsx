@@ -22,8 +22,10 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email, password);
-      router.push('/admin');
+      const user = await login(email, password);
+      const isAdmin = user.memberships.some((m) => m.role === 'ORGANIZATION_ADMIN');
+      const isResident = user.memberships.some((m) => m.role === 'RESIDENT');
+      router.push(isAdmin ? '/admin' : isResident ? '/resident' : '/login');
     } catch {
       setError(dictionary.auth.loginError);
     } finally {

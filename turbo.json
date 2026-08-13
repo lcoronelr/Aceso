@@ -4,6 +4,7 @@
     "NODE_ENV",
     "LOG_LEVEL",
     "DATABASE_URL",
+    "TEST_DATABASE_URL",
     "REDIS_URL",
     "API_PORT",
     "APP_URL",

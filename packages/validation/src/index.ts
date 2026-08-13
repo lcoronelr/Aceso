@@ -6,3 +6,4 @@ export * from './gates.js';
 export * from './residents.js';
 export * from './guards.js';
 export * from './activation.js';
+export * from './invitations.js';

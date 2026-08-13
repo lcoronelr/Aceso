@@ -108,6 +108,8 @@ export interface MyUnitDto {
   unitId: string;
   organizationId: string;
   organizationName: string;
+  /** IANA timezone, e.g. "America/Managua" — used to interpret invitation date/time input as organization-local wall-clock time. */
+  organizationTimezone: string;
   code: string;
   displayName: string;
   relationshipType: ResidentRelationshipType;

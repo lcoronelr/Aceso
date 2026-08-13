@@ -15,14 +15,17 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @acceso/database db:migrate",
+    "db:migrate:test": "DATABASE_URL=\"$TEST_DATABASE_URL\" pnpm --filter @acceso/database db:migrate",
     "db:seed": "pnpm --filter @acceso/database db:seed",
     "db:generate": "pnpm --filter @acceso/database db:generate"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.62.1",
     "@typescript-eslint/eslint-plugin": "^8.67.0",
     "@typescript-eslint/parser": "^8.67.0",
     "eslint": "9",

@@ -102,3 +102,9 @@ export class ForbiddenTenantException extends AppException {
     super('FORBIDDEN_TENANT', message, HttpStatus.FORBIDDEN);
   }
 }
+
+export class InvitationPolicyViolationException extends AppException {
+  constructor(message: string) {
+    super('INVITATION_POLICY_VIOLATION', message, HttpStatus.BAD_REQUEST);
+  }
+}

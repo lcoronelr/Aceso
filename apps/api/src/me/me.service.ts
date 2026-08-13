@@ -23,6 +23,7 @@ export class MeService {
       unitId: link.unitId,
       organizationId: link.organizationId,
       organizationName: link.organization.name,
+      organizationTimezone: link.organization.timezone,
       code: link.unit.code,
       displayName: link.unit.displayName,
       relationshipType: link.relationshipType,

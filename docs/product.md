@@ -1,12 +1,18 @@
 # Product Overview
 
-> **Implementation status (through Phase 3):** organization admins can
+> **Implementation status (through Phase 4):** organization admins can
 > securely manage units, residents, gates, and security guards through a
 > real admin UI, with admin-controlled provisioning (no public
 > self-registration) and residents/guards able to self-serve only their
-> own unit/gate assignments. The visitor-facing workflow below (invite →
-> register → QR pass → gate scan) is the target design and begins
-> implementation in Phase 4 — none of it exists yet. See
+> own unit/gate assignments (Phase 3). As of Phase 4, a resident can
+> create a secure visitor invitation for a unit they're an active
+> resident of, get a shareable registration link, view/revoke their own
+> invitations, and organization-level invitation policy (duration limits,
+> how far in advance, etc.) is enforced server-side. Opening a shared
+> invitation link today shows only its status (valid/expired/revoked/not
+> yet active) — the workflow below's remaining steps (visitor
+> self-registration → QR pass → gate scan) are the target design and
+> begin implementation in Phase 5. See
 > [architecture.md](./architecture.md#current-status) for exactly what's
 > built.
 

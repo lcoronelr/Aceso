@@ -5,18 +5,21 @@ personal data. Security is core functionality, not an add-on. This document
 explains the mechanisms; see [threat-model.md](./threat-model.md) for
 threat-by-threat analysis.
 
-> **Phase 3 status:** authentication, `OrganizationMembership`-based
-> authorization, tenant isolation, and — as of Phase 3 — admin-controlled
-> user provisioning/activation and the units/residents/gates/guards
-> authorization model described below are implemented and covered by
-> automated tests (`apps/api/test/auth.e2e-spec.ts`,
+> **Phase 4 status:** authentication, `OrganizationMembership`-based
+> authorization, tenant isolation, admin-controlled user provisioning/
+> activation, and the units/residents/gates/guards authorization model
+> (Phase 3), plus — as of Phase 4 — resident-created invitation tokens,
+> enumeration-safe public token resolution, server-enforced invitation
+> policy, and organization-timezone-aware time handling, are implemented
+> and covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
 > `apps/api/test/tenant-isolation.e2e-spec.ts`,
 > `apps/api/test/units.e2e-spec.ts`, `apps/api/test/gates.e2e-spec.ts`,
 > `apps/api/test/residents.e2e-spec.ts`, `apps/api/test/guards.e2e-spec.ts`,
-> `apps/api/test/phase3-authorization.e2e-spec.ts`). QR/access-pass
-> security, file uploads, retention jobs, and the observability/
-> rate-limiting items not yet built are still target design for their
-> respective later phases, called out inline below.
+> `apps/api/test/phase3-authorization.e2e-spec.ts`,
+> `apps/api/test/invitations.e2e-spec.ts`). QR/access-pass security
+> (visitor-facing), file uploads, retention jobs, and the observability
+> items not yet built are still target design for their respective later
+> phases, called out inline below.
 
 ## Authentication
 
@@ -185,6 +188,105 @@ provisions a resident or guard with just a name, email, and role
   [Logging and PII](#logging-and-pii)) provides a second layer of defense
   against a token accidentally reaching a log or audit call site.
 
+## Resident invitations (Phase 4)
+
+### Invitation authorization
+
+A resident may create an invitation only for a unit they hold an
+**ACTIVE** `ResidentUnitMembership` for, in an organization where their
+`OrganizationMembership` role is `RESIDENT` and **ACTIVE** — both checked
+explicitly (`InvitationsService.assertResidentOwnsUnit`), not implied by
+one another. The `unitId` a client supplies is never trusted as proof of
+anything by itself: ownership is proven by a single query
+(`ResidentUnitMembership.findFirst({ userId, unitId, status: 'ACTIVE',
+unit: { status: 'ACTIVE' } })`) that embeds the unit's own active status
+in the same lookup, per [Database safety](#database-safety-tenant-scoped-queries)
+— a not-found result covers "not your unit," "inactive relationship,"
+and "unit itself deactivated" identically, and a bare `findUnique` by
+unit id is never used as a first step. `SECURITY_GUARD` and
+`ORGANIZATION_ADMIN` accounts cannot create invitations through this
+path (they have no `ResidentUnitMembership` row by construction, and it
+is additionally checked explicitly for defense in depth), and
+`PLATFORM_SUPER_ADMIN` gets no automatic bypass, consistent with the
+platform-admin rule in [Authorization](#authorization). Admin-created
+invitations on a resident's behalf are not implemented — see
+[api.md](./api.md) for the current route list.
+
+An invitation is scoped to the resident who created it
+(`createdByUserId`) for every read/write: list, detail, and revoke all
+filter by it, so one resident can never see or act on another's
+invitations. There is no household-shared invitation visibility in
+Phase 4.
+
+### Enumeration-safe token resolution
+
+`GET /api/v1/invitations/resolve/:token` is public and unauthenticated —
+possession of the opaque token is the only credential — so it is
+designed against enumeration from the ground up:
+
+- The response is **always HTTP 200** with a `state` field
+  (`VALID | NOT_ACTIVE_YET | EXPIRED | REVOKED | INVALID`), never a 404
+  for "not found." Varying HTTP status by outcome is itself an
+  enumeration oracle at scale; collapsing to one status code removes
+  that signal entirely.
+- A token that doesn't exist, is malformed, or belongs to a different
+  organization all collapse into the same `INVALID` state and response
+  shape — there is no way to distinguish "wrong" from "doesn't exist"
+  from the outside.
+- `EXPIRED` and `REVOKED`, by contrast, are surfaced honestly with real
+  invitation details (organization name, unit label, validity window).
+  This is deliberately **not** an enumeration risk: reaching those states
+  requires already possessing the specific high-entropy token in
+  question (see [Token storage](#token-storage) — 256 bits, CSPRNG), not
+  a guess: a random guess can only ever land on `INVALID`. A legitimate
+  visitor who received a real, now-expired link deserves an honest "this
+  expired" rather than an indistinguishable "invalid."
+- Token lookup is a single hash-then-`findUnique` on a unique index
+  (`hashToken(rawToken)` against `registrationTokenHash`) — the same
+  cheap-to-reject pattern already used for `RefreshToken`/
+  `ActivationToken` lookups. SHA-256 is intentionally used instead of a
+  slow password-style hash (argon2id): the input already has 256 bits of
+  CSPRNG entropy, so there is no offline-guessing attack to slow down,
+  only a lookup to make possible — spending argon2id-level CPU on every
+  public lookup would itself be a cheap denial-of-service lever against
+  the endpoint.
+- `GET /api/v1/invitations/resolve/:token` is rate-limited
+  (30/5 min per IP — see [Rate limiting](#rate-limiting)) in addition to
+  the above, as defense in depth, not as the primary control.
+- The response never includes the creating resident's identity, the
+  invitation's internal id, or any field beyond organization display
+  name, unit display label, organization timezone, invitation type, and
+  the validity window — see `TokenResolveResponseDto`
+  (`packages/types`). See [api.md](./api.md) for the exact response
+  shape.
+
+## Time handling
+
+- All timestamps are stored in UTC (Postgres `timestamptz` via Prisma
+  `DateTime`), per [Conventions](./database.md#conventions) — this has
+  been true since Phase 1 and did not change in Phase 4.
+- `Organization.timezone` (IANA identifier, `America/Managua` default —
+  see [database.md](./database.md)) determines how a resident's
+  `validFrom`/`validUntil` input is _interpreted_: the resident enters
+  organization-local wall-clock time, not the browser's own local time
+  or UTC. The frontend (`apps/web/src/lib/timezone.ts`,
+  `zonedTimeToUtcIso`) converts that wall-clock input to the correct UTC
+  instant using the organization's timezone before it ever reaches the
+  API — the API itself only ever accepts and returns full ISO 8601 UTC
+  instants (`z.string().datetime()`, no bare offset-less "local" strings
+  accepted). This avoids the classic bug of naively concatenating a date
+  and a time string and calling `new Date()` on it, which silently
+  assumes the _server's_ or _browser's_ own timezone — wrong whenever a
+  resident, the API server, and the organization are in three different
+  zones.
+- `InvitationsService.computeEffectiveStatus` and
+  `computeTokenResolutionState` (`apps/api/src/invitations/invitation-status.util.ts`)
+  are pure functions with no I/O, unit-tested directly against fixed
+  instants for the exact time-boundary cases that are easy to get wrong:
+  not-yet-active, expired, and the exact-boundary instant itself (is
+  `now === validUntil` still valid?). See [database.md](./database.md#invitation--implemented-phase-4)
+  for why `EXPIRED`/"not active yet" are computed rather than stored.
+
 ## Tenant isolation
 
 Tenant isolation is treated as a security boundary, not a convenience
@@ -228,14 +330,14 @@ filter:
 
 ## Token storage
 
-| Token                         | Stored as                                                                               |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| Invitation registration token | SHA-256 hash only (Phase 4)                                                             |
-| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                             |
-| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use                      |
-| Activation token              | SHA-256 hash only (`ActivationToken.tokenHash`), single-use, dev-only response exposure |
-| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL        |
-| Passwords                     | argon2id (`User.passwordHash`)                                                          |
+| Token                         | Stored as                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invitation registration token | SHA-256 hash only (`Invitation.registrationTokenHash`), returned once at creation, in every environment (see [Resident invitations](#resident-invitations-phase-4)) |
+| Access-pass (QR) token        | SHA-256 hash only (Phase 5)                                                                                                                                         |
+| Refresh token                 | SHA-256 hash only (`RefreshToken.tokenHash`), rotated on every use                                                                                                  |
+| Activation token              | SHA-256 hash only (`ActivationToken.tokenHash`), single-use, dev-only response exposure                                                                             |
+| Access token                  | HS256 JWT, not persisted server-side — only `Session` metadata is; 15-minute TTL                                                                                    |
+| Passwords                     | argon2id (`User.passwordHash`)                                                                                                                                      |
 
 All tokens are generated with a CSPRNG (`crypto.randomBytes`, via
 `generateSecureToken` in `@acceso/security`), never `Math.random()` or a
@@ -260,13 +362,26 @@ predictable counter.
 
 `RateLimitGuard` (`apps/api/src/common/guards/rate-limit.guard.ts`) is a
 fixed-window limiter backed by Redis `INCR`/`EXPIRE`, keyed by client IP
-and (when present) the normalized email in the request body — so brute
-force against one account spread across many IPs, and a credential spray
-across many accounts from one IP, are both bounded independently. Applied
-today via `@RateLimit()` to `POST /auth/login` (10/5 min) and
-`POST /auth/refresh` (30/5 min). Password reset, OTP/MFA verification,
-invitation-token lookup, QR validation, and manual-lookup search will get
-the same treatment as each ships in its respective phase.
+plus a secondary key: the **authenticated user's id** when the route is
+behind `JwtAuthGuard` (which runs first as a global guard, so
+`request.authContext` is already populated), else the normalized `email`
+request-body field for the public auth routes that have no authenticated
+user yet. This two-tier key means brute force against one account spread
+across many IPs, and a spray across many accounts from one IP, are both
+bounded independently — and, since Phase 4, that an authenticated
+per-actor limit (like invitation creation) actually bounds one resident's
+behavior rather than an IP's, which matters because bare-IP keying would
+let every resident behind the same NAT/office/apartment-building network
+share one bucket. (This IP-only gap is exactly what Phase 4 fixed — an
+integration-test run surfaced it as cross-test rate-limit contamination,
+tracked down to the guard falling back to a shared `-` key for any route
+with no `email` field in its body.) Applied today via `@RateLimit()` to
+`POST /auth/login` (10/5 min), `POST /auth/refresh` (30/5 min),
+`POST /auth/activate` (10/5 min), `POST /me/invitations` (20/5 min, per
+resident), and the public `GET /invitations/resolve/:token` (30/5 min,
+per IP — no authenticated user to key by). Password reset, OTP/MFA
+verification, QR validation, and manual-lookup search will get the same
+treatment as each ships in its respective phase.
 
 ## Secrets management
 
@@ -327,9 +442,18 @@ retention.
   `RESIDENT_ASSIGNED_TO_UNIT`, `RESIDENT_REMOVED_FROM_UNIT`,
   `GUARD_MEMBERSHIP_CREATED`, `GUARD_MEMBERSHIP_UPDATED`,
   `GUARD_ASSIGNED_TO_GATE`, `GUARD_REMOVED_FROM_GATE`,
-  `USER_ACTIVATION_CREATED`, `USER_ACTIVATED`. All metadata passes through
-  `redactSensitiveData` before it's persisted, and provisioning/activation
-  audit metadata specifically never includes a password, the raw
+  `USER_ACTIVATION_CREATED`, `USER_ACTIVATED`. Added in Phase 4:
+  `INVITATION_CREATED`, `INVITATION_REVOKED` — metadata includes
+  `invitationId`, `unitId`, `type`, and the validity window, never the
+  raw registration token, the full share URL, or the visitor's phone
+  number. Token _resolution_ (`GET /invitations/resolve/:token`) is
+  deliberately not audited — it's a public, potentially
+  repeatedly-hit-by-the-same-visitor endpoint, and logging every hit
+  would be noisy without being especially actionable; the rate limiter
+  is the control for that endpoint, not the audit trail. All metadata
+  passes through `redactSensitiveData` before it's persisted, and
+  provisioning/activation audit metadata specifically never includes a
+  password, the raw
   activation token, or more identity detail than is already visible to
   the actor's own role (see
   [Admin-controlled provisioning](#admin-controlled-provisioning-and-account-activation)).

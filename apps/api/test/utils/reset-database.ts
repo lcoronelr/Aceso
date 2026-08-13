@@ -10,11 +10,13 @@ export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.session.deleteMany();
   await prisma.activationToken.deleteMany();
   await prisma.auditEvent.deleteMany();
+  await prisma.invitation.deleteMany();
   await prisma.guardGateAssignment.deleteMany();
   await prisma.residentUnitMembership.deleteMany();
   await prisma.organizationMembership.deleteMany();
   await prisma.gate.deleteMany();
   await prisma.unit.deleteMany();
+  await prisma.organizationPolicy.deleteMany();
   await prisma.user.deleteMany();
   await prisma.organization.deleteMany();
 }

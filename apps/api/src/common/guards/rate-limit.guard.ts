@@ -7,10 +7,19 @@ import { AuthRateLimitedException } from '../exceptions/app-exception.js';
 import { RATE_LIMIT_KEY, type RateLimitOptions } from '../decorators/rate-limit.decorator.js';
 
 /**
- * Fixed-window rate limiter backed by Redis (INCR + EXPIRE), keyed by
- * client IP and an optional request-body field (e.g. email), so brute
- * force against one account from many IPs and a spray across many
- * accounts from one IP are both bounded.
+ * Fixed-window rate limiter backed by Redis (INCR + EXPIRE).
+ *
+ * Keyed by client IP plus a secondary key so brute force against one
+ * account from many IPs and a spray across many accounts from one IP are
+ * both bounded independently. The secondary key is, in priority order:
+ * the authenticated user's id (routes behind JwtAuthGuard — it runs
+ * first as a global guard, so request.authContext is already populated
+ * here), else a normalized `email` request-body field (the public
+ * login/refresh/activate routes, which have no authenticated user yet).
+ * Falling back to bare IP for an authenticated route would let every
+ * user behind the same NAT/IP share one bucket — wrong for something
+ * like invitation creation, where the limit is meant to bound one
+ * resident's behavior, not an entire office/apartment building's.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -30,8 +39,8 @@ export class RateLimitGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<Request>();
     const ip = request.ip ?? 'unknown';
-    const emailKey = this.normalizedEmail(request.body);
-    const key = `ratelimit:${options.scope}:${ip}:${emailKey}`;
+    const secondaryKey = request.authContext?.userId ?? this.normalizedEmail(request.body);
+    const key = `ratelimit:${options.scope}:${ip}:${secondaryKey}`;
 
     const count = await this.redis.incr(key);
     if (count === 1) {

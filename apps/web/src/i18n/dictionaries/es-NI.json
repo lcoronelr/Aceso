@@ -143,5 +143,98 @@
       "disableButton": "Deshabilitar",
       "enableButton": "Habilitar"
     }
+  },
+  "resident": {
+    "nav": {
+      "home": "Inicio",
+      "newInvitation": "Invitar visitante",
+      "invitations": "Mis invitaciones",
+      "units": "Mis viviendas"
+    },
+    "home": {
+      "title": "Inicio",
+      "welcome": "Bienvenido(a)",
+      "activeInvitationsCard": "Invitaciones activas",
+      "unitsCard": "Mis viviendas",
+      "newInvitationButton": "Invitar visitante"
+    },
+    "common": {
+      "loading": "Cargando...",
+      "errorTitle": "Ocurrió un error",
+      "errorRetry": "Intentar de nuevo",
+      "cancel": "Cancelar",
+      "close": "Cerrar",
+      "page": "Página",
+      "of": "de",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "noResults": "No se encontraron resultados."
+    },
+    "invitations": {
+      "title": "Mis invitaciones",
+      "newButton": "Invitar visitante",
+      "emptyTitle": "Todavía no has invitado a nadie",
+      "emptyBody": "Crea tu primera invitación para un visitante.",
+      "visitor": "Visitante",
+      "unit": "Vivienda",
+      "validity": "Vigencia",
+      "status": "Estado",
+      "statusFilterAll": "Todos",
+      "statusPendingRegistration": "Pendiente",
+      "statusNotActiveYet": "Aún no activa",
+      "statusExpired": "Vencida",
+      "statusRevoked": "Revocada",
+      "statusRegistered": "Registrada",
+      "backToList": "Volver a mis invitaciones"
+    },
+    "newInvitation": {
+      "title": "Invitar visitante",
+      "unitLabel": "Vivienda",
+      "visitorNameLabel": "Nombre del visitante",
+      "visitorPhoneLabel": "Teléfono (opcional)",
+      "vehiclePlateLabel": "Placa de vehículo (opcional)",
+      "typeLabel": "Tipo de invitación",
+      "typeSingleUse": "Uso único",
+      "typeDayPass": "Pase de día",
+      "validFromLabel": "Inicio de la visita",
+      "validUntilLabel": "Fin de la visita",
+      "submitButton": "Crear invitación",
+      "cancelButton": "Cancelar"
+    },
+    "detail": {
+      "title": "Invitación",
+      "visitor": "Visitante",
+      "destination": "Destino",
+      "validity": "Vigencia",
+      "status": "Estado",
+      "shareLinkLabel": "Enlace seguro de registro",
+      "copyLink": "Copiar enlace",
+      "share": "Compartir",
+      "shareWhatsApp": "Compartir por WhatsApp",
+      "copied": "¡Enlace copiado!",
+      "revokeButton": "Revocar invitación",
+      "confirmRevokeTitle": "¿Confirmar revocación?",
+      "confirmRevokeBody": "El enlace dejará de funcionar de inmediato. Esta acción no se puede deshacer.",
+      "confirmRevokeButton": "Sí, revocar",
+      "revoked": "Esta invitación fue revocada.",
+      "whatsAppMessage": "Te comparto un enlace para registrar tu visita: "
+    }
+  },
+  "invitationLookup": {
+    "title": "Invitación de visitante",
+    "loading": "Buscando invitación...",
+    "invalidTitle": "Enlace no válido",
+    "invalidBody": "Este enlace de invitación no existe o ya no es válido.",
+    "expiredTitle": "Invitación vencida",
+    "expiredBody": "Esta invitación ya no está vigente.",
+    "revokedTitle": "Invitación revocada",
+    "revokedBody": "Esta invitación fue revocada por el residente.",
+    "notActiveYetTitle": "Todavía no está activa",
+    "notActiveYetBody": "Esta invitación aún no comienza.",
+    "validTitle": "Invitación válida",
+    "validBody": "El registro de visitantes estará disponible próximamente.",
+    "organization": "Comunidad",
+    "unit": "Vivienda",
+    "validity": "Vigencia"
   }
 }

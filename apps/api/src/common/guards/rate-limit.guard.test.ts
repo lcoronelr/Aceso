@@ -6,8 +6,8 @@ import { RateLimitGuard } from './rate-limit.guard.js';
 import { AuthRateLimitedException } from '../exceptions/app-exception.js';
 import type { RateLimitOptions } from '../decorators/rate-limit.decorator.js';
 
-function mockContext(body: unknown = {}): ExecutionContext {
-  const request = { ip: '203.0.113.7', body };
+function mockContext(body: unknown = {}, authContext?: { userId: string }): ExecutionContext {
+  const request = { ip: '203.0.113.7', body, authContext };
   return {
     switchToHttp: () => ({ getRequest: () => request }),
     getHandler: () => undefined,
@@ -47,6 +47,14 @@ describe('RateLimitGuard', () => {
     await guard.canActivate(mockContext({ email: 'User@Example.com' }));
 
     expect(redis.incr).toHaveBeenCalledWith('ratelimit:login:203.0.113.7:user@example.com');
+  });
+
+  it('keys by authenticated userId when present, ignoring any email in the body', async () => {
+    const { guard, redis } = guardWith({ scope: 'invitation-create', limit: 5, windowSeconds: 60 });
+
+    await guard.canActivate(mockContext({}, { userId: 'user-123' }));
+
+    expect(redis.incr).toHaveBeenCalledWith('ratelimit:invitation-create:203.0.113.7:user-123');
   });
 
   it('rejects once the count exceeds the limit', async () => {
