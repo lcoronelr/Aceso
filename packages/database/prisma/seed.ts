@@ -254,6 +254,31 @@ async function main(): Promise<void> {
     },
   });
 
+  // Access event (Phase 6): one demo ENTRY against the demo access pass,
+  // so /admin/access (both the log and "currently inside" list) has
+  // something real to show immediately after `pnpm db:seed`, and so the
+  // demo guard's login lands on a /security portal whose gate has actual
+  // history. Never sets useCount/status on the AccessPass itself here —
+  // this is purely a historical event row, not a re-run of the atomic
+  // redemption transaction (which only SecurityService performs).
+  await prisma.accessEvent.upsert({
+    where: { id: 'demo-access-event-entry-1' },
+    update: {},
+    create: {
+      id: 'demo-access-event-entry-1',
+      organizationId: organization.id,
+      visitorId: demoVisitor.id,
+      accessPassId: 'demo-access-pass-1',
+      invitationId: demoRegisteredInvitation.id,
+      unitId: casa34.id,
+      gateId: mainGate.id,
+      guardUserId: guard.id,
+      guardMembershipId: guardMembership.id,
+      eventType: 'ENTRY',
+      identityCheckResult: 'MATCHED',
+    },
+  });
+
   console.warn(`Seeded organization "${organization.name}" (${organization.id}).`);
   console.warn(
     `Seeded users: ${superAdmin.email} (platform super admin), ${orgAdmin.email} (org admin), ` +

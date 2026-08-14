@@ -277,10 +277,73 @@ export async function createAccessPass(
         tokenHash: hashToken(rawToken),
         validFrom,
         validUntil,
-        maxUses: overrides.maxUses ?? 1,
+        // `?? 1` would be wrong here: an explicit `maxUses: null` (Phase
+        // 6 DAY_PASS-style "unlimited") is a real, distinct override
+        // from "not provided at all" — nullish coalescing treats both
+        // the same, silently forcing every explicit null back to 1.
+        maxUses: 'maxUses' in overrides ? overrides.maxUses : 1,
         revokedAt: overrides.revokedAt ?? null,
         revokedByUserId: overrides.revokedByUserId ?? null,
       },
     })
     .then((accessPass) => ({ accessPass, rawToken }));
+}
+
+/** Convenience bundle: an organization, a SECURITY_GUARD user, a gate, and an active assignment between them. */
+export async function createGuardWithGate(prisma: PrismaService, organizationId?: string) {
+  const organization = organizationId ? { id: organizationId } : await createOrganization(prisma);
+  const { user, membership } = await createUserWithMembership(
+    prisma,
+    'SECURITY_GUARD',
+    organization.id,
+  );
+  const gate = await createGate(prisma, organization.id);
+  const assignment = await prisma.guardGateAssignment.create({
+    data: { organizationId: organization.id, membershipId: membership.id, gateId: gate.id },
+  });
+  return { organization, user, membership, gate, assignment };
+}
+
+/**
+ * Full Phase 6 scenario: a resident+unit (visit destination), a
+ * registered visitor with an AccessPass, and a guard assigned to a gate
+ * in the *same* organization — everything a scan/entry/exit test needs
+ * in one call. Pass state is overridable the same way createAccessPass
+ * already allows.
+ */
+export async function setupGateAndPass(
+  prisma: PrismaService,
+  overrides: Parameters<typeof createAccessPass>[5] = {},
+) {
+  const { organization, unit, user: resident } = await createResidentWithUnit(prisma);
+  const { invitation } = await createInvitation(prisma, organization.id, unit.id, resident.id, {
+    status: 'REGISTERED',
+  });
+  const visitor = await createVisitor(prisma, organization.id);
+  const { accessPass, rawToken } = await createAccessPass(
+    prisma,
+    organization.id,
+    invitation.id,
+    visitor.id,
+    unit.id,
+    overrides,
+  );
+  const {
+    user: guardUser,
+    membership: guardMembership,
+    gate,
+  } = await createGuardWithGate(prisma, organization.id);
+
+  return {
+    organization,
+    unit,
+    resident,
+    invitation,
+    visitor,
+    accessPass,
+    rawToken,
+    guardUser,
+    guardMembership,
+    gate,
+  };
 }

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -12,6 +13,7 @@ import {
   createResidentWithUnit,
   createUnit,
   createUserWithMembership,
+  setupGateAndPass,
 } from './utils/fixtures.js';
 import { accessTokenFor } from './utils/auth.js';
 
@@ -527,6 +529,39 @@ describe('Invitations (e2e)', () => {
       expect(response.status).toBe(200);
       expect(response.body.data).toHaveLength(1);
       expect(response.body.data[0].status).toBe('EXPIRED');
+    });
+
+    it("shows the resident their visitor's entry/exit activity (Phase 6)", async () => {
+      const { invitation, rawToken, gate, guardUser, resident } = await setupGateAndPass(prisma, {
+        maxUses: null,
+      });
+
+      const guardToken = await accessTokenFor(app, guardUser.email);
+      await request(app.getHttpServer())
+        .post(`/api/v1/security/gates/${gate.id}/entries`)
+        .set('Authorization', `Bearer ${guardToken}`)
+        .send({ token: rawToken, identityCheck: 'MATCHED', idempotencyKey: randomUUID() });
+
+      const residentToken = await accessTokenFor(app, resident.email);
+      const before = await request(app.getHttpServer())
+        .get(`/api/v1/me/invitations/${invitation.id}`)
+        .set('Authorization', `Bearer ${residentToken}`);
+      expect(before.body.accessPass.lastEntryAt).toBeTruthy();
+      expect(before.body.accessPass.lastExitAt).toBeNull();
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/security/gates/${gate.id}/exits`)
+        .set('Authorization', `Bearer ${guardToken}`)
+        .send({ token: rawToken, idempotencyKey: randomUUID() });
+
+      const after = await request(app.getHttpServer())
+        .get(`/api/v1/me/invitations/${invitation.id}`)
+        .set('Authorization', `Bearer ${residentToken}`);
+      expect(after.body.accessPass.lastExitAt).toBeTruthy();
+
+      // Never leaks the guard's identity to the resident.
+      const body = JSON.stringify(after.body);
+      expect(body).not.toContain(guardUser.email);
     });
   });
 

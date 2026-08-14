@@ -103,6 +103,21 @@ export class ForbiddenTenantException extends AppException {
   }
 }
 
+/**
+ * A SECURITY_GUARD attempted to scan/confirm at a gate they don't have
+ * an active GuardGateAssignment for — including a gate in a different
+ * organization entirely. Deliberately one exception covering both "wrong
+ * gate, same org" and "wrong org" (same collapsed-denial rationale as
+ * RegistrationTokenInvalidException): the guard has no legitimate reason
+ * to distinguish the two, and collapsing them avoids leaking which gate
+ * ids/organizations exist. See docs/security.md "Guard authorization."
+ */
+export class ForbiddenGateException extends AppException {
+  constructor(message = 'You are not assigned to this gate.') {
+    super('FORBIDDEN_GATE', message, HttpStatus.FORBIDDEN);
+  }
+}
+
 export class InvitationPolicyViolationException extends AppException {
   constructor(message: string) {
     super('INVITATION_POLICY_VIOLATION', message, HttpStatus.BAD_REQUEST);

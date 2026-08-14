@@ -17,8 +17,20 @@ docs never drift.
   with `organizationId`.
 - Primary keys are `cuid()`/`uuid()` — never sequential integers exposed
   externally.
-- Timestamps are stored in UTC (`timestamptz`); display conversion uses the
-  organization's configured timezone.
+- Timestamps are stored as UTC instants, but the actual Postgres column
+  type is `timestamp(3) without time zone` (Prisma's default mapping for
+  `DateTime`, since no field uses `@db.Timestamptz`) — Prisma's own
+  client always reads/writes these correctly as UTC instants, but **raw
+  SQL must not compare them against a bare `now()`/`CURRENT_TIMESTAMP`**:
+  Postgres evaluates those in the session's configured `TimeZone` (e.g.
+  `America/Managua` locally), and casting that to a naive timestamp
+  silently shifts it by the zone's UTC offset. Phase 6's atomic
+  entry-redemption `UPDATE` (the first raw SQL in this codebase) hit
+  exactly this bug during development — see
+  [security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency)
+  — and now always writes `(now() AT TIME ZONE 'UTC')` instead. Display
+  conversion uses the organization's configured timezone (see "Time
+  handling" in security.md).
 - Raw security tokens (invitation tokens, QR pass tokens, session/refresh
   tokens) are never stored — only a cryptographic hash of the token.
 - Soft "delete" for auditable entities is modeled as status/timestamp
@@ -59,6 +71,10 @@ erDiagram
     AccessPass ||--o{ AccessEvent : generates
     Gate ||--o{ AccessEvent : recorded_at
     Unit ||--o{ AccessEvent : destination
+    Visitor ||--o{ AccessEvent : moves_as
+    Invitation ||--o{ AccessEvent : traces_to
+    User ||--o{ AccessEvent : records_as_guard
+    OrganizationMembership ||--o{ AccessEvent : records_as_guard
 
     Visitor ||--o{ VisitorVehicle : has
     User ||--o{ ResidentVehicle : has
@@ -335,7 +351,7 @@ membership). Creation-time ownership is proven by requiring an ACTIVE
 not one implying the other — resolved in a single query per docs/security.md
 "Database safety," never a fetch-by-id-then-check.
 
-### AccessPass — implemented (Phase 5; creation only — redemption is Phase 6)
+### AccessPass — implemented (Phase 5 creation; Phase 6 redemption/exit)
 
 `id, organizationId, invitationId (unique), visitorId, unitId, status (AccessPassStatus), tokenHash (unique), validFrom, validUntil, maxUses (nullable), useCount, vehiclePlate (nullable), revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), createdAt, updatedAt`
 
@@ -350,12 +366,12 @@ above: `EXPIRED` and `NOT_ACTIVE_YET` are never persisted, only computed
 from `validFrom`/`validUntil` vs. "now" by
 `computeEffectivePassStatus`/`computePassResolutionState`
 (`apps/api/src/access-passes/access-pass-status.util.ts`) — covered by
-dedicated unit tests across every state and exact time boundary. `USED`
-is written by nothing in Phase 5 (no redemption logic exists yet); it's
-in the enum now so Phase 6 doesn't need a migration to add it, and so
-`AccessPassesService.revokeForInvitation` can already correctly reject
-revoking a pass that's (hypothetically) been used, rather than requiring
-a later behavior change once Phase 6 ships.
+dedicated unit tests across every state and exact time boundary. **As of
+Phase 6**, `USED` is written by `SecurityService.confirmEntry`'s atomic
+redemption UPDATE — but _only_ when `maxUses` is non-null and has just
+been reached (`useCount + 1 >= maxUses`). A `DAY_PASS` (`maxUses = null`)
+never becomes `USED` through ordinary entries — see "Single-use vs.
+day-pass redemption semantics" below.
 
 `validFrom`/`validUntil`/`maxUses` are copied directly from the
 `Invitation` at registration time, not recomputed independently — the
@@ -371,21 +387,82 @@ from `Invitation.registrationTokenHash` — a fresh CSPRNG token
 (`generateSecureToken`/`hashToken`, same primitive as every other token
 in this system), generated independently, never derived from or
 combable with the invitation token. **Invitation token ≠ AccessPass
-token** — the former authorizes _registering_ a visitor; the latter will
-authorize _gate validation_ starting Phase 6. Only the hash is ever
-persisted; the raw token is returned exactly once, in the registration
-response body (`passUrl`, embedding the raw token), and is what the
-QR code visibly encodes. See
+token** — the former authorizes _registering_ a visitor; the latter
+authorizes _gate scanning and entry/exit confirmation_ as of Phase 6.
+Only the hash is ever persisted; the raw token is returned exactly once,
+in the registration response body (`passUrl`, embedding the raw token),
+and is what the QR code visibly encodes. See
 [security.md "AccessPass token & QR strategy"](./security.md#accesspass-token--qr-strategy)
 for the full reasoning, including the resulting limitation that a lost
-pass link has no recovery path in Phase 5.
+pass link has no recovery path.
 
-### AccessEvent
+**Single-use vs. day-pass redemption semantics** (Phase 6): `useCount`
+is incremented by exactly one atomic `UPDATE` per confirmed `ENTRY` —
+never by scanning, never by exit. For `SINGLE_USE` (`maxUses = 1`), the
+first successful entry sets `useCount = 1` and `status = USED` in the
+same statement, so a second, independent confirmation attempt fails
+deterministically (`PASS_USED`). For `DAY_PASS` (`maxUses = null`), the
+raw SQL's `WHERE ("maxUses" IS NULL OR "useCount" < "maxUses")` and its
+`CASE WHEN "maxUses" IS NOT NULL AND ...` both short-circuit on the null
+check, so the pass supports unlimited entry/exit cycles within its
+validity window and is never marked `USED` by ordinary redemption — a
+deliberate rejection of the "fake arbitrary huge `maxUses`" pattern in
+favor of a real `null` = unlimited semantics. Exit confirmation never
+touches `useCount`/`status` at all — see "AccessEvent" below for how
+"currently inside" is derived instead.
 
-`id, organizationId, visitorId, accessPassId (nullable), gateId, guardId, unitId, eventType (ENTRY | EXIT | DENIED | MANUAL_ENTRY | MANUAL_EXIT), eventTimestamp, decisionReason, vehicleId (nullable), metadata (jsonb), createdAt`
+### AccessEvent — implemented (Phase 6)
 
-Append-only. No update/delete path is exposed to any role; corrections are
-new rows referencing the original event in `metadata`.
+`id, organizationId, visitorId, accessPassId (nullable), invitationId (nullable), unitId, gateId, guardUserId (nullable), guardMembershipId (nullable), eventType (AccessEventType), occurredAt, decisionReason (nullable), identityCheckResult (nullable), vehiclePlate (nullable), metadata (jsonb, nullable), idempotencyKey (nullable), createdAt`
+
+**`AccessEventType` fully implements `ENTRY | EXIT | DENIED`** in Phase 6;
+`MANUAL_ENTRY`/`MANUAL_EXIT` exist in the enum (so a later phase's manual
+override doesn't need an enum-widening migration) but nothing writes them
+yet — an unrestricted manual-entry path would be a de facto bypass
+mechanism, which this phase deliberately does not build.
+
+**Append-only through every application API.** No controller exposes an
+update or delete path for this table; a correction is a new row, never a
+mutation of history. FK behavior is chosen for the same reason:
+`accessPassId`/`invitationId` are nullable with `onDelete: SetNull`, and
+`guardUserId`/`guardMembershipId` are nullable with `onDelete: SetNull`
+(matching `Invitation.revokedByUserId`'s precedent) — an event must never
+vanish just because the row it references does, even though nothing in
+this codebase actually deletes a `Visitor`/`AccessPass`/`User`/
+`OrganizationMembership` today (only deactivates them). `organizationId`/
+`visitorId`/`unitId`/`gateId` cascade from their parents, consistent with
+every other tenant-owned model in this schema — in practice unreachable
+for the same reason.
+
+**`decisionReason`** (`AccessDecisionReason`: `IDENTITY_MISMATCH |
+IDENTITY_NOT_PRESENTED | PASS_EXPIRED | PASS_REVOKED | PASS_USED |
+OUTSIDE_VALIDITY | VISITOR_BLOCKED | GUARD_DENIED | OTHER`) is a
+structured, guard-selectable enum — never free text — set only on
+`DENIED` events. `identityCheckResult` (`NOT_REQUIRED | MATCHED |
+MISMATCH | NOT_PRESENTED`) records the guard's own physical-document
+comparison for an `ENTRY`/`DENIED` event; it is distinct from
+`VisitorIdentity.verificationStatus`, which describes how the document
+number was originally captured at registration (always `SELF_REPORTED`
+today), not a specific gate-side check.
+
+**`idempotencyKey`** is a client-generated UUID, one per confirm-entry or
+confirm-exit tap, present only on the resulting `ENTRY`/`EXIT` row (never
+on `DENIED` rows, which don't need dedup — see security.md). Uniqueness
+is scoped `@@unique([accessPassId, eventType, idempotencyKey])` rather
+than globally unique — Postgres treats multiple `NULL`s as distinct
+under a unique index, so `DENIED` events (and any future event type that
+doesn't supply a key) never collide. This is what makes a retried
+network request return the original result instead of racing its own
+earlier success into a spurious denial — see
+[security.md "Idempotency"](./security.md#idempotency).
+
+**"Currently inside" is derived, never stored.** There is no
+`currentlyInside` boolean anywhere in this schema — a visitor's physical
+presence is computed from the latest `ENTRY`/`EXIT` `AccessEvent` per
+`AccessPass` (see `AccessService.currentVisitors`,
+`apps/api/src/access/access.service.ts`), the same "computed from
+history, not persisted as fragile duplicated state" philosophy as
+`AccessPassStatus`'s `EXPIRED`/`NOT_ACTIVE_YET`.
 
 ### Vehicle / VisitorVehicle / ResidentVehicle
 
@@ -419,9 +496,9 @@ activity," "this actor's history," "this record's history."
 Delivery is abstracted behind a `NotificationProvider` interface so core
 business logic never imports a vendor SDK directly.
 
-### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields)
+### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields + Phase 6 gate field)
 
-`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, requireVisitorDocument, requireVisitorDateOfBirth, requireVisitorPhone, createdAt, updatedAt`
+`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, requireVisitorDocument, requireVisitorDateOfBirth, requireVisitorPhone, requireGateIdentityCheck, createdAt, updatedAt`
 
 A 1:1 table with `Organization` (not the many-fields settings-engine
 sketched in the original Phase 0 draft) — deliberately minimal: exactly
@@ -442,6 +519,12 @@ gated community), `requireVisitorDateOfBirth = false`,
 `requireVisitorPhone = false` (both opt-in per organization — collected
 only if a specific org's policy asks for them, per "don't collect
 fields merely because useful later").
+
+**Phase 6 default**: `requireGateIdentityCheck = true` — since
+`VisitorIdentity` is never anything stronger than `SELF_REPORTED` in this
+system, requiring a guard to physically compare the presented document
+by default is the safer choice for the initial Nicaragua gated-community
+use case; an organization that trusts QR possession alone can opt out.
 
 `allowResidentVehiclePlate` (Phase 4) is **reused**, not duplicated with
 a Phase-5-specific `allowVisitorVehiclePlate` flag, to gate vehicle-plate
@@ -492,7 +575,7 @@ on the columns the workflow actually filters by:
 | `VisitorIdentity`        | `(organizationId, documentLookupHash)` unique, `(organizationId)`, `(visitorId)`                                                                                               |
 | `ConsentRecord`          | `(organizationId)`, `(visitorId)`, `(invitationId)`                                                                                                                            |
 | `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                        |
-| `AccessEvent`            | `(organizationId, eventTimestamp)`, `(gateId, eventTimestamp)`, `(visitorId)`                                                                                                  |
+| `AccessEvent`            | `(accessPassId, eventType, idempotencyKey)` unique, `(organizationId)`, `(visitorId)`, `(accessPassId)`, `(gateId)`, `(unitId)`, `(eventType)`, `(occurredAt)`                 |
 | `BlockedEntity`          | `(organizationId, type, value)`                                                                                                                                                |
 | `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                                                                                           |
 | `OrganizationMembership` | `(userId, organizationId)` unique, `(id, organizationId)` unique                                                                                                               |
@@ -530,10 +613,13 @@ one large speculative migration:
   `Visitor`, `VisitorIdentity`, `ConsentRecord`, `AccessPass`; adds
   `Invitation.registeredAt` and three `requireVisitor*` columns to
   `OrganizationPolicy`. This is the schema documented in full above.
-- **Phase 6+**: `AccessEvent`, `Device`, `Vehicle`/`VisitorVehicle`/
-  `ResidentVehicle`, `BlockedEntity`, `DataRetentionRecord`, and the
-  remaining entities below, each migrated alongside the business logic
-  that uses them.
+- **Phase 6** (`20260817000000_add_access_events`): adds `AccessEvent`
+  and its three enums (`AccessEventType`, `AccessDecisionReason`,
+  `IdentityCheckResult`); adds `OrganizationPolicy.requireGateIdentityCheck`.
+  This is the schema documented in full above.
+- **Phase 7+**: `Device`, `Vehicle`/`VisitorVehicle`/`ResidentVehicle`,
+  `BlockedEntity`, `DataRetentionRecord`, and the remaining entities
+  below, each migrated alongside the business logic that uses them.
 
 Adjustments from the original Phase 0 proposal, made while implementing
 Phases 2–4: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable
@@ -569,3 +655,20 @@ sketched `textVersion` to `policyVersion` — the implemented shape
 captures exactly what
 [security.md "Consent"](./security.md#consent) requires to prove which
 specific consent text a specific registration accepted.
+
+Adjustments made while implementing Phase 6: `AccessEvent` gained
+`invitationId`, `guardMembershipId`, `identityCheckResult`, and
+`idempotencyKey` beyond the original draft's `id, organizationId,
+visitorId, accessPassId, gateId, guardId, unitId, eventType,
+eventTimestamp, decisionReason, vehicleId, metadata, createdAt` sketch —
+`guardId` became `guardUserId` + `guardMembershipId` (both nullable,
+`SetNull`) so a service-level check can prove a recorded guard action
+really came from a `SECURITY_GUARD`-role membership, matching
+`GuardGateAssignment`'s own precedent; `eventTimestamp` was renamed
+`occurredAt` for consistency with `Invitation`/`AccessPass` field
+naming; `vehicleId` was dropped in favor of a plain `vehiclePlate`
+string, matching `AccessPass.vehiclePlate` — no `Vehicle` model exists
+yet to reference. `idempotencyKey` was not in the original sketch at
+all; it exists specifically to make confirm-entry/confirm-exit safe
+against mobile-network retries — see
+[security.md "Idempotency"](./security.md#idempotency).

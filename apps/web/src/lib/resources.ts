@@ -1,7 +1,11 @@
 import type {
+  AccessEventDto,
   AccessPassSummaryDto,
   AuthenticatedUserDto,
   CreateInvitationResponseDto,
+  CurrentVisitorDto,
+  EntryConfirmationResultDto,
+  ExitConfirmationResultDto,
   GateDetailDto,
   GateDto,
   GuardMembershipDto,
@@ -15,6 +19,7 @@ import type {
   ProvisionResidentResponseDto,
   RegisterVisitorResponseDto,
   ResidentMembershipDto,
+  ScanResultDto,
   TokenResolveResponseDto,
   UnitDetailDto,
   UnitDto,
@@ -307,4 +312,66 @@ export function registerVisitor(
 /** Public — no account required. Resolves an access-pass token for the QR/pass view. */
 export function resolveAccessPassToken(token: string) {
   return apiFetch<PassResolveResponseDto>(`/access-passes/resolve/${encodeURIComponent(token)}`);
+}
+
+// ---- Security (guard scanning) ----
+
+/** Read-only — never redeems the pass. See docs/security.md "Scan does not redeem." */
+export function scanGate(gateId: string, token: string) {
+  return apiFetch<ScanResultDto>(`/security/gates/${gateId}/scan`, {
+    method: 'POST',
+    body: { token },
+  });
+}
+
+export function confirmGateEntry(
+  gateId: string,
+  body: {
+    token: string;
+    identityCheck?: 'MATCHED' | 'MISMATCH' | 'NOT_PRESENTED';
+    reject?: true;
+    idempotencyKey: string;
+  },
+) {
+  return apiFetch<EntryConfirmationResultDto>(`/security/gates/${gateId}/entries`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function confirmGateExit(gateId: string, token: string, idempotencyKey: string) {
+  return apiFetch<ExitConfirmationResultDto>(`/security/gates/${gateId}/exits`, {
+    method: 'POST',
+    body: { token, idempotencyKey },
+  });
+}
+
+// ---- Admin access log ----
+
+export interface AccessLogParams extends ListParams {
+  gateId?: string;
+  eventType?: string;
+  unitId?: string;
+  from?: string;
+  to?: string;
+}
+
+export function listAccessEvents(organizationId: string, params?: AccessLogParams) {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.search) query.set('search', params.search);
+  if (params?.gateId) query.set('gateId', params.gateId);
+  if (params?.eventType) query.set('eventType', params.eventType);
+  if (params?.unitId) query.set('unitId', params.unitId);
+  if (params?.from) query.set('from', params.from);
+  if (params?.to) query.set('to', params.to);
+  const qs = query.toString();
+  return apiFetch<PaginatedDto<AccessEventDto>>(
+    `/organizations/${organizationId}/access${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export function getCurrentVisitors(organizationId: string) {
+  return apiFetch<CurrentVisitorDto[]>(`/organizations/${organizationId}/access/current`);
 }

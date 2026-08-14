@@ -14,6 +14,8 @@ interface AuthState {
   adminOrganizationId: string | null;
   /** Whether the user has a RESIDENT membership in at least one organization. */
   isResident: boolean;
+  /** Whether the user has a SECURITY_GUARD membership in at least one organization. */
+  isGuard: boolean;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -57,9 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const adminOrganizationId =
     user?.memberships.find((m) => m.role === 'ORGANIZATION_ADMIN')?.organizationId ?? null;
   const isResident = user?.memberships.some((m) => m.role === 'RESIDENT') ?? false;
+  const isGuard = user?.memberships.some((m) => m.role === 'SECURITY_GUARD') ?? false;
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, adminOrganizationId, isResident }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, logout, adminOrganizationId, isResident, isGuard }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -6,7 +6,7 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phases 0–5 are complete.** Foundation (monorepo/tooling/CI), then
+**Phases 0–6 are complete.** Foundation (monorepo/tooling/CI), then
 authentication, `OrganizationMembership`-based authorization, and tenant
 isolation (Phase 2), then the residential structure — units, gates,
 resident/guard-to-unit/gate relationships, admin-controlled user
@@ -16,21 +16,33 @@ self-service (`/me/units`, `/me/gates`), and the first real admin UI in
 a secure, opaque registration link a resident can share, a public
 token-resolution endpoint, server-enforced per-organization invitation
 policy, and the first resident-facing UI (`apps/web/src/app/resident`).
-Phase 5 builds visitor self-registration on top of that link: a visitor
+Phase 5 built visitor self-registration on top of that link: a visitor
 who opens it completes a policy-driven registration form, the server
 re-validates the invitation from scratch, an organization-scoped
 `Visitor` (and `VisitorIdentity` when a document is required) is
 created or safely reused, consent is recorded, the invitation
 atomically transitions to `REGISTERED`, and exactly one `AccessPass` —
 with its own, completely separate opaque token — is created and shown
-to the visitor as a QR code (`apps/web/src/app/p/[token]`). The
-resident sees the registered state and can revoke the resulting pass.
-See [Visitor registration flow](#visitor-registration-flow-phase-5)
-below. Guard scanning, entry confirmation, and access-event redemption
-remain Phase 6 scope — the `AccessPass.useCount` column exists but
-nothing increments it yet. All of the above is covered by automated
-tests running against a real, dedicated test database (see
-[database.md](./database.md) and
+to the visitor as a QR code (`apps/web/src/app/p/[token]`). See
+[Visitor registration flow](#visitor-registration-flow-phase-5) below.
+Phase 6 closes the loop at the physical gate: a guard logs in
+(`apps/web/src/app/security`), is authorized against a server-derived
+`GuardGateAssignment` (never a client-supplied gate id), scans a
+visitor's QR with the device camera (`qr-scanner`, read-only —
+scanning never redeems the pass), sees a server-authoritative
+AUTHORIZED/DENIED decision, optionally completes a physical
+identity check, and confirms entry inside an atomic, idempotent,
+race-safe transaction that increments `AccessPass.useCount`, marks it
+`USED` when exhausted, and records an append-only `AccessEvent`. Exit
+processing, a tenant-scoped admin access log
+(`apps/web/src/app/admin/access`), and a "currently inside" view are
+also implemented. See
+[Entry/exit transaction & concurrency](#entryexit-transaction--concurrency-phase-6)
+below. Offline scanning, gate hardware integration, and automatic gate
+opening remain explicitly out of scope — see
+[threat-model.md](./threat-model.md#10-offline-scanner-abuse). All of
+the above is covered by automated tests running against a real,
+dedicated test database (see [database.md](./database.md) and
 [security.md](./security.md#time-handling)), not mocks. See
 [Development phases](#development-phases) below.
 
@@ -151,7 +163,7 @@ docs/
   api.md
 
 tests/
-  e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5) — local-only, not yet in CI; see tests/e2e/README.md
+  e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5 + 6) — local-only, not yet in CI; see tests/e2e/README.md
 
 .github/workflows/      CI (ci.yml)
 Jenkinsfile              Alternative CI/CD reference implementation
@@ -190,45 +202,68 @@ shows two distinct token-bearing artifacts. The invitation's
 `registrationTokenHash` (Phase 4) authorizes reaching the registration
 form and submitting it exactly once; the `AccessPass`'s own
 `tokenHash` (Phase 5) is a freshly generated, unrelated credential that
-the QR encodes and that will authorize gate validation starting Phase 6. Neither is derived from the other, and only their hashes are ever
-persisted — see
+the QR encodes and that authorizes gate scanning and entry/exit
+confirmation as of Phase 6. Neither is derived from the other, and only
+their hashes are ever persisted — see
 [security.md "AccessPass token & QR strategy"](./security.md#accesspass-token--qr-strategy).
 
-## Entry-transaction concurrency (Phase 6 preview)
+## Entry/exit transaction & concurrency (Phase 6)
 
 The single most safety-critical sequence in the system is confirming entry
-against a single-use pass. It is documented here because it drives the
-`AccessPass`/`AccessEvent` schema decided in Phase 0.
+against a single-use pass. This is the actual implemented flow (not a
+preview) — `apps/api/src/security/security.service.ts`.
 
 ```mermaid
 sequenceDiagram
-    participant G as Guard Client
-    participant A as API
+    participant V as Visitor QR
+    participant G as Guard Scanner
+    participant A as Validation API
     participant DB as PostgreSQL
 
-    G->>A: POST /access-passes/:token/confirm-entry
+    G->>A: POST /security/gates/:gateId/scan (V's token)
+    A->>A: resolve GuardGateAssignment (userId, gateId only)
+    A->>DB: SELECT AccessPass by tokenHash
+    A-->>G: decision (read-only — never redeems)
+
+    Note over G: Guard Identity Check<br/>(MATCHED / MISMATCH / NOT_PRESENTED)
+
+    G->>A: POST /security/gates/:gateId/entries<br/>(token, identityCheck, idempotencyKey)
+    A->>A: re-validate guard/gate, pass status, identity-check policy
     A->>DB: BEGIN
-    A->>DB: SELECT ... FOR UPDATE (lock pass row)
-    DB-->>A: current status, useCount, maxUses
-    A->>A: revalidate tenant, time window, revocation, blocklist
-    alt still valid
-        A->>DB: UPDATE useCount, status if exhausted
+    A->>DB: UPDATE access_passes SET useCount = useCount + 1,<br/>status = CASE WHEN exhausted THEN USED ELSE status END<br/>WHERE id = ... AND status = 'ACTIVE' AND now() BETWEEN validFrom AND validUntil
+    alt UPDATE matched a row (won the race)
         A->>DB: INSERT AccessEvent(ENTRY)
-        A->>DB: INSERT AuditEvent
         A->>DB: COMMIT
-        A-->>G: 200 AUTHORIZED
-        A--)Queue: enqueue resident notification
-    else no longer valid (race lost, expired, revoked)
-        A->>DB: INSERT AccessEvent(DENIED)
-        A->>DB: INSERT AuditEvent
-        A->>DB: COMMIT
-        A-->>G: 409 DENIED
+        A->>DB: INSERT AuditEvent(ENTRY_CONFIRMED)
+        A-->>G: AUTHORIZED
+    else UPDATE matched zero rows (lost the race, or state changed)
+        A->>DB: check for a sibling AccessEvent with this idempotencyKey
+        alt sibling found (this is a retry of an already-won request)
+            A-->>G: AUTHORIZED (original result)
+        else no sibling (genuinely denied)
+            A->>DB: INSERT AccessEvent(DENIED, reason)
+            A->>DB: INSERT AuditEvent(ENTRY_DENIED)
+            A-->>G: DENIED
+        end
     end
 ```
 
-Two guards scanning the same single-use pass concurrently must serialize on
-the row lock so exactly one request observes "still valid." This is
-implemented and load-tested starting in Phase 6, not Phase 1.
+Two guards scanning the same single-use pass concurrently serialize on the
+row lock the `UPDATE ... WHERE status = 'ACTIVE' ...` statement itself
+takes — exactly one request's `UPDATE` matches a row; see
+[security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency)
+for why this uses a narrowly-scoped raw SQL `UPDATE` (Prisma's query
+builder cannot express the conditional `SET status = CASE...END`) instead
+of an explicit `SELECT ... FOR UPDATE`, and why the atomic claim must run
+_before_ creating the `AccessEvent` row — same "claim first" lesson
+learned the hard way in Phase 5's registration transaction. **Scanning
+never redeems** — only the second `entries` call, gated behind an
+explicit guard confirmation, ever touches `useCount`. **Idempotency**: a
+client-generated UUID travels with every confirm-entry/confirm-exit tap;
+a retried request (network hiccup, double-tap) that lost the DB race
+against its own earlier successful twin is detected via that key and
+returns the original success rather than a spurious `USED` denial — see
+security.md "Idempotency."
 
 ## Development phases
 
@@ -239,14 +274,14 @@ implemented and load-tested starting in Phase 6, not Phase 1.
 | 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                    |
 | 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                    |
 | 4     | Resident invitations, invitation policy, public token resolution, resident UI — done                                                        |
-| **5** | **Visitor registration and access-pass/QR generation — current phase, done**                                                                |
-| 6     | Security scanner, QR validation, entry confirmation, concurrency tests                                                                      |
+| 5     | Visitor registration and access-pass/QR generation — done                                                                                   |
+| **6** | **Security scanner, QR validation, entry/exit confirmation, concurrency tests — current phase, done**                                       |
 | 7     | Access history, audit events, in-app notifications                                                                                          |
 | 8     | Recurring visitors                                                                                                                          |
 | 9     | Security hardening                                                                                                                          |
 | 10    | Staging pilot, real-device testing                                                                                                          |
 
-Work stops at the end of Phase 5 until explicitly told to continue.
+Work stops at the end of Phase 6 until explicitly told to continue.
 
 ## Related documents
 

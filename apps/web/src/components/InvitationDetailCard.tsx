@@ -178,6 +178,26 @@ export function InvitationDetailCard({
             />
           </div>
           <p className="mt-1 text-sm text-slate-600">{t.passRegisteredNote}</p>
+          {(accessPass.lastEntryAt ?? accessPass.lastExitAt) && (
+            <dl className="mt-3 flex flex-col gap-1 text-sm">
+              {accessPass.lastEntryAt && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">{t.lastEntryLabel}</dt>
+                  <dd className="font-medium text-slate-900">
+                    {formatInTimeZone(accessPass.lastEntryAt, timeZone)}
+                  </dd>
+                </div>
+              )}
+              {accessPass.lastExitAt && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">{t.lastExitLabel}</dt>
+                  <dd className="font-medium text-slate-900">
+                    {formatInTimeZone(accessPass.lastExitAt, timeZone)}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
           {accessPass.status === 'REVOKED' && (
             <p className="mt-2 text-sm text-red-700">{t.passRevoked}</p>
           )}

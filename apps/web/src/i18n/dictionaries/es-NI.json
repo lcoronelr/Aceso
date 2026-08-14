@@ -30,7 +30,8 @@
       "units": "Viviendas",
       "residents": "Residentes",
       "guards": "Seguridad",
-      "gates": "Entradas"
+      "gates": "Entradas",
+      "access": "Historial de acceso"
     },
     "dashboard": {
       "title": "Panel",
@@ -142,6 +143,27 @@
       "backToList": "Volver a guardias",
       "disableButton": "Deshabilitar",
       "enableButton": "Habilitar"
+    },
+    "access": {
+      "title": "Historial de acceso",
+      "currentVisitorsTitle": "Visitantes actualmente dentro",
+      "currentVisitorsEmpty": "No hay visitantes dentro en este momento.",
+      "timestamp": "Fecha y hora",
+      "visitor": "Visitante",
+      "unit": "Destino",
+      "gate": "Puerta",
+      "eventType": "Evento",
+      "passType": "Tipo de pase",
+      "guard": "Guardia",
+      "reason": "Motivo",
+      "eventTypeAll": "Todos",
+      "eventTypeEntry": "Entrada",
+      "eventTypeExit": "Salida",
+      "eventTypeDenied": "Denegado",
+      "filterGate": "Puerta",
+      "filterEventType": "Evento",
+      "allGates": "Todas las puertas",
+      "enteredAt": "Entró a las"
     }
   },
   "resident": {
@@ -229,7 +251,9 @@
       "confirmRevokePassTitle": "¿Confirmar revocación del pase?",
       "confirmRevokePassBody": "El código QR dejará de ser válido de inmediato. Esta acción no se puede deshacer.",
       "confirmRevokePassButton": "Sí, revocar pase",
-      "passRevoked": "Este pase de acceso fue revocado."
+      "passRevoked": "Este pase de acceso fue revocado.",
+      "lastEntryLabel": "Entrada registrada",
+      "lastExitLabel": "Salida registrada"
     }
   },
   "invitationLookup": {
@@ -294,5 +318,74 @@
     "brightnessHint": "Subí el brillo de tu pantalla para facilitar la lectura del código.",
     "fullscreenButton": "Pantalla completa",
     "exitFullscreenButton": "Salir de pantalla completa"
+  },
+  "security": {
+    "common": {
+      "loading": "Cargando...",
+      "errorTitle": "Ocurrió un error",
+      "errorRetry": "Intentar de nuevo"
+    },
+    "gateSelector": {
+      "title": "Elegí tu puerta",
+      "noGates": "No tenés puertas asignadas. Contactá a un administrador."
+    },
+    "header": {
+      "onlineStatus": "En línea",
+      "modeEntry": "Entrada",
+      "modeExit": "Salida"
+    },
+    "scanner": {
+      "title": "Escanear código",
+      "manualEntryToggle": "Ingresar código manualmente",
+      "manualEntryLabel": "Código del pase",
+      "manualEntrySubmit": "Buscar",
+      "cameraPermissionDenied": "No se pudo acceder a la cámara. Revisá los permisos del navegador.",
+      "cameraNotAvailable": "No se detectó una cámara en este dispositivo. Usá el ingreso manual.",
+      "retryCamera": "Reintentar",
+      "scanAnother": "Escanear otro"
+    },
+    "result": {
+      "authorizedTitle": "AUTORIZADO",
+      "deniedTitle": "ACCESO DENEGADO",
+      "invalidTitle": "CÓDIGO INVÁLIDO",
+      "visitorLabel": "Visitante",
+      "destinationLabel": "Destino",
+      "passTypeLabel": "Tipo de pase",
+      "validityLabel": "Vigencia",
+      "remainingUsesLabel": "Usos restantes",
+      "remainingUsesUnlimited": "Ilimitados",
+      "vehiclePlateLabel": "Placa",
+      "documentLabel": "Documento",
+      "selfReportedNote": "Documento registrado por el visitante",
+      "noDocumentNote": "Sin documento registrado",
+      "identityCheckPrompt": "Verificá el documento presentado por el visitante",
+      "identityMatchButton": "DOCUMENTO COINCIDE",
+      "identityMismatchButton": "No coincide",
+      "identityNotPresentedButton": "No presentó documento",
+      "confirmEntryButton": "CONFIRMAR ENTRADA",
+      "rejectButton": "RECHAZAR",
+      "confirming": "Confirmando...",
+      "reasonPassExpired": "Pase vencido",
+      "reasonPassRevoked": "Pase revocado",
+      "reasonPassUsed": "Pase ya utilizado",
+      "reasonOutsideValidity": "Fuera del horario permitido",
+      "reasonVisitorBlocked": "Visitante bloqueado",
+      "reasonIdentityMismatch": "Documento no coincide",
+      "reasonIdentityNotPresented": "Documento no presentado",
+      "reasonGuardDenied": "Rechazado por el guardia",
+      "reasonOther": "Acceso denegado",
+      "reasonInvalidToken": "Este código no existe o no es válido",
+      "reasonWrongOrganization": "Este código pertenece a otra comunidad",
+      "reasonNotInside": "El visitante no está registrado como presente"
+    },
+    "entrySuccess": {
+      "title": "ENTRADA REGISTRADA",
+      "timestampLabel": "Hora",
+      "scanNextButton": "ESCANEAR SIGUIENTE"
+    },
+    "exitSuccess": {
+      "title": "SALIDA REGISTRADA",
+      "scanNextButton": "ESCANEAR SIGUIENTE"
+    }
   }
 }

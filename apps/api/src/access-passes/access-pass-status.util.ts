@@ -1,5 +1,9 @@
-import type { AccessPassStatus } from '@acceso/database';
-import type { AccessPassEffectiveStatus, PassResolutionState } from '@acceso/types';
+import type { AccessEventType, AccessPassStatus } from '@acceso/database';
+import type {
+  AccessPassEffectiveStatus,
+  AccessPassSummaryDto,
+  PassResolutionState,
+} from '@acceso/types';
 
 /**
  * Derives the status a resident/visitor sees from the stored
@@ -50,4 +54,37 @@ export function computePassResolutionState(
 ): Exclude<PassResolutionState, 'INVALID'> {
   const status = computeEffectivePassStatus(pass, now);
   return status === 'ACTIVE' ? 'VALID' : status;
+}
+
+/**
+ * Builds the resident-facing AccessPassSummaryDto, including the
+ * Phase 6 lastEntryAt/lastExitAt fields — derived from AccessEvent
+ * history (never a stored boolean/timestamp on AccessPass itself, same
+ * "computed, not persisted" philosophy as effective status). Shared by
+ * InvitationsService and AccessPassesService so both compute this
+ * identically. A pass can have multiple ENTRY/EXIT events (DAY_PASS);
+ * only the most recent of each is reported.
+ */
+export function toAccessPassSummary(
+  pass: {
+    status: AccessPassStatus;
+    validFrom: Date;
+    validUntil: Date;
+    revokedAt: Date | null;
+  },
+  events: { eventType: AccessEventType; occurredAt: Date }[],
+  now: Date = new Date(),
+): AccessPassSummaryDto {
+  const lastEntry = events
+    .filter((event) => event.eventType === 'ENTRY')
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
+  const lastExit = events
+    .filter((event) => event.eventType === 'EXIT')
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
+
+  return {
+    status: computeEffectivePassStatus(pass, now),
+    lastEntryAt: lastEntry?.occurredAt.toISOString() ?? null,
+    lastExitAt: lastExit?.occurredAt.toISOString() ?? null,
+  };
 }

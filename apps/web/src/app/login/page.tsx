@@ -25,7 +25,8 @@ export default function LoginPage() {
       const user = await login(email, password);
       const isAdmin = user.memberships.some((m) => m.role === 'ORGANIZATION_ADMIN');
       const isResident = user.memberships.some((m) => m.role === 'RESIDENT');
-      router.push(isAdmin ? '/admin' : isResident ? '/resident' : '/login');
+      const isGuard = user.memberships.some((m) => m.role === 'SECURITY_GUARD');
+      router.push(isAdmin ? '/admin' : isResident ? '/resident' : isGuard ? '/security' : '/login');
     } catch {
       setError(dictionary.auth.loginError);
     } finally {

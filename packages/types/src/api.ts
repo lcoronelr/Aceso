@@ -9,7 +9,7 @@ export type AuthErrorCode =
   | 'AUTH_ORIGIN_MISMATCH'
   | 'AUTH_ACTIVATION_TOKEN_INVALID';
 
-export type AuthorizationErrorCode = 'FORBIDDEN_ROLE' | 'FORBIDDEN_TENANT';
+export type AuthorizationErrorCode = 'FORBIDDEN_ROLE' | 'FORBIDDEN_TENANT' | 'FORBIDDEN_GATE';
 
 export type ErrorCode =
   | AuthErrorCode

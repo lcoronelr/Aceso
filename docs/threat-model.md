@@ -10,25 +10,39 @@ hardening.
 
 **Impact:** an unauthorized person could gain physical entry by replaying a
 photograph of a legitimate visitor's QR before the real visitor arrives.
-**Mitigation:** short validity windows; server-authoritative, single-use
-redemption enforced transactionally; full scan-attempt audit logging;
-optional organization policy requiring the guard to check a presented
-physical ID against the displayed name; revocation available to
-resident/admin at any time.
+**Mitigation: implemented as of Phase 6** — short validity windows
+(copied from the invitation's visit window); server-authoritative,
+single-use redemption enforced transactionally (see
+[security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency));
+every scan/entry/exit/denial attempt against a _known_ pass creates an
+`AccessEvent` tied to the guard who acted; `OrganizationPolicy.requireGateIdentityCheck`
+(default `true`) requires the guard to check a presented physical ID
+against the pass details before entry can be confirmed at all —
+enforced server-side, not just as UI copy; revocation is available to
+the resident at any time and takes effect immediately (see
+[security.md "Gate security"](./security.md#gate-security-phase-6)).
 **Residual risk:** a single-use pass can still be redeemed by whoever
-presents it first if the legitimate visitor hasn't arrived yet and no
-identity check is required. Higher-security organizations should enable the
-identity-check policy; a future rotating/dynamic-QR mode (documented, not
-built for MVP) would further reduce this.
+presents it first if the legitimate visitor hasn't arrived yet and the
+organization has opted out of the identity-check policy. Higher-security
+organizations should keep the identity-check policy enabled; a future
+rotating/dynamic-QR mode (documented, not built for MVP) would further
+reduce this.
 
 ## 2. QR replay after use
 
 **Impact:** attempt to reuse an already-consumed single-use pass.
-**Mitigation:** pass state (`USED`, `MAX_USES_REACHED`) is checked
-server-side on every validation; a used token can never transition back to
-valid.
+**Mitigation: implemented as of Phase 6.** `AccessPass.status`/`useCount`
+are checked and updated atomically, server-side, inside the same
+transaction as redemption — a used token can never transition back to
+valid, and no read-then-write window exists for a second confirmation to
+exploit. See
+[security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency)
+and the concurrency tests in `apps/api/test/security.e2e-spec.ts`
+("two simultaneous confirmations of the same SINGLE_USE pass produce
+exactly one success").
 **Residual risk:** none beyond correct implementation; covered by
-concurrency and replay tests starting Phase 6.
+dedicated concurrency and replay integration tests, verified stable
+across repeated runs.
 
 ## 3. Visitor impersonation at registration
 
@@ -41,9 +55,15 @@ verified — only a masked last-4 and a keyed lookup hash exist (see
 [security.md "Document data security"](./security.md#document-data-security)).
 `DOCUMENT_PRESENTED_AT_GATE`/`DOCUMENT_VERIFIED`/
 `EXTERNAL_VERIFICATION` exist in the enum for a future guard-side or
-integration-based check but nothing writes them yet; organization
-policy can require the guard to visually check a presented physical
-document once gate scanning exists (Phase 6).
+integration-based check but nothing writes them yet. **As of Phase 6**,
+organization policy (`requireGateIdentityCheck`, default `true`) can —
+and by default does — require the guard to visually check a presented
+physical document before entry can be confirmed; the guard's own
+`MATCHED`/`MISMATCH`/`NOT_PRESENTED` observation is recorded on the
+`AccessEvent` (`identityCheckResult`), but this is a separate field from
+`VisitorIdentity.verificationStatus`, which still never advances past
+`SELF_REPORTED` — a guard's gate-side check is not (yet) fed back into
+the registration-time identity record.
 **Residual risk:** self-reported identity is inherently unverifiable
 online without a real ID-verification integration, which is explicitly out
 of MVP scope and must not be implied to users.
@@ -68,24 +88,41 @@ likelihood.
 ## 5. Compromised guard account
 
 **Impact:** attacker gains gate-scanning capability.
-**Mitigation:** guard accounts are scoped to assigned gates only via
-`GuardGateAssignment`; every entry decision creates an `AccessEvent` +
-`AuditEvent` tied to the guard's identity; devices/sessions are revocable
-by an admin.
-**Residual risk:** a compromised guard session can approve entries until
-revoked; audit trail supports after-the-fact detection and response, not
-prevention.
+**Mitigation: guard-gate scoping implemented as of Phase 6** — guard
+accounts are scoped to assigned gates only via `GuardGateAssignment`,
+re-verified server-side on every single scan/entry/exit call (never
+cached); every entry/exit/denial decision creates an `AccessEvent` +
+`AuditEvent` tied to the guard's `userId`/`membershipId`; sessions are
+revocable by an admin (`POST /auth/logout-all`-equivalent admin action;
+per-guard forced logout is not yet a dedicated admin UI action).
+**Residual risk:** a compromised guard session can approve entries at
+that guard's assigned gate(s) until the session is revoked; a dedicated
+`Device` registry (per-physical-device revocation, distinct from
+per-session) remains a later-phase item — see Threat 9. Audit trail
+supports after-the-fact detection and response, not prevention.
 
 ## 6. Malicious guard (insider threat)
 
 **Impact:** a legitimate guard deliberately admits an unauthorized visitor
 or performs unwarranted manual overrides.
-**Mitigation:** manual overrides require recording the approving person's
-identity; all admissions (including manual) are audited with actor,
-reason, and timestamp; admins can review access history per gate/guard.
+**Mitigation:** every admission decision — `AUTHORIZED` or explicit
+`GUARD_DENIED` rejection — is audited with actor (`guardUserId`/
+`guardMembershipId`), reason, and timestamp; admins can review access
+history per gate/guard via the tenant-scoped access log
+(`GET /organizations/:organizationId/access`, implemented Phase 6).
+**A true manual-override path (admitting a visitor with no valid pass
+at all) is explicitly _not_ implemented** — `MANUAL_ENTRY`/`MANUAL_EXIT`
+exist only as unused `AccessEventType` enum values, deliberately not
+wired to any endpoint, precisely to avoid building an unrestricted
+bypass mechanism prematurely; see
+[security.md "Denied events"](./security.md#denied-events) and
+[database.md](./database.md#accessevent--implemented-phase-6). Every
+Phase 6 admission requires a real, valid `AccessPass`.
 **Residual risk:** the system can detect and attribute insider misuse after
-the fact; it cannot physically prevent a guard from opening a gate outside
-the system. This is an operational/HR control, not purely technical.
+the fact for every admission it processes; it cannot physically prevent
+a guard from opening a gate outside the system entirely (a physical/
+operational control, not a software one). This is an operational/HR
+control, not purely technical.
 
 ## 7. Enumeration attacks
 
@@ -109,9 +146,15 @@ collapsed-`INVALID` design (same 30/5-min-per-IP rate limit), and the
 registration endpoint itself (`POST /invitations/:token/register`, 10/5
 min per IP) is rate-limited against brute-forcing a valid but
 not-yet-registered invitation token via repeated registration attempts.
-Manual-lookup search and QR _scan validation_ (as opposed to the
-visitor-facing pass resolution already covered here) get the equivalent
-treatment starting Phase 6.
+**As of Phase 6**, guard-facing QR scanning
+(`POST /security/gates/:gateId/scan`) is not itself an enumeration
+surface in the same sense as the public endpoints above: it requires an
+authenticated, gate-assigned guard session (see
+[security.md "Guard authorization"](./security.md#guard-authorization)),
+is rate-limited per authenticated guard (120/5 min), and every attempt
+is implicitly attributable to a specific guard/gate — a materially
+different threat model from an anonymous public GET. Manual-lookup
+search remains a later-phase item.
 **Residual risk:** rate limiting bounds but does not eliminate slow,
 distributed enumeration attempts; monitored via failed-lookup metrics
 (Phase 9).
@@ -131,11 +174,21 @@ policy plus mandatory tests rather than per-endpoint discipline alone.
 
 **Impact:** a physical guard device (phone/tablet) is stolen while
 authenticated.
-**Mitigation:** `Device` registry with admin-revocable status; sessions
-expire; no long-lived secret is stored in `localStorage`; admins can force
-logout of all sessions for a user or revoke a specific device.
-**Residual risk:** window between theft and revocation; mitigated by short
-session lifetimes and device revocation, not eliminated.
+**Mitigation today:** short-lived (15 min) access tokens; no long-lived
+secret is stored in `localStorage` (see
+[security.md "Authentication"](./security.md#authentication)); an admin
+can revoke the guard's `Session` (existing `logout-all`-style
+mechanism), which takes effect immediately since every request
+re-checks the `Session` row, not just the JWT.
+**Not yet implemented:** a dedicated per-physical-device `Device`
+registry (distinct from `Session`) with device-level, not just
+session-level, revocation — this is the schema's target design (see
+[database.md](./database.md), `Device` model) but has no rows or admin
+UI in Phase 6.
+**Residual risk:** window between theft and an admin noticing and
+revoking the session; mitigated by short session lifetimes, not
+eliminated, and today requires a human to notice and act rather than a
+device-specific "report stolen" flow.
 
 ## 10. Offline scanner abuse
 
@@ -163,11 +216,26 @@ purely per-IP; monitored via failed-login metrics/alerting (Phase 9).
 ## 12. SQL injection
 
 **Impact:** database compromise via unsanitized input.
-**Mitigation:** Prisma parameterized queries exclusively; no raw string-
-concatenated SQL; input validated with zod before reaching the data layer.
-**Residual risk:** minimal, contingent on never introducing raw SQL without
-parameter binding — enforced by code review discipline and lint rules
-where practical.
+**Mitigation:** Prisma parameterized queries almost exclusively; where
+raw SQL is unavoidable, parameter binding only, never string
+concatenation. **As of Phase 6**, exactly one narrowly-scoped raw SQL
+statement exists in the entire codebase — the atomic entry-redemption
+`UPDATE` in `SecurityService.confirmEntry`
+(`apps/api/src/security/security.service.ts`), needed because Prisma's
+query builder cannot express its conditional `SET status = CASE WHEN
+... END`. It is built via Prisma's `Prisma.sql` tagged template, which
+parameterizes every interpolated value (`${pass.id}`,
+`${context.organizationId}`) — no string concatenation of user input
+anywhere in the query — and is covered by the same integration tests as
+every other entry-confirmation path. See
+[security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency)
+for the full statement and why it's the one deliberate exception to
+"Prisma's query builder, not raw SQL."
+**Residual risk:** minimal, contingent on never introducing _unparameterized_
+raw SQL — enforced by code review discipline and this document's
+explicit callout of the one existing exception, so any future raw SQL
+addition is a deliberate, reviewed decision rather than a quiet
+accumulation.
 
 ## 13. XSS
 

@@ -13,11 +13,16 @@ export type AccessPassEffectiveStatus =
 
 /**
  * Minimal pass state shown alongside an InvitationDto to the resident who
- * created it — deliberately just the status, never the raw pass token or
- * QR-worthy data. See docs/security.md "Pass-view credential."
+ * created it — deliberately just the status plus entry/exit timestamps
+ * (Phase 6), never the raw pass token, guard identity, or QR-worthy
+ * data. See docs/security.md "Pass-view credential" and "Resident view."
  */
 export interface AccessPassSummaryDto {
   status: AccessPassEffectiveStatus;
+  /** Timestamp of the most recent confirmed ENTRY, if any. */
+  lastEntryAt?: string | null;
+  /** Timestamp of the most recent confirmed EXIT, if any. */
+  lastExitAt?: string | null;
 }
 
 /** Response for POST /invitations/:token/register — the one time the raw pass URL is ever returned. */

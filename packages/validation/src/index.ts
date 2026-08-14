@@ -8,3 +8,4 @@ export * from './guards.js';
 export * from './activation.js';
 export * from './invitations.js';
 export * from './visitor-registration.js';
+export * from './security.js';

@@ -5,27 +5,32 @@ personal data. Security is core functionality, not an add-on. This document
 explains the mechanisms; see [threat-model.md](./threat-model.md) for
 threat-by-threat analysis.
 
-> **Phase 5 status:** authentication, `OrganizationMembership`-based
+> **Phase 6 status:** authentication, `OrganizationMembership`-based
 > authorization, tenant isolation, admin-controlled user provisioning/
 > activation, the units/residents/gates/guards authorization model
 > (Phase 3), resident-created invitation tokens, enumeration-safe public
 > token resolution, server-enforced invitation policy, and
-> organization-timezone-aware time handling (Phase 4), plus — as of
-> Phase 5 — visitor registration, keyed-HMAC document identity lookup,
-> versioned consent recording, atomic access-pass creation, and
-> enumeration-safe public access-pass resolution, are implemented and
-> covered by automated tests (`apps/api/test/auth.e2e-spec.ts`,
+> organization-timezone-aware time handling (Phase 4), visitor
+> registration, keyed-HMAC document identity lookup, versioned consent
+> recording, and atomic access-pass creation (Phase 5), plus — as of
+> Phase 6 — guard authorization derived server-side from
+> `GuardGateAssignment`, read-only QR scanning, an atomic/idempotent
+> entry-confirmation transaction, exit processing, a tenant-scoped admin
+> access log, and a "currently inside" view, are implemented and covered
+> by automated tests (`apps/api/test/auth.e2e-spec.ts`,
 > `apps/api/test/tenant-isolation.e2e-spec.ts`,
 > `apps/api/test/units.e2e-spec.ts`, `apps/api/test/gates.e2e-spec.ts`,
 > `apps/api/test/residents.e2e-spec.ts`, `apps/api/test/guards.e2e-spec.ts`,
 > `apps/api/test/phase3-authorization.e2e-spec.ts`,
 > `apps/api/test/invitations.e2e-spec.ts`,
 > `apps/api/test/visitor-registration.e2e-spec.ts`,
-> `apps/api/test/access-passes.e2e-spec.ts`). Guard scanning, gate
-> admission, access-event redemption, exit processing, offline
-> validation, file uploads, retention jobs, and the observability items
-> not yet built are still target design for their respective later
-> phases, called out inline below.
+> `apps/api/test/access-passes.e2e-spec.ts`,
+> `apps/api/test/security.e2e-spec.ts`,
+> `apps/api/test/access-log.e2e-spec.ts`). Offline/degraded validation,
+> gate hardware integration, automatic gate opening, dynamic rotating
+> QR, file uploads, retention jobs, and the observability items not yet
+> built are still target design for their respective later phases,
+> called out inline below.
 
 ## Authentication
 
@@ -391,9 +396,10 @@ completely separate CSPRNG credential (`generateSecureToken`/
 generated fresh at registration time and never derived from, or
 combinable with, the invitation's `registrationTokenHash`. The
 invitation token authorizes _registering_ a visitor; the access-pass
-token will authorize _gate validation_ starting Phase 6 — conflating
-them would mean a link meant only to let someone register could also be
-used to claim entry, which is not an acceptable trust boundary.
+token authorizes _gate scanning and entry/exit confirmation_ as of
+Phase 6 — conflating them would mean a link meant only to let someone
+register could also be used to claim entry, which is not an acceptable
+trust boundary.
 
 Only the hash is ever persisted (`AccessPass.tokenHash`, unique). The
 raw token is returned exactly once, embedded in `passUrl`
@@ -417,8 +423,8 @@ reissued.
 ### Pass-view credential
 
 **Decision: the AccessPass's own token serves both roles** — the
-visitor viewing their pass in a browser, and (starting Phase 6) a
-gate scanning it for entry — rather than issuing a second, distinct
+visitor viewing their pass in a browser, and (as of Phase 6) a gate
+scanning it for entry — rather than issuing a second, distinct
 "pass-view" token. This is deliberate, not an oversight: a physical
 access pass already works this way (the one artifact you hold is the
 one thing you present), so reusing one credential for both roles
@@ -459,11 +465,279 @@ identified you as…") — it is never presented as, or treated as, a
 verified identity; the visitor's own self-reported `fullName` on the
 registration form is what becomes authoritative.
 
+## Gate security (Phase 6)
+
+### Guard authorization
+
+A `SECURITY_GUARD` may scan/confirm entry/confirm exit **only** at a
+gate they currently hold an ACTIVE `GuardGateAssignment` for, to an
+ACTIVE `Gate`, via an ACTIVE `SECURITY_GUARD` `OrganizationMembership`.
+Every `/security/gates/:gateId/*` route resolves all of this in a
+**single query** (`GuardGateAccessResolver.resolve`,
+`apps/api/src/security/guard-gate-access.util.ts`):
+
+```
+GuardGateAssignment.findFirst({
+  where: { gateId, status: 'ACTIVE', gate: { status: 'ACTIVE' },
+           membership: { userId, status: 'ACTIVE', role: 'SECURITY_GUARD' } },
+})
+```
+
+— the same "embed every check in the query itself" idiom as
+[Database safety](#database-safety-tenant-scoped-queries), generalized
+to a route with no `:organizationId` param at all: `organizationId` for
+everything downstream is _derived from this row_, never accepted from
+client input. A gate id from another organization, a gate the guard
+isn't assigned to, a deactivated assignment, a deactivated gate, and a
+deactivated/wrong-role membership all collapse into the same "not
+found" result and the same `ForbiddenGateException` (403,
+`FORBIDDEN_GATE`) — there is no legitimate reason for a guard to
+distinguish those cases, and collapsing them avoids leaking which
+gates/organizations exist. A resident or org admin has no
+`GuardGateAssignment` row by construction and is denied identically; a
+`PLATFORM_SUPER_ADMIN` gets no automatic bypass, consistent with the
+platform-admin rule in [Authorization](#authorization) — nothing in the
+security module consults `platformRole` at all.
+
+### Pass validation states
+
+A single shared pure function, `computeAccessDecision`
+(`apps/api/src/security/access-decision.util.ts`), is the **only** place
+that turns `(AccessPass, Visitor, now)` into a guard-facing decision —
+reused identically by scan and by entry-confirmation's pre-check, so
+"do not duplicate validation logic between public pass view, guard
+scan, entry confirmation" (an explicit Phase 6 requirement) holds by
+construction rather than by convention. It wraps Phase 5's
+`computeEffectivePassStatus` and adds exactly one more check on top: a
+`BLOCKED` `Visitor.status`, checked _before_ pass-time validity, so a
+blocked visitor with a technically-still-valid pass is reported as
+blocked (the more actionable fact for a guard), not expired.
+
+The result is a two-part shape — `{ decision: 'AUTHORIZED' }` or
+`{ decision: 'DENIED', reason }` — deliberately _not_ a flat enum of
+`AUTHORIZED | EXPIRED | REVOKED | USED | NOT_ACTIVE_YET | BLOCKED | ...`.
+Collapsing every denial into one `DENIED` decision plus a structured
+`AccessDecisionReason` avoids a redundant, ever-growing top-level enum
+and lets the frontend map exactly one field to precise Spanish copy
+("Pase vencido," "Pase revocado," …). `INVALID` (token doesn't resolve
+to any pass) and `WRONG_ORGANIZATION` (the pass exists but belongs to a
+different organization than the scanning gate) are kept as distinct
+top-level decisions, since they mean "no authorization decision could
+even be evaluated" — not "evaluated and denied." `WRONG_ORGANIZATION` is
+deliberately surfaced to guards (unlike the public pass-resolve
+endpoint, which would collapse the same case into `INVALID`) — a guard
+is a privileged, authenticated, rate-limited, audited actor, and knowing
+"this code belongs to a different community" is operationally useful in
+a way that would be an enumeration leak to an anonymous caller.
+`WRONG_GATE` (a pass restricted to a specific gate within its own
+organization) is explicitly **not** implemented — Phase 6 has no
+per-gate pass restriction concept; documented here as a Phase 7+
+possibility, not built prematurely.
+
+### Scan does not redeem
+
+`POST /security/gates/:gateId/scan` is **read-only** — it looks up the
+`AccessPass` by token hash, computes the decision above, and returns
+visitor/pass/destination information. It never touches `useCount` or
+`status`. A guard may scan the same code any number of times
+(accidentally, while double-checking a document, before the visitor has
+actually reached the barrier) with zero effect on the pass — this is
+enforced structurally, not just by convention: `SecurityService.scan`
+has no write path to `AccessPass` at all. Only the separate, explicit
+`POST /security/gates/:gateId/entries` call — gated behind the guard
+tapping "CONFIRMAR ENTRADA" — ever redeems a pass. See "Entry
+transaction & concurrency" below.
+
+### Identity check
+
+`OrganizationPolicy.requireGateIdentityCheck` (default `true`) governs
+whether a guard must complete a physical document comparison before
+entry can be confirmed. When required, `POST .../entries` accepts an
+`identityCheck` of `MATCHED | MISMATCH | NOT_PRESENTED` — the server
+independently re-verifies the policy requirement rather than trusting
+the field's presence/absence to mean anything by itself (same
+re-validation posture as registration). `MATCHED` is the only value
+that lets the atomic redemption proceed; `MISMATCH`/`NOT_PRESENTED`, or
+omitting the field entirely when required, immediately records a
+`DENIED` `AccessEvent` (`IDENTITY_MISMATCH`/`IDENTITY_NOT_PRESENTED`)
+without ever attempting the redemption `UPDATE` — **the server, not the
+guard-app UI, enforces that a required check actually happened**; a
+compromised or buggy client cannot skip it by simply not rendering the
+buttons. `identityCheckResult` on the resulting `AccessEvent` is
+distinct from `VisitorIdentity.verificationStatus` — the guard's
+physical comparison never upgrades or claims anything about the latter
+(it's Phase 5's registration-time field and stays `SELF_REPORTED`
+regardless of a `MATCHED` gate check).
+
+**Explicit guard rejection** is independent of the identity check: the
+request body's `reject: true` (checked _before_ identity check
+evaluation, so it applies even when no check is required at all)
+records `GUARD_DENIED` and denies unconditionally — the guard's own "no"
+always overrides an otherwise-`AUTHORIZED` pass.
+
+### Entry transaction & concurrency
+
+This is the most safety-critical sequence in the system — see the full
+sequence diagram in
+[architecture.md](./architecture.md#entryexit-transaction--concurrency-phase-6).
+`SecurityService.confirmEntry` never trusts a prior `scan` result: it
+re-resolves the guard/gate, re-fetches the pass, and re-runs the full
+decision computation from scratch on every call.
+
+The atomic redemption itself is a **narrowly-scoped, parameterized raw
+SQL `UPDATE`** — the one deliberate exception to "Prisma's query
+builder, not raw SQL" in this codebase, because Prisma cannot express a
+conditional `SET status = CASE WHEN ... END` in a single `updateMany`
+call, which this needs (mark `USED` only when `maxUses` is reached):
+
+```sql
+UPDATE access_passes
+SET "useCount" = "useCount" + 1,
+    "status" = CASE
+      WHEN "maxUses" IS NOT NULL AND "useCount" + 1 >= "maxUses" THEN 'USED'::"AccessPassStatus"
+      ELSE "status"
+    END,
+    "updatedAt" = (now() AT TIME ZONE 'UTC')
+WHERE "id" = $1 AND "organizationId" = $2 AND "status" = 'ACTIVE'
+  AND "validFrom" <= (now() AT TIME ZONE 'UTC')
+  AND "validUntil" >= (now() AT TIME ZONE 'UTC')
+  AND ("maxUses" IS NULL OR "useCount" < "maxUses")
+RETURNING "id", "status", "useCount", "maxUses"
+```
+
+**`(now() AT TIME ZONE 'UTC')`, not bare `now()`, is load-bearing.**
+`validFrom`/`validUntil` are stored as UTC-equivalent `timestamp(3)
+without time zone` values (see
+[database.md "Conventions"](./database.md#conventions)), but a bare
+`now()` is evaluated in the Postgres _session's_ configured `TimeZone`
+(`America/Managua` locally) — comparing the two directly silently skews
+by the zone's UTC offset. This was a real bug caught during Phase 6
+development (every entry confirmation spuriously denied as
+out-of-window) and is now the standing rule for any future raw SQL
+timestamp comparison in this codebase.
+
+The `UPDATE`'s own row lock is what makes two concurrent guards
+confirming the same `SINGLE_USE` pass safe — no explicit `SELECT ... FOR
+UPDATE` is needed. Two truly concurrent transactions both attempting
+this `UPDATE` for the same `id` serialize on Postgres's row lock; the
+second one's `WHERE` clause re-evaluates _after_ the first commits, sees
+the now-`USED` row, and matches zero rows. **The atomic claim must
+happen before creating the `AccessEvent` row** — the same "claim first"
+lesson Phase 5's registration transaction learned the hard way (see
+[Registration transaction & concurrency](#registration-transaction--concurrency)):
+if the `AccessEvent` were created first, both transactions could race to
+create it, and the loser would hit a raw constraint violation instead
+of a clean, expected denial.
+
+When the `UPDATE` matches zero rows, the pre-check already passed
+(otherwise it would have short-circuited earlier), so the failure means
+the pass's own state moved between the pre-check and the `UPDATE` —
+either lost the race to another confirmation, or the validity window
+closed in the interim. The service re-fetches the pass and re-runs
+`computeAccessDecision` to report the _real, current_ reason rather
+than a stale guess.
+
+### Idempotency
+
+Mobile networks are unreliable; a guard may tap "CONFIRMAR ENTRADA"
+twice, or a request may time out and retry. The client generates a
+fresh UUID (`crypto.randomUUID()`) once per confirm-entry/confirm-exit
+_action_ and resends the same key on any retry of that same tap.
+`AccessEvent.idempotencyKey` is scoped
+`@@unique([accessPassId, eventType, idempotencyKey])`.
+
+Before attempting the redemption `UPDATE` at all,
+`SecurityService.confirmEntry` checks for an existing `ENTRY` event with
+this exact `(accessPassId, idempotencyKey)` and, if found, returns that
+original result immediately — no re-validation against now-possibly-
+different state. The subtler case: two requests carrying the **same**
+idempotency key racing at the database level (the check-before-insert
+window). If the `UPDATE` matches zero rows, the code checks _again_,
+this time inside the transaction, for a sibling event with the same key
+— Postgres's row lock guarantees that if a concurrent transaction with
+the same key already committed, this second check will see it under
+READ COMMITTED (the lock forces this transaction's `UPDATE`, and
+therefore everything after it, to wait until the winner's commit). This
+distinguishes "my own retry, which already succeeded" (returns the
+original success) from "a genuinely different, independent confirmation
+attempt" (denied as `PASS_USED` if it lost) — different idempotency
+keys never see each other's events, by construction of the unique
+index.
+
+### Single-use vs. day-pass redemption semantics
+
+See [database.md "Single-use vs. day-pass redemption semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit)
+for the schema-level mechanics. In short: `SINGLE_USE` (`maxUses = 1`)
+becomes `USED` on its first successful entry; `DAY_PASS` (`maxUses =
+null`) never becomes `USED` through ordinary entries and supports
+repeated entry/exit cycles within its validity window — a real `null` =
+unlimited semantics, not a large fixed number standing in for
+"unlimited."
+
+### Exit rules
+
+`POST /security/gates/:gateId/exits` never touches
+`AccessPass.useCount`/`status` — a credential's redemption state and a
+visitor's physical presence are different concepts. "Currently inside"
+is derived by looking at the most recent `ENTRY`/`EXIT` `AccessEvent`
+for the pass (`orderBy: { occurredAt: 'desc' }, take: 1`): if it's
+`ENTRY`, the visitor may exit; otherwise (never entered, or the most
+recent movement is already an `EXIT`) the request is rejected as
+`NOT_INSIDE`. **Exiting without ever having entered and double-exiting
+are deliberately handled differently**: the former is a genuine
+rejection every time; the latter is idempotent when the _exact_ same
+idempotency key is retried (returns the original `EXIT` event), but a
+**fresh** idempotency key against an already-exited pass is _also_
+rejected as `NOT_INSIDE` — a second, independent exit confirmation is
+not silently accepted just because a first one already succeeded. For
+`DAY_PASS`, a subsequent `ENTRY` after an `EXIT` is fully supported
+(re-entry during the same validity window); for `SINGLE_USE`, the pass
+remains `USED` after exit regardless — exit never resurrects a consumed
+credential.
+
+### Denied events
+
+A `DENIED` `AccessEvent` is created only for a scan/confirmation that
+identifies a **real, known pass** that is then denied (expired, revoked,
+used, not-yet-active, blocked visitor, identity mismatch, explicit guard
+rejection). A malformed or never-issued token (`INVALID`) creates **no**
+event at all — see [Rate limiting](#rate-limiting) for why the control
+against random-token spam is the rate limiter, not a noisy audit trail.
+`decisionReason` is always one of the structured
+`AccessDecisionReason` enum values — guards select from controlled UI
+actions (buttons), never free text.
+
+### Admin access log & current visitors
+
+`GET /organizations/:organizationId/access` (`ORGANIZATION_ADMIN` only,
+own organization, `OrganizationRolesGuard` + `@Roles('ORGANIZATION_ADMIN')`)
+is a tenant-scoped, paginated, filterable (gate, event type, unit,
+visitor-name search, date range) view over `AccessEvent` — never
+unlimited history, never a visitor's document number (the DTO has no
+document field at all).
+
+`GET /organizations/:organizationId/access/current` derives "who's
+inside right now" from event history — see
+[database.md](./database.md#accessevent--implemented-phase-6) — over a
+bounded recent-movement window (the most recent 500 org-wide `ENTRY`/
+`EXIT` events), grouped by `accessPassId` in application code rather
+than a `DISTINCT ON` query. This is a deliberate, documented MVP
+simplification: correctness only holds within that window (a visitor
+whose last movement predates it without ever exiting is a pathological
+edge case this endpoint doesn't handle), traded off against avoiding an
+unbounded full-table scan — not a silently-ignored gap.
+
 ## Time handling
 
-- All timestamps are stored in UTC (Postgres `timestamptz` via Prisma
-  `DateTime`), per [Conventions](./database.md#conventions) — this has
-  been true since Phase 1 and did not change in Phase 4.
+- All timestamps are stored as UTC instants via Prisma `DateTime`, per
+  [Conventions](./database.md#conventions) — this has been true since
+  Phase 1. The underlying Postgres column type is `timestamp(3) without
+time zone`, not `timestamptz`; Prisma's client always reads/writes
+  these correctly as UTC regardless, but **raw SQL must explicitly
+  normalize `now()`/`CURRENT_TIMESTAMP` to UTC** before comparing —
+  see [Entry transaction & concurrency](#entry-transaction--concurrency)
+  for the real bug this caused in Phase 6 and the
+  `(now() AT TIME ZONE 'UTC')` fix.
 - `Organization.timezone` (IANA identifier, `America/Managua` default —
   see [database.md](./database.md)) determines how a resident's
   `validFrom`/`validUntil` input is _interpreted_: the resident enters
@@ -510,11 +784,21 @@ filter:
   assert denial. See `apps/api/test/tenant-isolation.e2e-spec.ts`, which
   runs against a real Postgres database rather than mocking the
   membership lookup.
+- **As of Phase 6**, the same discipline extends to gates: a guard
+  presenting a real, valid `AccessPass` token through a _different_
+  organization's gate is denied (`WRONG_ORGANIZATION`), and a guard's
+  own gate access never spans organizations, since
+  `GuardGateAssignment` — the only source of a guard's `gateId`→
+  `organizationId` mapping — is itself tenant-scoped. See
+  [Guard authorization](#guard-authorization) and the "tenant isolation"
+  tests in `security.e2e-spec.ts`.
 
 ## QR / access-pass security
 
-**Implemented as of Phase 5** (creation, resolution, revocation — not
-scanning/redemption, which is explicitly Phase 6 scope):
+**Fully implemented as of Phase 6** — creation and resolution (Phase 5),
+plus scanning, entry/exit confirmation, and revocation-visibility at the
+gate (Phase 6; see [Gate security](#gate-security-phase-6) above for the
+scan/entry/exit mechanics in full):
 
 - A QR code encodes an **opaque, high-entropy token embedded in a URL**
   (`${APP_URL}/p/{token}`) — never plaintext visitor name, document
@@ -548,15 +832,25 @@ createdByUserId: userId }, include: { accessPass: true })` — the same
   they typed a document number — see
   [Document data security](#document-data-security) and
   `VisitorIdentity.verificationStatus`.
+- Scanning (`POST /security/gates/:gateId/scan`) is read-only and never
+  redeems; only explicit entry confirmation
+  (`POST /security/gates/:gateId/entries`) increments `useCount` and can
+  mark the pass `USED` — see [Scan does not redeem](#scan-does-not-redeem).
+  Validation is fully server-authoritative on every call: guard/gate
+  assignment, tenant match, time window, pass status, use count,
+  revocation, and blocklist are all rechecked from scratch, never cached
+  client-side as truth or trusted from a prior scan.
+- Single-use redemption is protected by an atomic, parameterized raw SQL
+  `UPDATE` whose own row lock serializes concurrent confirmation
+  attempts — see
+  [Entry transaction & concurrency](#entry-transaction--concurrency).
 
-**Not yet implemented (Phase 6 scope, explicitly out of Phase 5):**
-gate/guard scanning, entry admission decisions, single-use redemption
-(`useCount` exists on `AccessPass` but nothing increments it yet),
-exit processing, offline validation, and the row-level-lock-protected
-redemption transaction (see the sequence diagram in
-[architecture.md](./architecture.md#entry-transaction-concurrency-phase-6-preview)).
-Rotating/dynamic QR codes remain a documented future option (see
-threat-model.md) and are intentionally not built for MVP.
+**Not yet implemented (later-phase scope, explicitly out of Phase 6):**
+offline/degraded scanning, gate hardware integration, automatic gate
+opening, and manual-entry bypass beyond the architected-but-unused
+`MANUAL_ENTRY`/`MANUAL_EXIT` event types. Rotating/dynamic QR codes
+remain a documented future option (see threat-model.md) and are
+intentionally not built for MVP.
 
 ## Token storage
 
@@ -614,27 +908,39 @@ IP — no authenticated user to key by), the public
 unauthenticated by design, so there is no per-caller identity to key by
 until after a token is validated), and the public
 `GET /access-passes/resolve/:token` (30/5 min, per IP, same rationale as
-invitation resolution). `POST /me/invitations/:invitationId/pass/revoke`
-is behind `JwtAuthGuard` and therefore automatically keyed by
-authenticated `userId` via the same two-tier scheme as every other
-authenticated route — it needs no separate `@RateLimit()` decorator to
-get that isolation. Password reset, OTP/MFA verification, QR _scanning_
-(Phase 6), and manual-lookup search will get the same treatment as each
-ships in its respective phase.
+invitation resolution). **As of Phase 6**, also applied to
+`POST /security/gates/:gateId/scan` (120/5 min), `.../entries` (60/5
+min), and `.../exits` (60/5 min) — all three are behind `JwtAuthGuard`
+and therefore automatically keyed by the authenticated guard's `userId`,
+the same two-tier scheme as every other authenticated route; no special
+handling was needed to get per-guard isolation. `POST
+/me/invitations/:invitationId/pass/revoke` is likewise keyed by
+authenticated `userId` with no separate consideration needed. Password
+reset, OTP/MFA verification, and manual-lookup search will get the same
+treatment as each ships in its respective phase.
 
-Because the two new public endpoints are IP-keyed rather than
+Because the public token/pass-resolve endpoints are IP-keyed rather than
 user-keyed, their integration tests explicitly reset the Redis rate-limit
 buckets between test cases (`resetRateLimits`,
 `apps/api/test/utils/reset-rate-limits.ts`) — unlike the authenticated
 suites, where every test's freshly-created user naturally gets its own
 bucket, many `it()` blocks in the same public-endpoint test file would
 otherwise share one IP-keyed bucket and spuriously exhaust it. A
-dedicated test in `access-passes.e2e-spec.ts` also exercises the
+dedicated test in `access-passes.e2e-spec.ts` exercises the
 authenticated pass-revoke route from the _same_ IP across multiple
 distinct invitations for the same resident, and separately confirms an
 unrelated resident/guard/platform-super-admin get their own outcomes —
 preserving the Phase 4 fix (bare-IP keying would let every resident
-behind the same NAT share one bucket) into the Phase 5 surface.
+behind the same NAT share one bucket) into the Phase 5 surface. **Phase
+6 adds the equivalent explicit test for guards**
+(`security.e2e-spec.ts`, "does not let two different guards on the same
+network share one authenticated bucket"): one guard exhausts their own
+`entries` rate-limit bucket entirely, and a second, independent guard —
+issuing requests from the same test-runner IP — is confirmed unaffected,
+because both are keyed by `userId`, not by IP alone. This matters more
+here than almost anywhere else in the system: many guards on the same
+gate's local network (or the same guardhouse Wi-Fi) is the _normal_
+operating condition, not an edge case.
 
 ## Secrets management
 
@@ -711,11 +1017,19 @@ retention.
   `invitationId`, `accessPassId`, `unitId`, pass type, and the validity
   window — **never** the raw invitation token, the raw access-pass
   token, the full `passUrl`/QR content, the full document number, date
-  of birth, or the phone number. Token/pass _resolution_ (both public
-  GET endpoints) is deliberately not audited, for the same reason as
-  Phase 4's invitation resolution: a public, potentially
-  repeatedly-hit-by-the-same-visitor endpoint, where the rate limiter is
-  the actual control, and logging every hit would be noisy without being
+  of birth, or the phone number. Added in Phase 6: `ENTRY_CONFIRMED`,
+  `ENTRY_DENIED` (`actorType: 'USER'`, the confirming/denying guard —
+  recorded whether the outcome was `AUTHORIZED` or `DENIED`, including
+  identity-check failures and explicit guard rejections), and
+  `EXIT_CONFIRMED`. Metadata may contain `accessPassId`, `visitorId`,
+  `gateId`, `unitId`, and (for denials) the structured
+  `AccessDecisionReason` — **never** the raw pass token, the guard's
+  identity-check narrative beyond the enum value, or the visitor's
+  document number. `scan` (read-only, never mutates anything) is
+  deliberately not audited, same rationale as token/pass _resolution_
+  (both public GET endpoints), which is also not audited: a
+  potentially-repeatedly-hit endpoint where the rate limiter is the
+  actual control, and logging every hit would be noisy without being
   actionable. All metadata passes through `redactSensitiveData` before
   it's persisted, and provisioning/activation audit metadata specifically
   never includes a password, the raw

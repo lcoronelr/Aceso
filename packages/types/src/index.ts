@@ -5,3 +5,4 @@ export * from './pagination.js';
 export * from './residential.js';
 export * from './invitations.js';
 export * from './access-pass.js';
+export * from './security.js';

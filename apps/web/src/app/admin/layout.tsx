@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: '/admin/residents', labelKey: 'residents' as const },
   { href: '/admin/guards', labelKey: 'guards' as const },
   { href: '/admin/gates', labelKey: 'gates' as const },
+  { href: '/admin/access', labelKey: 'access' as const },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

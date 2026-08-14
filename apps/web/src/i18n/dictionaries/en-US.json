@@ -30,7 +30,8 @@
       "units": "Units",
       "residents": "Residents",
       "guards": "Security",
-      "gates": "Gates"
+      "gates": "Gates",
+      "access": "Access log"
     },
     "dashboard": {
       "title": "Dashboard",
@@ -142,6 +143,27 @@
       "backToList": "Back to guards",
       "disableButton": "Disable",
       "enableButton": "Enable"
+    },
+    "access": {
+      "title": "Access log",
+      "currentVisitorsTitle": "Visitors currently inside",
+      "currentVisitorsEmpty": "No visitors are currently inside.",
+      "timestamp": "Date & time",
+      "visitor": "Visitor",
+      "unit": "Destination",
+      "gate": "Gate",
+      "eventType": "Event",
+      "passType": "Pass type",
+      "guard": "Guard",
+      "reason": "Reason",
+      "eventTypeAll": "All",
+      "eventTypeEntry": "Entry",
+      "eventTypeExit": "Exit",
+      "eventTypeDenied": "Denied",
+      "filterGate": "Gate",
+      "filterEventType": "Event",
+      "allGates": "All gates",
+      "enteredAt": "Entered at"
     }
   },
   "resident": {
@@ -229,7 +251,9 @@
       "confirmRevokePassTitle": "Confirm pass revocation?",
       "confirmRevokePassBody": "The QR code will stop being valid immediately. This cannot be undone.",
       "confirmRevokePassButton": "Yes, revoke pass",
-      "passRevoked": "This access pass was revoked."
+      "passRevoked": "This access pass was revoked.",
+      "lastEntryLabel": "Entry recorded",
+      "lastExitLabel": "Exit recorded"
     }
   },
   "invitationLookup": {
@@ -294,5 +318,74 @@
     "brightnessHint": "Turn up your screen brightness to make the code easier to scan.",
     "fullscreenButton": "Full screen",
     "exitFullscreenButton": "Exit full screen"
+  },
+  "security": {
+    "common": {
+      "loading": "Loading...",
+      "errorTitle": "Something went wrong",
+      "errorRetry": "Try again"
+    },
+    "gateSelector": {
+      "title": "Choose your gate",
+      "noGates": "You have no assigned gates. Contact an administrator."
+    },
+    "header": {
+      "onlineStatus": "Online",
+      "modeEntry": "Entry",
+      "modeExit": "Exit"
+    },
+    "scanner": {
+      "title": "Scan code",
+      "manualEntryToggle": "Enter code manually",
+      "manualEntryLabel": "Pass code",
+      "manualEntrySubmit": "Look up",
+      "cameraPermissionDenied": "Couldn't access the camera. Check your browser permissions.",
+      "cameraNotAvailable": "No camera was detected on this device. Use manual entry.",
+      "retryCamera": "Retry",
+      "scanAnother": "Scan another"
+    },
+    "result": {
+      "authorizedTitle": "AUTHORIZED",
+      "deniedTitle": "ACCESS DENIED",
+      "invalidTitle": "INVALID CODE",
+      "visitorLabel": "Visitor",
+      "destinationLabel": "Destination",
+      "passTypeLabel": "Pass type",
+      "validityLabel": "Validity",
+      "remainingUsesLabel": "Remaining uses",
+      "remainingUsesUnlimited": "Unlimited",
+      "vehiclePlateLabel": "Plate",
+      "documentLabel": "Document",
+      "selfReportedNote": "Document self-reported by the visitor",
+      "noDocumentNote": "No document on file",
+      "identityCheckPrompt": "Check the document the visitor presents",
+      "identityMatchButton": "DOCUMENT MATCHES",
+      "identityMismatchButton": "Doesn't match",
+      "identityNotPresentedButton": "Didn't present a document",
+      "confirmEntryButton": "CONFIRM ENTRY",
+      "rejectButton": "REJECT",
+      "confirming": "Confirming...",
+      "reasonPassExpired": "Pass expired",
+      "reasonPassRevoked": "Pass revoked",
+      "reasonPassUsed": "Pass already used",
+      "reasonOutsideValidity": "Outside the allowed window",
+      "reasonVisitorBlocked": "Visitor blocked",
+      "reasonIdentityMismatch": "Document doesn't match",
+      "reasonIdentityNotPresented": "Document not presented",
+      "reasonGuardDenied": "Rejected by guard",
+      "reasonOther": "Access denied",
+      "reasonInvalidToken": "This code doesn't exist or isn't valid",
+      "reasonWrongOrganization": "This code belongs to a different community",
+      "reasonNotInside": "This visitor isn't recorded as currently inside"
+    },
+    "entrySuccess": {
+      "title": "ENTRY RECORDED",
+      "timestampLabel": "Time",
+      "scanNextButton": "SCAN NEXT"
+    },
+    "exitSuccess": {
+      "title": "EXIT RECORDED",
+      "scanNextButton": "SCAN NEXT"
+    }
   }
 }

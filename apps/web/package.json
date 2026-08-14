@@ -5,12 +5,15 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "predev": "pnpm copy-qr-scanner-worker",
     "dev": "next dev",
+    "prebuild": "pnpm copy-qr-scanner-worker",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "copy-qr-scanner-worker": "node scripts/copy-qr-scanner-worker.mjs"
   },
   "devDependencies": {
     "@acceso/eslint-config": "workspace:^",
@@ -33,6 +36,7 @@
     "@acceso/types": "workspace:^",
     "@acceso/ui": "workspace:^",
     "next": "16",
+    "qr-scanner": "^1.4.2",
     "qrcode.react": "^4.2.0",
     "react": "19",
     "react-dom": "19"

@@ -18,6 +18,9 @@ out/
 # prisma
 packages/database/generated/
 
+# generated at dev/build time by apps/web/scripts/copy-qr-scanner-worker.mjs
+apps/web/public/qr-scanner-worker.min.js
+
 # logs
 *.log
 npm-debug.log*

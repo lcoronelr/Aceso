@@ -4,9 +4,9 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 5 — Visitor Registration + Access Pass + QR.** The
-> monorepo foundation, email/password authentication, session/refresh-
-> token rotation, and `OrganizationMembership`-based role and
+> **Status: Phase 6 — Security Scanner + Pass Validation + Entry/Exit.**
+> The monorepo foundation, email/password authentication, session/
+> refresh-token rotation, and `OrganizationMembership`-based role and
 > tenant-isolation enforcement (Phase 2) are implemented and tested
 > against a real database. As of Phase 3, organization admins can manage
 > units, residents, gates, and security guards — including
@@ -24,8 +24,18 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > separate from the invitation token — is issued and shown to the
 > visitor as a mobile-friendly QR code (`apps/web/src/app/p/[token]`)
 > they can return to. The resident sees the registered state and can
-> revoke the resulting pass. **Guard scanning and server-side entry
-> validation are not implemented yet** — see
+> revoke the resulting pass. As of Phase 6, a guard logs in
+> (`apps/web/src/app/security`), is authorized against a server-derived
+> `GuardGateAssignment` for a specific gate, scans a visitor's QR with
+> the device camera (scanning alone never consumes the pass), sees a
+> server-authoritative AUTHORIZED/DENIED result, optionally completes a
+> physical identity check, and confirms entry inside an atomic,
+> idempotent, race-safe transaction — a single-use pass becomes unusable
+> after one entry, a day-pass supports repeated entry/exit within its
+> validity window, and the resulting activity is visible to the resident
+> and to an organization admin (`apps/web/src/app/admin/access`).
+> **Offline/degraded scanning, gate hardware integration, and automatic
+> gate opening are not implemented** — see
 > [Current Development Roadmap](#current-development-roadmap)
 > and [docs/architecture.md](docs/architecture.md#development-phases).
 
@@ -60,15 +70,16 @@ No native application installation is required.
 
 ### Security Portal
 
-Security personnel can:
+Security personnel can (implemented Phase 6, `apps/web/src/app/security`):
 
-- scan QR passes
-- see authorization status
-- verify visitor information
-- confirm or deny entry
-- search authorized visitors manually
+- scan QR passes with the device camera (never consumes the pass)
+- see a server-authoritative authorization status
+- verify visitor information, complete a physical identity check
+- confirm or explicitly reject entry
 - record exits
-- operate in approved degraded workflows
+
+Not yet implemented: manual visitor lookup/search, and offline/degraded
+operation (see [docs/threat-model.md](docs/threat-model.md#10-offline-scanner-abuse)).
 
 ### Administration Portal
 
@@ -79,7 +90,7 @@ Administrators can manage:
 - security personnel
 - gates
 - visitors
-- access history
+- access history (implemented Phase 6 — `/admin/access`: tenant-scoped log + currently-inside view)
 - policies
 - blocklists
 - devices
@@ -199,7 +210,7 @@ infrastructure/
   postgres-init/         First-boot SQL creating the separate test database (docker-compose only)
 
 tests/
-  e2e/                   Playwright critical-path suite (Phase 4) — local-only, not yet in CI
+  e2e/                   Playwright critical-path suite (Phase 4, extended Phase 5 + 6) — local-only, not yet in CI
 
 .github/
   workflows/              GitHub Actions CI
@@ -575,13 +586,18 @@ password: DevPassword123!
 ```
 
 Log in as `admin@demo.acceso.local` at `/login` to reach the admin UI
-(`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`), or
-as `resident@demo.acceso.local` to reach the resident UI
-(`/resident`, `/resident/invitations`). The seed script prints the demo
-invitation's public resolve URL (`GET /api/v1/invitations/resolve/:token`),
-the already-registered demo invitation's visitor-registration URL
-(`/i/:token` — resolves as already `REGISTERED`), and the demo access
-pass's QR view URL (`/p/:token`) for manual testing.
+(`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`,
+`/admin/access`), as `resident@demo.acceso.local` to reach the resident
+UI (`/resident`, `/resident/invitations`), or as
+`guard@demo.acceso.local` to land directly on the security scanner
+(`/security`) — already assigned to Entrada Principal. The seed script
+also creates a demo `ENTRY` `AccessEvent` for the demo guard/gate/pass,
+so `/admin/access` has something real to show immediately. It prints
+the demo invitation's public resolve URL
+(`GET /api/v1/invitations/resolve/:token`), the already-registered demo
+invitation's visitor-registration URL (`/i/:token` — resolves as already
+`REGISTERED`), and the demo access pass's QR view URL (`/p/:token`) for
+manual testing.
 
 ---
 
@@ -613,7 +629,7 @@ Main resources:
 /notifications
 ```
 
-Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5):
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6):
 
 ```text
 POST   /api/v1/auth/login
@@ -661,6 +677,13 @@ POST   /api/v1/invitations/:token/register  (public, no account required)
 
 GET    /api/v1/access-passes/resolve/:token (public, no account required)
 POST   /api/v1/me/invitations/:invitationId/pass/revoke
+
+POST   /api/v1/security/gates/:gateId/scan     (guard, read-only, never redeems)
+POST   /api/v1/security/gates/:gateId/entries  (guard, atomic + idempotent)
+POST   /api/v1/security/gates/:gateId/exits    (guard)
+
+GET    /api/v1/organizations/:organizationId/access          (org admin)
+GET    /api/v1/organizations/:organizationId/access/current  (org admin)
 
 GET    /health
 GET    /health/ready
@@ -777,16 +800,16 @@ docs/deployment.md
 
 Security-sensitive actions create audit events.
 
-Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5): login/logout,
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6): login/logout,
 refresh-token reuse detection, authorization denials, unit/gate creation
 and updates, resident and guard membership creation/updates,
 resident-to-unit and guard-to-gate assignment/removal, account
 activation issuance and completion, invitation creation and revocation,
 visitor registration, access-pass creation, access-pass revocation,
-consent acceptance. Examples planned for later phases: QR validation,
-entry/denial, manual override, device changes, policy changes. See
-[docs/security.md](docs/security.md#logging-and-pii) for the exact,
-current action list.
+consent acceptance, entry confirmation, entry denial, exit confirmation.
+Examples planned for later phases: manual override, device changes,
+policy changes. See [docs/security.md](docs/security.md#logging-and-pii)
+for the exact, current action list.
 
 Audit records are not editable through normal application workflows.
 
@@ -873,7 +896,7 @@ Phase 4 — Resident invitations, invitation policy, public token resolution, re
 
 Phase 5 — Visitor registration and access passes (done)
 
-Phase 6 — QR scanner and gate admission
+Phase 6 — QR scanner and gate admission (done)
 
 Phase 7 — Logs and notifications
 

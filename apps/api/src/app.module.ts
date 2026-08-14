@@ -16,6 +16,8 @@ import { MeModule } from './me/me.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { AccessPassesModule } from './access-passes/access-passes.module.js';
 import { VisitorRegistrationModule } from './visitor-registration/visitor-registration.module.js';
+import { SecurityModule } from './security/security.module.js';
+import { AccessModule } from './access/access.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
@@ -39,6 +41,8 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     InvitationsModule,
     AccessPassesModule,
     VisitorRegistrationModule,
+    SecurityModule,
+    AccessModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

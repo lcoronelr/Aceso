@@ -26,8 +26,8 @@ import {
   resolveOrganizationPolicy,
   type ResolvedOrganizationPolicy,
 } from '../common/organization-policy.util.js';
-import { computeEffectivePassStatus } from '../access-passes/access-pass-status.util.js';
 import { computeEffectiveStatus, computeTokenResolutionState } from './invitation-status.util.js';
+import { toAccessPassSummary } from '../access-passes/access-pass-status.util.js';
 
 interface ActorContext {
   userId: string;
@@ -36,7 +36,11 @@ interface ActorContext {
 }
 
 type InvitationWithUnit = Prisma.InvitationGetPayload<{
-  include: { unit: true; organization: true; accessPass: true };
+  include: {
+    unit: true;
+    organization: true;
+    accessPass: { include: { accessEvents: true } };
+  };
 }>;
 
 /** Small grace window for clock skew between client and server. */
@@ -81,7 +85,11 @@ export class InvitationsService {
     const [rows, total] = await Promise.all([
       this.prisma.invitation.findMany({
         where,
-        include: { unit: true, organization: true, accessPass: true },
+        include: {
+          unit: true,
+          organization: true,
+          accessPass: { include: { accessEvents: true } },
+        },
         // Most-recent-first: a resident cares about their newest
         // invitations, unlike the admin unit/gate lists which sort by
         // name since those are small, browsed-alphabetically catalogs.
@@ -159,7 +167,7 @@ export class InvitationsService {
         // it an independent lifetime without a schema change.
         registrationTokenExpiresAt: validUntil,
       },
-      include: { unit: true, organization: true, accessPass: true },
+      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
     });
 
     await this.audit.record({
@@ -188,7 +196,7 @@ export class InvitationsService {
   async getDetail(userId: string, invitationId: string): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true, accessPass: true },
+      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -214,7 +222,7 @@ export class InvitationsService {
   ): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true, accessPass: true },
+      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -396,7 +404,7 @@ export class InvitationsService {
       revocationReason: invitation.revocationReason,
       createdAt: invitation.createdAt.toISOString(),
       accessPass: invitation.accessPass
-        ? { status: computeEffectivePassStatus(invitation.accessPass, now) }
+        ? toAccessPassSummary(invitation.accessPass, invitation.accessPass.accessEvents, now)
         : null,
     };
   }

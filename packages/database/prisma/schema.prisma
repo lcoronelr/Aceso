@@ -133,6 +133,50 @@ enum AccessPassStatus {
   USED
 }
 
+/// Phase 6 fully implements ENTRY, EXIT, DENIED. MANUAL_ENTRY/MANUAL_EXIT
+/// are architected (so a later phase's manual-override flow doesn't need
+/// an enum-widening migration) but nothing in Phase 6 writes them — see
+/// docs/security.md: an unrestricted manual-entry path would be a de
+/// facto bypass mechanism, which this phase explicitly does not build.
+enum AccessEventType {
+  ENTRY
+  EXIT
+  DENIED
+  MANUAL_ENTRY
+  MANUAL_EXIT
+}
+
+/// Structured, guard-selectable reasons for a DENIED AccessEvent — never
+/// free-text. VISITOR_BLOCKED and OUTSIDE_VALIDITY are additions beyond
+/// the illustrative list in the Phase 6 spec (which offered "possible"
+/// values, not an exhaustive one): VISITOR_BLOCKED backs the Visitor.
+/// status = BLOCKED check this phase actually implements, and
+/// OUTSIDE_VALIDITY covers "not active yet" (PASS_EXPIRED covers the
+/// other half of the validity window). OTHER exists for a genuine guard
+/// judgment call but is not a place for arbitrary notes.
+enum AccessDecisionReason {
+  IDENTITY_MISMATCH
+  IDENTITY_NOT_PRESENTED
+  PASS_EXPIRED
+  PASS_REVOKED
+  PASS_USED
+  OUTSIDE_VALIDITY
+  VISITOR_BLOCKED
+  GUARD_DENIED
+  OTHER
+}
+
+/// A guard's explicit, guard-confirmed physical document comparison —
+/// distinct from VisitorIdentity.verificationStatus, which describes how
+/// the document number was originally captured (self-reported at
+/// registration). This describes a specific, one-time gate check event.
+enum IdentityCheckResult {
+  NOT_REQUIRED
+  MATCHED
+  MISMATCH
+  NOT_PRESENTED
+}
+
 /// Represents any authenticated human: platform admin, org admin, resident,
 /// or guard. Visitors are not User rows (Phase 4/5) — they interact only
 /// through invitation/pass tokens.
@@ -159,6 +203,7 @@ model User {
   invitationsCreated      Invitation[]             @relation("InvitationCreatedBy")
   invitationsRevoked      Invitation[]             @relation("InvitationRevokedBy")
   accessPassesRevoked     AccessPass[]             @relation("AccessPassRevokedBy")
+  accessEventsAsGuard     AccessEvent[]            @relation("AccessEventGuard")
 
   @@map("users")
 }
@@ -188,6 +233,7 @@ model Organization {
   visitorIdentities       VisitorIdentity[]
   consentRecords          ConsentRecord[]
   accessPasses            AccessPass[]
+  accessEvents            AccessEvent[]
 
   @@map("organizations")
 }
@@ -223,6 +269,13 @@ model OrganizationPolicy {
   requireVisitorDocument          Boolean  @default(true)
   requireVisitorDateOfBirth       Boolean  @default(false)
   requireVisitorPhone             Boolean  @default(false)
+  /// Phase 6: whether a guard must physically compare the visitor's
+  /// presented document against the SELF_REPORTED one before confirming
+  /// entry is allowed. Defaults true — VisitorIdentity is never anything
+  /// stronger than SELF_REPORTED in this system, so requiring a human
+  /// check at the gate is the safer default for the initial Nicaragua
+  /// gated-community use case. See docs/security.md "Identity check."
+  requireGateIdentityCheck        Boolean  @default(true)
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 
@@ -291,6 +344,7 @@ model Invitation {
   revokedBy      User?           @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
   accessPass     AccessPass?
   consentRecords ConsentRecord[]
+  accessEvents   AccessEvent[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -323,6 +377,7 @@ model Visitor {
   identities   VisitorIdentity[]
   consents     ConsentRecord[]
   accessPasses AccessPass[]
+  accessEvents AccessEvent[]
 
   @@index([organizationId])
   @@map("visitors")
@@ -443,11 +498,12 @@ model AccessPass {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  invitation   Invitation   @relation(fields: [invitationId], references: [id], onDelete: Cascade)
-  visitor      Visitor      @relation(fields: [visitorId], references: [id], onDelete: Cascade)
-  unit         Unit         @relation(fields: [unitId], references: [id], onDelete: Cascade)
-  revokedBy    User?        @relation("AccessPassRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitation   Invitation    @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  visitor      Visitor       @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  unit         Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  revokedBy    User?         @relation("AccessPassRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  accessEvents AccessEvent[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -456,6 +512,78 @@ model AccessPass {
   @@index([status])
   @@index([validUntil])
   @@map("access_passes")
+}
+
+/// Append-only record of every gate-security decision: successful
+/// entries/exits and explicit denials of a known pass. Never updated or
+/// deleted through any application API — a correction is a new event,
+/// never a mutation of history (see docs/security.md "AccessEvent
+/// immutability").
+///
+/// accessPassId/invitationId are nullable and onDelete: SetNull (an
+/// event should never vanish just because the row it references does —
+/// though nothing in this codebase actually deletes a Visitor/AccessPass/
+/// Invitation today, only deactivates them, this keeps the history-safe
+/// guarantee true even if that ever changes). guardUserId/
+/// guardMembershipId are likewise nullable + SetNull, matching the same
+/// precedent as Invitation.revokedByUserId/AccessPass.revokedByUserId.
+/// organizationId/visitorId/unitId/gateId cascade from their parents —
+/// consistent with every other tenant-owned model in this schema; in
+/// practice these are never deleted either (only deactivated), so the
+/// cascade is unreachable in normal operation, exactly like the rest of
+/// the schema's Cascade choices.
+model AccessEvent {
+  id                  String                @id @default(cuid())
+  organizationId      String
+  visitorId           String
+  accessPassId        String?
+  invitationId        String?
+  unitId              String
+  gateId              String
+  guardUserId         String?
+  guardMembershipId   String?
+  eventType           AccessEventType
+  /// When the decision was made — distinct from createdAt (row-insert
+  /// time), which will almost always be the same instant in Phase 6
+  /// (no offline/backfill events exist yet) but is kept separate so a
+  /// later phase's offline-reconciled event can carry an occurredAt that
+  /// predates when the row was actually written.
+  occurredAt          DateTime              @default(now())
+  decisionReason      AccessDecisionReason?
+  identityCheckResult IdentityCheckResult?
+  vehiclePlate        String?
+  /// Small, structured, non-sensitive extras only (e.g. which decision
+  /// path was taken) — never a raw token, never a document number. See
+  /// docs/security.md "Audit events."
+  metadata            Json?
+  /// Client-generated per-action key (a fresh UUID per confirm-entry/
+  /// confirm-exit tap) so a retried request returns the original result
+  /// instead of being re-evaluated against now-changed state. Scoped to
+  /// (accessPassId, eventType) rather than globally unique, and NULL for
+  /// event types that don't need it (DENIED from a scan, for instance) —
+  /// Postgres treats each NULL as distinct under a unique index, so
+  /// multiple NULLs never collide. See docs/security.md "Idempotency."
+  idempotencyKey      String?
+  createdAt           DateTime              @default(now())
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  visitor         Visitor                 @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  accessPass      AccessPass?             @relation(fields: [accessPassId], references: [id], onDelete: SetNull)
+  invitation      Invitation?             @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  unit            Unit                    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  gate            Gate                    @relation(fields: [gateId], references: [id], onDelete: Cascade)
+  guardUser       User?                   @relation("AccessEventGuard", fields: [guardUserId], references: [id], onDelete: SetNull)
+  guardMembership OrganizationMembership? @relation(fields: [guardMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([accessPassId, eventType, idempotencyKey])
+  @@index([organizationId])
+  @@index([visitorId])
+  @@index([accessPassId])
+  @@index([gateId])
+  @@index([unitId])
+  @@index([eventType])
+  @@index([occurredAt])
+  @@map("access_events")
 }
 
 /// Grants a User a role within an Organization. This is the sole source of
@@ -474,6 +602,7 @@ model OrganizationMembership {
   user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   guardGateAssignments GuardGateAssignment[]
+  accessEventsAsGuard  AccessEvent[]
 
   @@unique([userId, organizationId])
   @@unique([id, organizationId])
@@ -502,6 +631,7 @@ model Unit {
   residents    ResidentUnitMembership[]
   invitations  Invitation[]
   accessPasses AccessPass[]
+  accessEvents AccessEvent[]
 
   @@unique([organizationId, code])
   // Lets update/delete queries embed the tenant check directly in the
@@ -560,6 +690,7 @@ model Gate {
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   guards       GuardGateAssignment[]
+  accessEvents AccessEvent[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])

@@ -1,6 +1,6 @@
 # Product Overview
 
-> **Implementation status (through Phase 5):** organization admins can
+> **Implementation status (through Phase 6):** organization admins can
 > securely manage units, residents, gates, and security guards through a
 > real admin UI, with admin-controlled provisioning (no public
 > self-registration) and residents/guards able to self-serve only their
@@ -13,11 +13,15 @@
 > form (no account required), the invitation atomically becomes
 > `REGISTERED`, and a secure, opaque-token `AccessPass` is issued and
 > shown to the visitor as a mobile-friendly QR code they can return to.
-> The resident sees the registered state and can revoke the resulting
-> pass. **Guard scanning, server-authoritative entry validation, and
-> transactional entry confirmation are the target design and begin
-> implementation in Phase 6** — nothing in the running system today reads
-> or redeems a QR code. See
+> As of Phase 6, a guard logs in, is authorized against their assigned
+> gate(s), scans that QR with their device camera (scanning alone never
+> consumes it), sees a server-authoritative AUTHORIZED/DENIED result,
+> optionally completes a physical identity check, and confirms entry in
+> an atomic, race-safe, idempotent transaction — the pass becomes
+> unusable once a single-use pass is redeemed, a day-pass supports
+> repeated entry/exit within its window, and the resident/admin can see
+> the resulting activity. **Offline/degraded scanning, gate hardware
+> integration, and automatic gate opening remain out of scope** — see
 > [architecture.md](./architecture.md#current-status) for exactly what's
 > built.
 
@@ -122,9 +126,11 @@ controlled production-approval process:
     rejected.
 12. Organization A can never read Organization B's data.
 
-Steps 1–6 are implemented as of Phase 5. Steps 7–11 (guard scanning,
+Steps 1–6 were implemented as of Phase 5. **Steps 7–11 (guard scanning,
 server-side validation and entry confirmation, re-scan/expired/revoked
-rejection) are Phase 6 scope.
+rejection) are implemented as of Phase 6.** Step 12 (tenant isolation)
+has held since Phase 2 and continues to be verified for every new
+surface, including the Phase 6 gate-security endpoints.
 
 See [MASTER_SPEC](./MASTER_SPEC.md) for the complete, unabridged product
 and engineering specification driving this repository.

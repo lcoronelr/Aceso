@@ -8,10 +8,7 @@ import type {
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import {
-  computeEffectivePassStatus,
-  computePassResolutionState,
-} from './access-pass-status.util.js';
+import { computePassResolutionState, toAccessPassSummary } from './access-pass-status.util.js';
 
 interface ActorContext {
   userId: string;
@@ -48,7 +45,7 @@ export class AccessPassesService {
   ): Promise<AccessPassSummaryDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { accessPass: true },
+      include: { accessPass: { include: { accessEvents: true } } },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -60,7 +57,7 @@ export class AccessPassesService {
     const pass = invitation.accessPass;
 
     if (pass.status === 'REVOKED') {
-      return { status: computeEffectivePassStatus(pass) };
+      return toAccessPassSummary(pass, pass.accessEvents);
     }
     if (pass.status === 'USED') {
       throw new ConflictException('This access pass has already been used and cannot be revoked.');
@@ -91,7 +88,7 @@ export class AccessPassesService {
     }
 
     const updated = await this.prisma.accessPass.findUniqueOrThrow({ where: { id: pass.id } });
-    return { status: computeEffectivePassStatus(updated) };
+    return toAccessPassSummary(updated, pass.accessEvents);
   }
 
   /**
