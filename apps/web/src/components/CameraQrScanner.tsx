@@ -9,9 +9,32 @@ export interface CameraQrScannerProps {
   cameraNotAvailableLabel: string;
   cameraPermissionDeniedLabel: string;
   retryLabel: string;
+  /** Small collapsible technical panel for support/troubleshooting - never shows decoded QR content, only device/permission state. */
+  diagnosticsLabels?: {
+    toggle: string;
+    permission: string;
+    cameraCount: string;
+    facingMode: string;
+    lastDecodeError: string;
+    none: string;
+    unknown: string;
+  };
 }
 
 type CameraState = 'starting' | 'ready' | 'denied' | 'unavailable';
+
+/**
+ * Non-sensitive scanner diagnostics for support/troubleshooting -
+ * deliberately never includes decoded QR content (a pass token), only
+ * device/permission state a guard or admin might need to read out over a
+ * phone call: "camera permission: denied", "0 cameras detected", etc.
+ */
+interface Diagnostics {
+  permission: PermissionState | 'unsupported' | 'unknown';
+  cameraCount: number | null;
+  facingMode: string | null;
+  lastDecodeError: string | null;
+}
 
 /**
  * Thin wrapper around qr-scanner (a maintained, actively-developed QR
@@ -28,10 +51,18 @@ export function CameraQrScanner({
   cameraNotAvailableLabel,
   cameraPermissionDeniedLabel,
   retryLabel,
+  diagnosticsLabels,
 }: CameraQrScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<CameraState>('starting');
   const [attempt, setAttempt] = useState(0);
+  const [diagnostics, setDiagnostics] = useState<Diagnostics>({
+    permission: 'unknown',
+    cameraCount: null,
+    facingMode: null,
+    lastDecodeError: null,
+  });
+  const lastDecodeErrorRef = useRef<string | null>(null);
 
   // Holds the latest onDecode without being a dependency of the setup
   // effect below. The parent (security/page.tsx) passes a fresh inline
@@ -52,8 +83,31 @@ export function CameraQrScanner({
     setState('starting');
 
     void (async () => {
+      // Best-effort, non-blocking: neither of these can fail the actual
+      // scan, they only populate the diagnostics panel. Safari doesn't
+      // support querying camera permission via the Permissions API, so
+      // that one is expected to stay 'unsupported' there.
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        navigator.permissions
+          .query({ name: 'camera' as PermissionName })
+          .then((status) => {
+            if (!cancelled) setDiagnostics((d) => ({ ...d, permission: status.state }));
+          })
+          .catch(() => {
+            if (!cancelled) setDiagnostics((d) => ({ ...d, permission: 'unsupported' }));
+          });
+      } else {
+        setDiagnostics((d) => ({ ...d, permission: 'unsupported' }));
+      }
+
       const { default: QrScanner } = await import('qr-scanner');
       QrScanner.WORKER_PATH = '/qr-scanner-worker.min.js';
+
+      QrScanner.listCameras()
+        .then((cameras) => {
+          if (!cancelled) setDiagnostics((d) => ({ ...d, cameraCount: cameras.length }));
+        })
+        .catch(() => undefined);
 
       const hasCamera = await QrScanner.hasCamera();
       if (cancelled) return;
@@ -74,12 +128,29 @@ export function CameraQrScanner({
           highlightScanRegion: true,
           highlightCodeOutline: true,
           maxScansPerSecond: 5,
+          onDecodeError: (decodeError) => {
+            // Fires on every frame with no code in view (e.g. "No QR code
+            // found") - only surfaced to state when the message actually
+            // changes, so this doesn't thrash re-renders during normal
+            // scanning. Never includes decoded content by construction:
+            // this callback only ever receives failure-to-decode errors.
+            const text = decodeError instanceof Error ? decodeError.message : decodeError;
+            if (text !== lastDecodeErrorRef.current) {
+              lastDecodeErrorRef.current = text;
+              if (!cancelled) setDiagnostics((d) => ({ ...d, lastDecodeError: text }));
+            }
+          },
         },
       );
 
       try {
         await scanner.start();
-        if (!cancelled) setState('ready');
+        if (!cancelled) {
+          setState('ready');
+          const track = (videoRef.current.srcObject as MediaStream | null)?.getVideoTracks()[0];
+          const facingMode = track?.getSettings().facingMode ?? null;
+          setDiagnostics((d) => ({ ...d, facingMode }));
+        }
       } catch {
         if (!cancelled) setState('denied');
       }
@@ -93,8 +164,17 @@ export function CameraQrScanner({
     // Deliberately NOT depending on `onDecode` — see onDecodeRef above.
   }, [attempt]);
 
+  const panel = diagnosticsLabels ? (
+    <DiagnosticsPanel diagnostics={diagnostics} labels={diagnosticsLabels} />
+  ) : null;
+
   if (state === 'unavailable') {
-    return <p className="py-8 text-center text-sm text-slate-600">{cameraNotAvailableLabel}</p>;
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="py-8 text-center text-sm text-slate-600">{cameraNotAvailableLabel}</p>
+        {panel}
+      </div>
+    );
   }
 
   if (state === 'denied') {
@@ -104,13 +184,51 @@ export function CameraQrScanner({
         <Button type="button" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
           {retryLabel}
         </Button>
+        {panel}
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-lg bg-black">
-      <video ref={videoRef} className="aspect-square w-full object-cover" muted playsInline />
+    <div className="flex flex-col gap-2">
+      <div className="overflow-hidden rounded-lg bg-black">
+        <video ref={videoRef} className="aspect-square w-full object-cover" muted playsInline />
+      </div>
+      {panel}
     </div>
+  );
+}
+
+function DiagnosticsPanel({
+  diagnostics,
+  labels,
+}: {
+  diagnostics: Diagnostics;
+  labels: NonNullable<CameraQrScannerProps['diagnosticsLabels']>;
+}) {
+  return (
+    <details className="rounded-md border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">
+      <summary className="cursor-pointer select-none font-medium text-slate-300">
+        {labels.toggle}
+      </summary>
+      <dl className="mt-2 flex flex-col gap-1 font-mono">
+        <div className="flex justify-between gap-2">
+          <dt>{labels.permission}</dt>
+          <dd>{diagnostics.permission}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt>{labels.cameraCount}</dt>
+          <dd>{diagnostics.cameraCount ?? labels.unknown}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt>{labels.facingMode}</dt>
+          <dd>{diagnostics.facingMode ?? labels.unknown}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt>{labels.lastDecodeError}</dt>
+          <dd className="text-right">{diagnostics.lastDecodeError ?? labels.none}</dd>
+        </div>
+      </dl>
+    </details>
   );
 }

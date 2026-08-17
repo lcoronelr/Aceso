@@ -251,6 +251,7 @@ export default function SecurityScannerPage() {
               cameraNotAvailableLabel={t.scanner.cameraNotAvailable}
               cameraPermissionDeniedLabel={t.scanner.cameraPermissionDenied}
               retryLabel={t.scanner.retryCamera}
+              diagnosticsLabels={t.scanner.diagnostics}
             />
           )}
 

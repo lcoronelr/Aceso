@@ -417,7 +417,16 @@
       "cameraPermissionDenied": "No se pudo acceder a la cámara. Revisá los permisos del navegador.",
       "cameraNotAvailable": "No se detectó una cámara en este dispositivo. Usá el ingreso manual.",
       "retryCamera": "Reintentar",
-      "scanAnother": "Escanear otro"
+      "scanAnother": "Escanear otro",
+      "diagnostics": {
+        "toggle": "Diagnóstico de la cámara",
+        "permission": "Permiso de cámara",
+        "cameraCount": "Cámaras detectadas",
+        "facingMode": "Cámara activa",
+        "lastDecodeError": "Último estado de lectura",
+        "none": "Ninguno",
+        "unknown": "Desconocido"
+      }
     },
     "result": {
       "authorizedTitle": "AUTORIZADO",
