@@ -314,7 +314,10 @@ function CurrentVisitorsCard({ gateId, onBack }: { gateId: string; onBack: () =>
       {visitors !== null && visitors.length > 0 && (
         <ul className="flex flex-col gap-2 text-sm">
           {visitors.map((visitor) => (
-            <li key={visitor.visitorId} className="rounded-md bg-slate-800 p-3">
+            <li
+              key={`${visitor.visitorId}-${visitor.enteredAt}`}
+              className="rounded-md bg-slate-800 p-3"
+            >
               <p className="font-medium text-white">{visitor.visitorName}</p>
               <p className="text-slate-400">
                 {visitor.unitLabel} · {t.currentVisitors.enteredAt}{' '}

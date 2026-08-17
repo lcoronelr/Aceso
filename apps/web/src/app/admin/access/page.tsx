@@ -108,7 +108,10 @@ export default function AdminAccessLogPage() {
         {currentVisitors !== null && currentVisitors.length > 0 && (
           <ul className="mt-2 flex flex-col gap-1 text-sm">
             {currentVisitors.map((visitor) => (
-              <li key={visitor.visitorId} className="flex flex-wrap justify-between gap-x-2">
+              <li
+                key={`${visitor.visitorId}-${visitor.enteredAt}`}
+                className="flex flex-wrap justify-between gap-x-2"
+              >
                 <span className="font-medium text-slate-900">{visitor.visitorName}</span>
                 <span className="text-slate-500">
                   {visitor.unitLabel} · {visitor.gateName} · {passTypeLabel(visitor.passType)}
