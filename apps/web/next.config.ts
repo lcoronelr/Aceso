@@ -58,6 +58,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
+  // `next dev`'s bundler refuses cross-origin requests for its own internal
+  // assets (DNS-rebinding protection) unless the requesting host is
+  // allowlisted here. Only relevant in dev - APP_URL is the Mac's LAN IP
+  // when testing from a phone on the same Wi-Fi (see
+  // docs/local-phone-testing.md); harmless/no-op in production, which
+  // doesn't run this bundler at all.
+  ...(isProduction
+    ? {}
+    : { allowedDevOrigins: [new URL(process.env.APP_URL ?? 'http://localhost:3000').hostname] }),
 };
 
 export default nextConfig;
