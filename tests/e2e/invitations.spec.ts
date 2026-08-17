@@ -65,9 +65,34 @@ test('resident creates, views, and revokes an invitation', async ({ page }) => {
   await expect(page.getByText(/revocada|revoked/i).first()).toBeVisible();
 });
 
-function toDateTimeLocal(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+// The seeded demo org's timezone (packages/database/prisma/schema.prisma's
+// Organization.timezone default) - the app interprets a submitted
+// validFrom/validUntil wall-clock string in the ORGANIZATION's timezone,
+// not the browser's. Formatting with plain Date.getHours()/getDate() etc.
+// (this test-runner process's own ambient system timezone) only produces
+// the intended instant by coincidence, when that ambient zone happens to
+// match this constant - true on a dev machine set to America/Managua,
+// false on a UTC CI runner, where it silently shifted validFrom six hours
+// into the future and made every subsequent scan see a NOT_ACTIVE_YET
+// pass instead of AUTHORIZED. Formatting explicitly in the org's timezone
+// makes the result independent of whatever zone the test happens to run in.
+const ORG_TIMEZONE = 'America/Managua';
+
+function toDateTimeLocal(date: Date, timeZone: string = ORG_TIMEZONE): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? '00';
+  // formatToParts reports hour '24' at local midnight under hour12:false
+  // in some ICU implementations - normalize to '00'.
+  const hour = get('hour') === '24' ? '00' : get('hour');
+  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
 }
 
 /**
