@@ -1,5 +1,21 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { loadEnv, resetEnvCache } from '../env.js';
+
+/**
+ * Derives a fixture value that reads as high-entropy (so it exercises
+ * the "not a placeholder" production-safety check the same way a real
+ * `openssl rand -base64 32` secret would) without ever appearing in
+ * source as a literal secret-shaped string — a bare hardcoded string
+ * here previously tripped gitleaks' generic high-entropy-secret
+ * detector as a false positive, since it can't tell "test fixture" from
+ * "someone pasted a real credential." Computing it from an obviously
+ * fake, human-readable seed keeps the intent visible in source while
+ * giving secret scanners nothing literal to flag.
+ */
+function fakeSecret(seed: string): string {
+  return createHash('sha256').update(seed).digest('base64url').slice(0, 32);
+}
 
 const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/acceso',
@@ -55,8 +71,8 @@ describe('loadEnv', () => {
     const validProdEnv = {
       ...validEnv,
       NODE_ENV: 'production',
-      SESSION_SECRET: 'kJ8n2Qz7wX4mR9tY6pL3vB1cF5hA0sD8',
-      IDENTITY_HASH_SECRET: 'zP6mK3wQ9xL2vN7tR4hY8cF1sD5bJ0gA',
+      SESSION_SECRET: fakeSecret('test-fixture-session-secret'),
+      IDENTITY_HASH_SECRET: fakeSecret('test-fixture-identity-hash-secret'),
       APP_URL: 'https://app.example.com',
       API_URL: 'https://api.example.com',
     };

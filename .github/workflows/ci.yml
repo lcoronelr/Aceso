@@ -92,6 +92,18 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
+      # Every downstream task (lint/typecheck/test/build) imports from
+      # packages/database's generated Prisma client
+      # (packages/database/generated/, gitignored — never committed).
+      # `pnpm install` alone does not reliably produce it in CI (no
+      # postinstall hook, and `prisma migrate deploy` further down this
+      # job is not guaranteed to run before the tasks that need it), so
+      # it must be generated explicitly and first. Mirrors the same
+      # explicit step infrastructure/docker/api.Dockerfile already runs
+      # before its own build.
+      - name: Generate Prisma client
+        run: pnpm --filter @acceso/database db:generate
+
       - name: Check formatting
         run: pnpm format:check
 
