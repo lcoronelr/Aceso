@@ -11,6 +11,12 @@ const RESIDENT_PASSWORD = 'DevPassword123!';
 
 test('resident creates, views, and revokes an invitation', async ({ page }) => {
   await page.goto('/login');
+  // `next dev`'s Turbopack HMR does a couple of extra internal reloads
+  // right after first load - WebKit (mobile-ios project) is slow enough
+  // relative to those that filling the form immediately after goto() can
+  // land on a reload-in-progress and lose the value. Waiting for network
+  // idle first avoids that; harmless on Chromium, which never showed it.
+  await page.waitForLoadState('networkidle');
   await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
   await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
   await page.getByRole('button', { name: /entrar|sign in/i }).click();
@@ -76,6 +82,7 @@ test('visitor registers from the invitation link and the resident revokes the re
   browser,
 }) => {
   await page.goto('/login');
+  await page.waitForLoadState('networkidle');
   await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
   await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
   await page.getByRole('button', { name: /entrar|sign in/i }).click();
@@ -165,6 +172,7 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   browser,
 }) => {
   await page.goto('/login');
+  await page.waitForLoadState('networkidle');
   await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
   await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
   await page.getByRole('button', { name: /entrar|sign in/i }).click();
@@ -219,6 +227,7 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   const guardContext = await browser.newContext();
   const guardPage = await guardContext.newPage();
   await guardPage.goto('/login');
+  await guardPage.waitForLoadState('networkidle');
   await guardPage.locator('input[type="email"]').fill(GUARD_EMAIL);
   await guardPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
   await guardPage.getByRole('button', { name: /entrar|sign in/i }).click();
@@ -254,6 +263,7 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
   await adminPage.goto('/login');
+  await adminPage.waitForLoadState('networkidle');
   await adminPage.locator('input[type="email"]').fill(ADMIN_EMAIL);
   await adminPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
   await adminPage.getByRole('button', { name: /entrar|sign in/i }).click();
@@ -303,6 +313,7 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
  */
 test('admin loads settings, changes a safe policy value, and restores it', async ({ page }) => {
   await page.goto('/login');
+  await page.waitForLoadState('networkidle');
   await page.locator('input[type="email"]').fill(ADMIN_EMAIL);
   await page.locator('input[type="password"]').fill(DEMO_PASSWORD);
   await page.getByRole('button', { name: /entrar|sign in/i }).click();
