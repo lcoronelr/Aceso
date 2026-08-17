@@ -18,6 +18,7 @@ import {
   scanGate,
 } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
+import { generateIdempotencyKey } from '@/lib/idempotency-key';
 import { formatInTimeZone } from '@/lib/timezone';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
 import { LoadingState } from '@/components/PageStates';
@@ -110,10 +111,10 @@ export default function SecurityScannerPage() {
           type: 'scanResult',
           result,
           rawToken: token,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: generateIdempotencyKey(),
         });
       } else {
-        const result = await confirmGateExit(gateId, token, crypto.randomUUID());
+        const result = await confirmGateExit(gateId, token, generateIdempotencyKey());
         setScreen({ type: 'exitResult', result });
       }
     } catch (err) {
@@ -186,21 +187,43 @@ export default function SecurityScannerPage() {
 
       {screen.type === 'scan' && (
         <div className="flex flex-col gap-4">
-          <div className="flex overflow-hidden rounded-md border border-slate-700">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setMode('ENTRY')}
-              className={`flex-1 py-2 text-sm font-semibold ${mode === 'ENTRY' ? 'bg-white text-slate-900' : 'bg-slate-900 text-slate-300'}`}
+              aria-pressed={mode === 'ENTRY'}
+              className={`flex items-center justify-center gap-2 rounded-md border-2 py-3 text-base font-bold uppercase tracking-wide transition-colors ${
+                mode === 'ENTRY'
+                  ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
             >
+              <span aria-hidden="true">↓</span>
               {t.header.modeEntry}
             </button>
             <button
               type="button"
               onClick={() => setMode('EXIT')}
-              className={`flex-1 py-2 text-sm font-semibold ${mode === 'EXIT' ? 'bg-white text-slate-900' : 'bg-slate-900 text-slate-300'}`}
+              aria-pressed={mode === 'EXIT'}
+              className={`flex items-center justify-center gap-2 rounded-md border-2 py-3 text-base font-bold uppercase tracking-wide transition-colors ${
+                mode === 'EXIT'
+                  ? 'border-amber-400 bg-amber-500 text-slate-950'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
             >
+              <span aria-hidden="true">↑</span>
               {t.header.modeExit}
             </button>
+          </div>
+
+          <div
+            className={`rounded-md border px-3 py-2 text-center text-sm font-semibold uppercase tracking-wide ${
+              mode === 'ENTRY'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+            }`}
+          >
+            {mode === 'ENTRY' ? t.header.modeBannerEntry : t.header.modeBannerExit}
           </div>
 
           <h1 className="text-center text-lg font-bold text-white">{t.scanner.title}</h1>
@@ -335,6 +358,30 @@ function CurrentVisitorsCard({ gateId, onBack }: { gateId: string; onBack: () =>
   );
 }
 
+/**
+ * Every result screen (authorized/entry-confirmed/exit-confirmed/denied)
+ * carries this so a guard glancing at it after the fact - not just while
+ * choosing the mode beforehand - still knows unambiguously which action
+ * it represents. Entry is always emerald, exit is always amber,
+ * everywhere in the app; denial stays red regardless (color still means
+ * "stop"), with the tag clarifying which action was attempted.
+ */
+function ModeTag({ mode }: { mode: Mode }) {
+  const isEntry = mode === 'ENTRY';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 self-center rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wide ${
+        isEntry
+          ? 'border-emerald-400 bg-emerald-500/15 text-emerald-300'
+          : 'border-amber-400 bg-amber-500/15 text-amber-300'
+      }`}
+    >
+      <span aria-hidden="true">{isEntry ? '↓' : '↑'}</span>
+      {isEntry ? t.header.modeTagEntry : t.header.modeTagExit}
+    </span>
+  );
+}
+
 function ValidityLine({
   validFrom,
   validUntil,
@@ -370,6 +417,7 @@ function EntryScanResultCard({
   if (result.decision !== 'AUTHORIZED') {
     return (
       <DenialCard
+        mode="ENTRY"
         title={result.decision === 'INVALID' ? t.result.invalidTitle : t.result.deniedTitle}
         reasonText={
           result.decision === 'WRONG_ORGANIZATION'
@@ -387,6 +435,7 @@ function EntryScanResultCard({
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
+      <ModeTag mode="ENTRY" />
       <p className="text-center text-3xl font-extrabold text-emerald-400">
         ✓ {t.result.authorizedTitle}
       </p>
@@ -510,6 +559,7 @@ function EntryOutcomeCard({
   if (result.decision !== 'AUTHORIZED') {
     return (
       <DenialCard
+        mode="ENTRY"
         title={result.decision === 'INVALID' ? t.result.invalidTitle : t.result.deniedTitle}
         reasonText={
           result.decision === 'WRONG_ORGANIZATION'
@@ -525,6 +575,7 @@ function EntryOutcomeCard({
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
+      <ModeTag mode="ENTRY" />
       <p className="text-center text-3xl font-extrabold text-emerald-400">
         ✓ {t.entrySuccess.title}
       </p>
@@ -572,6 +623,7 @@ function ExitOutcomeCard({
           : t.result.reasonInvalidToken;
     return (
       <DenialCard
+        mode="EXIT"
         title={t.result.deniedTitle}
         reasonText={reasonText}
         onScanAnother={onScanAnother}
@@ -580,10 +632,9 @@ function ExitOutcomeCard({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
-      <p className="text-center text-3xl font-extrabold text-emerald-400">
-        ✓ {t.exitSuccess.title}
-      </p>
+    <div className="flex flex-col gap-4 rounded-lg border-4 border-amber-500 bg-amber-950 p-4">
+      <ModeTag mode="EXIT" />
+      <p className="text-center text-3xl font-extrabold text-amber-400">✓ {t.exitSuccess.title}</p>
       <dl className="flex flex-col gap-2 text-sm">
         <div className="flex justify-between">
           <dt className="text-slate-400">{t.result.visitorLabel}</dt>
@@ -602,16 +653,19 @@ function ExitOutcomeCard({
 }
 
 function DenialCard({
+  mode,
   title,
   reasonText,
   onScanAnother,
 }: {
+  mode: Mode;
   title: string;
   reasonText: string;
   onScanAnother: () => void;
 }) {
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-red-600 bg-red-950 p-4">
+      <ModeTag mode={mode} />
       <p className="text-center text-3xl font-extrabold text-red-400">✕ {title}</p>
       <p className="text-center text-lg text-red-200">{reasonText}</p>
       <Button type="button" onClick={onScanAnother}>

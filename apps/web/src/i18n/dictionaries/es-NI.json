@@ -403,6 +403,10 @@
       "onlineStatus": "En línea",
       "modeEntry": "Entrada",
       "modeExit": "Salida",
+      "modeBannerEntry": "Modo: registrando ENTRADAS",
+      "modeBannerExit": "Modo: registrando SALIDAS",
+      "modeTagEntry": "Entrada",
+      "modeTagExit": "Salida",
       "currentVisitorsButton": "Actualmente dentro"
     },
     "scanner": {
