@@ -64,7 +64,7 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
         <div className="px-4 py-4">
           <span className="text-lg font-bold text-slate-900">Acceso</span>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible md:pb-4">
+        <nav className="scroll-shadow-x flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible md:bg-none md:pb-4">
           {NAV_ITEMS.map((item) => {
             const active =
               pathname === item.href ||
@@ -92,15 +92,16 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
       </aside>
 
       <div className="flex-1">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-          <span className="text-sm text-slate-500">{user.email}</span>
-          <div className="flex items-center gap-4">
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <span className="min-w-0 truncate text-sm text-slate-500">{user.email}</span>
+          <div className="flex shrink-0 items-center gap-3 sm:gap-4">
             <InstallAppButton
               label={dictionary.install.buttonLabel}
               title={dictionary.install.modalTitle}
               iosInstructions={dictionary.install.iosInstructions}
               androidInstructions={dictionary.install.androidInstructions}
               closeLabel={dictionary.install.closeButton}
+              className="hidden whitespace-nowrap text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline sm:inline"
             />
             <Button
               type="button"

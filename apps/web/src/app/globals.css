@@ -1,3 +1,47 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer utilities {
+  /*
+   * Pure-CSS "scroll shadow": a faint edge fade that appears only on the
+   * side(s) where there is more content to scroll to, and disappears once
+   * fully scrolled. No JS/scroll-listener needed — background-attachment:
+   * local scrolls the inner two gradients with the content while the outer
+   * two stay fixed to the viewport, so the overlap only shows a shadow when
+   * content is actually clipped on that edge. Used on horizontally
+   * scrollable strips (mobile nav rows, DataTable) so a swipeable overflow
+   * is visually obvious instead of silently truncating content.
+   */
+  .scroll-shadow-x {
+    background:
+      linear-gradient(to right, white 30%, rgba(255, 255, 255, 0)),
+      linear-gradient(to right, rgba(255, 255, 255, 0), white 70%) 100% 0,
+      linear-gradient(to right, rgba(15, 23, 42, 0.16), rgba(15, 23, 42, 0)),
+      linear-gradient(to right, rgba(15, 23, 42, 0), rgba(15, 23, 42, 0.16)) 100% 0;
+    background-repeat: no-repeat;
+    background-color: white;
+    background-size:
+      24px 100%,
+      24px 100%,
+      10px 100%,
+      10px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+
+  .scroll-shadow-x-dark {
+    background:
+      linear-gradient(to right, rgb(15 23 42) 30%, rgba(15, 23, 42, 0)),
+      linear-gradient(to right, rgba(15, 23, 42, 0), rgb(15 23 42) 70%) 100% 0,
+      linear-gradient(to right, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0)),
+      linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.16)) 100% 0;
+    background-repeat: no-repeat;
+    background-color: rgb(15 23 42);
+    background-size:
+      24px 100%,
+      24px 100%,
+      10px 100%,
+      10px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+}

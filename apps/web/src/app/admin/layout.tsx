@@ -52,7 +52,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="px-4 py-4">
             <span className="text-lg font-bold text-slate-900">Acceso</span>
           </div>
-          <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible md:pb-4">
+          <nav className="scroll-shadow-x flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible md:bg-none md:pb-4">
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
@@ -71,11 +71,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </aside>
 
         <div className="flex-1">
-          <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-            <span className="text-sm text-slate-500">{user.email}</span>
+          <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+            <span className="min-w-0 truncate text-sm text-slate-500">{user.email}</span>
             <Button
               type="button"
               variant="secondary"
+              className="shrink-0"
               onClick={() => void logout().then(() => router.replace('/login'))}
             >
               {dictionary.auth.logout}
