@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button } from '@acceso/ui';
 import type { CreateInvitationResponseDto, MyUnitDto } from '@acceso/types';
 import { getMyUnits, createInvitation } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { zonedTimeToUtcIso } from '@/lib/timezone';
 import { FormField, inputClassName } from '@/components/FormField';
 import { LoadingState, ErrorState } from '@/components/PageStates';
@@ -68,7 +68,7 @@ export default function NewInvitationPage() {
       });
       setCreated(response);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

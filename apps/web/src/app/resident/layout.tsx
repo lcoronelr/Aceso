@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@acceso/ui';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
+import { getUnreadNotificationCount } from '@/lib/resources';
+import { InstallAppButton } from '@/components/InstallAppButton';
 
 const dictionary = getDictionary();
 
@@ -13,18 +15,40 @@ const NAV_ITEMS = [
   { href: '/resident', labelKey: 'home' as const },
   { href: '/resident/invitations/new', labelKey: 'newInvitation' as const },
   { href: '/resident/invitations', labelKey: 'invitations' as const },
+  { href: '/resident/notifications', labelKey: 'notifications' as const },
 ];
 
 export default function ResidentLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, isResident, logout } = useAuth();
+  const { user, loading, isResident, hasAmbiguousContext, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    if (!loading && (!user || !isResident)) {
+    if (!user || !isResident) return;
+    let cancelled = false;
+    getUnreadNotificationCount()
+      .then((result) => {
+        if (!cancelled) setUnreadCount(result.count);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Re-checks whenever the resident navigates — cheap single-count
+    // fetch, no polling infrastructure needed for a pilot-scale app.
+  }, [user, isResident, pathname]);
+
+  useEffect(() => {
+    if (loading || isResident) return;
+    if (!user) {
+      router.replace('/login');
+    } else if (hasAmbiguousContext) {
+      router.replace('/select-role');
+    } else {
       router.replace('/login');
     }
-  }, [loading, user, isResident, router]);
+  }, [loading, user, isResident, hasAmbiguousContext, router]);
 
   if (loading || !user || !isResident) {
     return (
@@ -56,6 +80,11 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
                 }`}
               >
                 {dictionary.resident.nav[item.labelKey]}
+                {item.href === '/resident/notifications' && unreadCount > 0 && (
+                  <span className="ml-2 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white">
+                    {unreadCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -65,13 +94,22 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
       <div className="flex-1">
         <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
           <span className="text-sm text-slate-500">{user.email}</span>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void logout().then(() => router.replace('/login'))}
-          >
-            {dictionary.auth.logout}
-          </Button>
+          <div className="flex items-center gap-4">
+            <InstallAppButton
+              label={dictionary.install.buttonLabel}
+              title={dictionary.install.modalTitle}
+              iosInstructions={dictionary.install.iosInstructions}
+              androidInstructions={dictionary.install.androidInstructions}
+              closeLabel={dictionary.install.closeButton}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void logout().then(() => router.replace('/login'))}
+            >
+              {dictionary.auth.logout}
+            </Button>
+          </div>
         </header>
         <main className="p-6">{children}</main>
       </div>

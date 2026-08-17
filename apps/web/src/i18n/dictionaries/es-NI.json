@@ -31,7 +31,9 @@
       "residents": "Residentes",
       "guards": "Seguridad",
       "gates": "Entradas",
-      "access": "Historial de acceso"
+      "access": "Historial de acceso",
+      "settings": "Configuración",
+      "audit": "Auditoría"
     },
     "dashboard": {
       "title": "Panel",
@@ -39,7 +41,11 @@
       "unitsCard": "Viviendas",
       "residentsCard": "Residentes",
       "gatesCard": "Entradas",
-      "guardsCard": "Seguridad"
+      "guardsCard": "Seguridad",
+      "activeInvitationsCard": "Invitaciones activas",
+      "visitorsCurrentlyInsideCard": "Visitantes dentro",
+      "entriesTodayCard": "Entradas hoy",
+      "deniedEntriesTodayCard": "Denegados hoy"
     },
     "common": {
       "search": "Buscar",
@@ -163,7 +169,49 @@
       "filterGate": "Puerta",
       "filterEventType": "Evento",
       "allGates": "Todas las puertas",
-      "enteredAt": "Entró a las"
+      "enteredAt": "Entró a las",
+      "vehiclePlate": "Placa",
+      "timeInside": "Tiempo dentro"
+    },
+    "settings": {
+      "title": "Configuración",
+      "tabGeneral": "General",
+      "tabInvitations": "Invitaciones",
+      "tabVisitors": "Visitantes",
+      "tabSecurity": "Seguridad",
+      "tabNotifications": "Notificaciones",
+      "saveButton": "Guardar cambios",
+      "saved": "Cambios guardados.",
+      "saveError": "No pudimos guardar los cambios.",
+      "nameLabel": "Nombre de la comunidad",
+      "timezoneLabel": "Zona horaria",
+      "timezoneHelp": "Cambiar la zona horaria solo afecta cómo se muestran las fechas y cómo se interpretan las nuevas invitaciones — no modifica pases ya emitidos.",
+      "timezoneInvalid": "Elegí una zona horaria válida.",
+      "contactEmailLabel": "Correo de contacto (opcional)",
+      "contactPhoneLabel": "Teléfono de contacto (opcional)",
+      "logoUrlLabel": "URL del logo (opcional)",
+      "maxInvitationDurationHoursLabel": "Duración máxima de una invitación (horas)",
+      "maxFutureInvitationDaysLabel": "Días máximos de anticipación para agendar",
+      "maxActiveInvitationsPerResidentLabel": "Invitaciones activas máximas por residente",
+      "allowResidentVehiclePlateLabel": "Permitir registrar placa de vehículo",
+      "allowDayPassLabel": "Permitir pases de día completo",
+      "requireVisitorDocumentLabel": "Exigir documento de identidad al visitante",
+      "requireVisitorDateOfBirthLabel": "Exigir fecha de nacimiento del visitante",
+      "requireVisitorPhoneLabel": "Exigir teléfono del visitante",
+      "requireGateIdentityCheckLabel": "Exigir verificación de documento en la entrada",
+      "policyChangeSafetyNote": "Los cambios de política solo afectan invitaciones y registros futuros. Los pases ya emitidos conservan las condiciones con las que fueron creados.",
+      "notificationsInfoTitle": "Notificaciones de residentes",
+      "notificationsInfoBody": "Cada residente controla sus propias notificaciones (app y correo) desde su portal. El envío de correo real todavía no está conectado a un proveedor — en este entorno solo se registra de forma segura para pruebas."
+    },
+    "audit": {
+      "title": "Auditoría",
+      "timestamp": "Fecha y hora",
+      "actor": "Actor",
+      "actorSystem": "Sistema",
+      "action": "Acción",
+      "target": "Objeto",
+      "filterAction": "Acción",
+      "allActions": "Todas"
     }
   },
   "resident": {
@@ -171,7 +219,8 @@
       "home": "Inicio",
       "newInvitation": "Invitar visitante",
       "invitations": "Mis invitaciones",
-      "units": "Mis viviendas"
+      "units": "Mis viviendas",
+      "notifications": "Notificaciones"
     },
     "home": {
       "title": "Inicio",
@@ -254,6 +303,22 @@
       "passRevoked": "Este pase de acceso fue revocado.",
       "lastEntryLabel": "Entrada registrada",
       "lastExitLabel": "Salida registrada"
+    },
+    "notifications": {
+      "title": "Notificaciones",
+      "empty": "No tenés notificaciones todavía.",
+      "markAllRead": "Marcar todas como leídas",
+      "preferencesTitle": "Preferencias",
+      "preferencesSaved": "Preferencias guardadas.",
+      "inAppEnabledLabel": "Notificaciones en la aplicación",
+      "emailEnabledLabel": "Notificaciones por correo (aún no disponible con un proveedor real)",
+      "visitorRegisteredLabel": "Cuando un visitante se registra",
+      "visitorEnteredLabel": "Cuando un visitante ingresa",
+      "visitorExitedLabel": "Cuando un visitante sale",
+      "messageVisitorRegistered": "{visitorName} se registró para visitar {unitLabel}.",
+      "messageVisitorEntered": "{visitorName} ingresó por {gateName} a las {time}.",
+      "messageVisitorExited": "{visitorName} salió por {gateName} a las {time}.",
+      "messageAccessPassRevoked": "Se revocó el pase de acceso de {visitorName}."
     }
   },
   "invitationLookup": {
@@ -332,7 +397,8 @@
     "header": {
       "onlineStatus": "En línea",
       "modeEntry": "Entrada",
-      "modeExit": "Salida"
+      "modeExit": "Salida",
+      "currentVisitorsButton": "Actualmente dentro"
     },
     "scanner": {
       "title": "Escanear código",
@@ -386,6 +452,49 @@
     "exitSuccess": {
       "title": "SALIDA REGISTRADA",
       "scanNextButton": "ESCANEAR SIGUIENTE"
+    },
+    "currentVisitors": {
+      "title": "Actualmente dentro",
+      "empty": "No hay visitantes dentro en este momento.",
+      "backButton": "Volver al escáner",
+      "enteredAt": "Entró a las"
     }
+  },
+  "selectRole": {
+    "title": "Elegí cómo continuar",
+    "body": "Tu cuenta tiene más de un rol o comunidad. Elegí con cuál querés continuar.",
+    "roleOrganizationAdmin": "Administrador(a)",
+    "roleResident": "Residente",
+    "roleSecurityGuard": "Guardia de seguridad",
+    "continueButton": "Continuar"
+  },
+  "errors": {
+    "AUTH_INVALID_CREDENTIALS": "Correo o contraseña incorrectos.",
+    "AUTH_ACCOUNT_DISABLED": "Esta cuenta está deshabilitada.",
+    "AUTH_UNAUTHENTICATED": "Tu sesión expiró. Iniciá sesión de nuevo.",
+    "AUTH_SESSION_REVOKED": "Tu sesión fue cerrada. Iniciá sesión de nuevo.",
+    "AUTH_REFRESH_TOKEN_INVALID": "Tu sesión ya no es válida. Iniciá sesión de nuevo.",
+    "AUTH_REFRESH_TOKEN_REUSE_DETECTED": "Tu sesión ya no es válida. Iniciá sesión de nuevo.",
+    "AUTH_RATE_LIMITED": "Demasiados intentos. Esperá unos minutos e intentá de nuevo.",
+    "AUTH_ORIGIN_MISMATCH": "No pudimos verificar tu solicitud. Intentá de nuevo.",
+    "AUTH_ACTIVATION_TOKEN_INVALID": "Este enlace de activación no es válido o ya expiró.",
+    "FORBIDDEN_ROLE": "No tenés permiso para realizar esta acción.",
+    "FORBIDDEN_TENANT": "No tenés permiso para acceder a esta comunidad.",
+    "FORBIDDEN_GATE": "No tenés permiso para usar esta entrada.",
+    "VALIDATION_ERROR": "Revisá los datos ingresados e intentá de nuevo.",
+    "NOT_FOUND": "No encontramos lo que buscabas.",
+    "CONFLICT": "Esta acción ya no se puede completar; el estado cambió.",
+    "INVITATION_POLICY_VIOLATION": "Esta invitación no cumple con la política de la comunidad.",
+    "INVITATION_REGISTRATION_INVALID": "Este pase ya no es válido.",
+    "VISITOR_REGISTRATION_POLICY_VIOLATION": "El registro no cumple con los requisitos de la comunidad.",
+    "INTERNAL_ERROR": "No pudimos completar la acción. Intentá de nuevo.",
+    "default": "No pudimos completar la acción. Intentá de nuevo."
+  },
+  "install": {
+    "buttonLabel": "Agregar a pantalla de inicio",
+    "modalTitle": "Agregar a pantalla de inicio",
+    "iosInstructions": "Tocá el botón Compartir en Safari y luego elegí \"Agregar a pantalla de inicio\".",
+    "androidInstructions": "Abrí el menú del navegador (⋮) y elegí \"Instalar aplicación\" o \"Agregar a pantalla de inicio\".",
+    "closeButton": "Entendido"
   }
 }

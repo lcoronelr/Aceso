@@ -8,7 +8,7 @@ import type {
   InvitationEffectiveStatus,
 } from '@acceso/types';
 import { revokeAccessPass, revokeInvitation } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
 import { ConfirmDialog } from './ConfirmDialog';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -124,7 +124,7 @@ export function InvitationDetailCard({
       const updated = await revokeInvitation(invitation.id);
       onRevoked(updated);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setConfirmOpen(false);
     }
@@ -136,7 +136,7 @@ export function InvitationDetailCard({
       const updatedPass = await revokeAccessPass(invitation.id);
       onRevoked({ ...invitation, accessPass: updatedPass });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setConfirmPassRevokeOpen(false);
     }

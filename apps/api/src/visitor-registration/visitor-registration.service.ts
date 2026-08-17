@@ -10,6 +10,7 @@ import type {
 import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   RegistrationPolicyViolationException,
   RegistrationTokenInvalidException,
@@ -31,6 +32,7 @@ export class VisitorRegistrationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -167,6 +169,13 @@ export class VisitorRegistrationService {
       metadata: { consentType: 'DATA_PROCESSING', policyVersion: CONSENT_POLICY_VERSION },
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
+    });
+
+    await this.notifications.queueAndDispatch({
+      organizationId: invitation.organizationId,
+      recipientUserId: invitation.createdByUserId,
+      type: 'VISITOR_REGISTERED',
+      payload: { visitorName: body.fullName, unitLabel: invitation.unit.displayName },
     });
 
     return {

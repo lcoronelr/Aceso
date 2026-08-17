@@ -134,7 +134,7 @@ Phase 6), by contrast, all require a Bearer session — a guard is always
 an authenticated, provisioned `User`; the token in the request body is
 the _visitor's_ credential (the pass), not the guard's.
 
-### Implemented endpoints (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6)
+### Implemented endpoints (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7)
 
 | Method   | Path                                                                          | Auth                                                                              | Notes                                                                                                                                                                           |
 | -------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -180,7 +180,20 @@ the _visitor's_ credential (the pass), not the guard's.
 | `POST`   | `/api/v1/security/gates/:gateId/entries`                                      | Bearer, `SECURITY_GUARD` assigned to `gateId`, rate-limited (60/5 min per guard)  | Atomic, idempotent redemption. Always `200`/`201` with a `decision` field (not a thrown error) for ordinary denials. Audits `ENTRY_CONFIRMED`/`ENTRY_DENIED`.                   |
 | `POST`   | `/api/v1/security/gates/:gateId/exits`                                        | Bearer, `SECURITY_GUARD` assigned to `gateId`, rate-limited (60/5 min per guard)  | Never touches `useCount`/`status`. Idempotent on a retried key; `NOT_INSIDE` if the visitor isn't recorded as inside. Audits `EXIT_CONFIRMED`.                                  |
 | `GET`    | `/api/v1/organizations/:organizationId/access`                                | Bearer, `ORGANIZATION_ADMIN`                                                      | Paginated, tenant-scoped access log; filters: `gateId`, `eventType`, `unitId`, `search` (visitor name), `from`/`to`.                                                            |
-| `GET`    | `/api/v1/organizations/:organizationId/access/current`                        | Bearer, `ORGANIZATION_ADMIN`                                                      | Visitors currently inside, derived from event history — never client-trusted state.                                                                                             |
+| `GET`    | `/api/v1/organizations/:organizationId/access/current`                        | Bearer, `ORGANIZATION_ADMIN`                                                      | Visitors currently inside, derived from event history (`DISTINCT ON`, correct beyond 500 events as of Phase 7) — never client-trusted state.                                    |
+| `GET`    | `/api/v1/security/gates/:gateId/current-visitors`                             | Bearer, `SECURITY_GUARD` assigned to `gateId`                                     | Phase 7. Lightweight guard-facing "currently inside" list, scoped to the guard's own organization via the same `GuardGateAssignment` check as scan/entries/exits.               |
+| `GET`    | `/api/v1/organizations/:organizationId/dashboard`                             | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Operational counts only (units, residents, gates, guards, active invitations, visitors currently inside, entries/denials today) — no row-level data.                   |
+| `GET`    | `/api/v1/organizations/:organizationId/settings`                              | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. General organization settings (name, timezone, contact, logo).                                                                                                         |
+| `PATCH`  | `/api/v1/organizations/:organizationId/settings`                              | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Never accepts `id` or platform-level fields. Audits `ORGANIZATION_SETTINGS_UPDATED` with a changed-field diff.                                                         |
+| `GET`    | `/api/v1/organizations/:organizationId/policy`                                | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Returns documented defaults if no `OrganizationPolicy` row exists yet.                                                                                                 |
+| `PATCH`  | `/api/v1/organizations/:organizationId/policy`                                | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Bounded validation per field (e.g. `maxInvitationDurationHours` ∈ [1,168]). Forward-only — never retroactive. Audits `ORGANIZATION_POLICY_UPDATED` with a diff.        |
+| `GET`    | `/api/v1/organizations/:organizationId/audit`                                 | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Paginated, tenant-scoped audit trail; optional `action` filter. Never exposes platform-wide (`organizationId: null`) events.                                           |
+| `GET`    | `/api/v1/me/notifications`                                                    | Bearer, any role                                                                  | Phase 7. Caller's own `IN_APP` notifications only. Paginated; `unreadOnly`.                                                                                                     |
+| `GET`    | `/api/v1/me/notifications/unread-count`                                       | Bearer, any role                                                                  | Phase 7. `{ count }`.                                                                                                                                                           |
+| `POST`   | `/api/v1/me/notifications/:id/read`                                           | Bearer, any role                                                                  | Phase 7. 404 (not 403) if the notification isn't the caller's own — no cross-user enumeration signal.                                                                           |
+| `POST`   | `/api/v1/me/notifications/read-all`                                           | Bearer, any role                                                                  | Phase 7. Marks every unread `IN_APP` notification read.                                                                                                                         |
+| `GET`    | `/api/v1/me/notifications/preferences`                                        | Bearer, any role                                                                  | Phase 7. Returns documented defaults if no `NotificationPreference` row exists yet.                                                                                             |
+| `PATCH`  | `/api/v1/me/notifications/preferences`                                        | Bearer, any role                                                                  | Phase 7. One row per user, not per organization.                                                                                                                                |
 
 Provisioning responses (`POST .../residents`, `POST .../guards`) include
 an `activation` object with `activationUrl` **only** when
@@ -444,7 +457,13 @@ doesn't collect. `FORBIDDEN_GATE` (HTTP 403) is used across every
 `GuardGateAssignment` for that gate — a wrong gate, a different
 organization's gate, a deactivated assignment/gate/membership, and a
 non-guard caller (resident, org admin, platform super admin) are all
-collapsed into this same code; see
+collapsed into this same code. No error code was added in Phase 7 —
+`getErrorMessage()` (`apps/web/src/lib/error-messages.ts`) is a
+frontend-only addition that maps this same finite `ErrorCode` set to a
+natural-language message per locale, so `error.message` (English, written
+for logs/developers) is never shown directly to a user — see
+[security.md "Error experience"](./security.md#error-experience-phase-7).
+See
 [security.md "Guard authorization"](./security.md#guard-authorization).
 Note that most gate-security _outcomes_ — `DENIED`, `INVALID`,
 `WRONG_ORGANIZATION`, `NOT_INSIDE` — are **not** error codes at all:

@@ -1,0 +1,54 @@
+import { z } from 'zod';
+
+/**
+ * Validated against the runtime's actual IANA timezone database rather
+ * than a hard-coded list, so it stays correct as the database updates —
+ * see Organization.timezone's doc comment in schema.prisma. Changing this
+ * value only changes interpretation/display of future local-time input;
+ * it never rewrites already-stored UTC instants (see
+ * OrganizationsService.updateSettings).
+ */
+export const ianaTimezoneSchema = z.string().refine(
+  (value) => {
+    try {
+      return Intl.supportedValuesOf('timeZone').includes(value);
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Must be a valid IANA timezone identifier (e.g. America/Managua).' },
+);
+
+export const updateOrganizationSettingsSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    timezone: ianaTimezoneSchema.optional(),
+    contactEmail: z.string().trim().email().max(254).nullable().optional(),
+    contactPhone: z.string().trim().min(1).max(32).nullable().optional(),
+    logoUrl: z.string().trim().url().max(2048).nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'No fields to update.' });
+
+export type UpdateOrganizationSettingsRequest = z.infer<typeof updateOrganizationSettingsSchema>;
+
+/**
+ * Boundaries chosen to keep every field operationally meaningful — never
+ * 0 (would make the feature unusable) and never unbounded (an admin
+ * fat-fingering 999999 shouldn't be able to create passes valid for
+ * decades). See docs/security.md "Policy change safety."
+ */
+export const updateOrganizationPolicySchema = z
+  .object({
+    maxInvitationDurationHours: z.number().int().min(1).max(168).optional(),
+    maxFutureInvitationDays: z.number().int().min(1).max(90).optional(),
+    allowResidentVehiclePlate: z.boolean().optional(),
+    allowDayPass: z.boolean().optional(),
+    maxActiveInvitationsPerResident: z.number().int().min(1).max(200).optional(),
+    requireVisitorDocument: z.boolean().optional(),
+    requireVisitorDateOfBirth: z.boolean().optional(),
+    requireVisitorPhone: z.boolean().optional(),
+    requireGateIdentityCheck: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'No fields to update.' });
+
+export type UpdateOrganizationPolicyRequest = z.infer<typeof updateOrganizationPolicySchema>;

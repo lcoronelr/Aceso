@@ -230,10 +230,15 @@ anywhere in the query — and is covered by the same integration tests as
 every other entry-confirmation path. See
 [security.md "Entry transaction & concurrency"](./security.md#entry-transaction--concurrency)
 for the full statement and why it's the one deliberate exception to
-"Prisma's query builder, not raw SQL."
+"Prisma's query builder, not raw SQL." **As of Phase 7**, a second
+narrowly-scoped, fully-parameterized raw statement exists —
+`AccessService.currentVisitors`'s `DISTINCT ON ("accessPassId")` query,
+needed because Prisma's query builder has no `DISTINCT ON` equivalent.
+Same discipline: `Prisma.sql` tagged template, only `${organizationId}`
+interpolated, no string concatenation.
 **Residual risk:** minimal, contingent on never introducing _unparameterized_
 raw SQL — enforced by code review discipline and this document's
-explicit callout of the one existing exception, so any future raw SQL
+explicit callout of both existing exceptions, so any future raw SQL
 addition is a deliberate, reviewed decision rather than a quiet
 accumulation.
 
@@ -257,10 +262,12 @@ endpoint authenticated via ambient cookie rather than an `Authorization`
 header, the classic CSRF shape) additionally requires
 `@RequireTrustedOrigin()` (`OriginCheckGuard`), rejecting the request
 unless its `Origin`/`Referer` matches the configured `APP_URL`; strict
-CORS configuration (`app.enableCors({ origin: env.APP_URL, credentials:
-true })`). Every other mutating endpoint authenticates via the
-`Authorization` header, which a cross-site request cannot forge. See
-[security.md](./security.md#csrf).
+CORS configuration — **as of Phase 7**, `origin: [env.APP_URL,
+...ADDITIONAL_CORS_ORIGINS]`, still never a wildcard even when a second
+origin is configured for a multi-domain deployment (see
+[security.md "CORS"](./security.md#cors-phase-7)). Every other mutating
+endpoint authenticates via the `Authorization` header, which a cross-site
+request cannot forge. See [security.md](./security.md#csrf).
 **Residual risk:** low; contingent on every future cookie-authenticated
 endpoint remembering to apply the same Origin check — not automatic for
 a newly added route.
@@ -279,13 +286,28 @@ MVP scope; tracked as a Phase 9+ hardening item if document upload ships.
 ## 16. Admin misuse
 
 **Impact:** an Organization Admin or Platform Super Admin accesses
-resident/visitor data beyond operational need.
+resident/visitor data beyond operational need, or silently weakens the
+organization's own security posture (e.g. disabling the gate identity
+check, or drastically loosening invitation limits) without accountability.
 **Mitigation:** all sensitive-data access by super admins is audited
 (`AuditEvent`); organization admins are scoped to their own organization
-only; least-privilege role design.
+only; least-privilege role design. **As of Phase 7**, every
+`/admin/settings` change (general organization settings and every
+`OrganizationPolicy` field, including `requireGateIdentityCheck`) is
+audited with a before/after diff of exactly which fields changed
+(`ORGANIZATION_SETTINGS_UPDATED`/`ORGANIZATION_POLICY_UPDATED` — see
+[security.md](./security.md#logging-and-pii)), visible to that
+organization's own admins via `/admin/audit`. Boundary validation
+(`updateOrganizationPolicySchema`) additionally prevents an admin from
+setting a value so extreme it stops being an operational choice and
+starts being a functional break — e.g. `maxInvitationDurationHours` is
+bounded to [1, 168], not [1, unbounded].
 **Residual risk:** privileged roles retain legitimate broad access within
-their scope by necessity; audit logging supports detection and
-accountability rather than prevention.
+their scope by necessity, including the ability to weaken their own
+organization's security policy (e.g. turning off the gate identity
+check) — audit logging supports detection and accountability rather than
+prevention of an admin's own authorized choices for their own
+organization.
 
 ## 17. Database leak / breach
 
@@ -305,6 +327,28 @@ data (names, phone numbers, dates of birth where collected) — bounded by
 data minimization policy and retention windows, not eliminated by
 hashing/encryption alone for data the application must read in normal
 operation.
+
+## 18. Notification cross-tenant/cross-user disclosure (Phase 7)
+
+**Impact:** a resident reads another resident's notification (visitor
+name, gate, timestamp — not highly sensitive individually, but still
+another household's visitor activity), or a queued notification's
+`payload` accidentally contains something more sensitive than intended.
+**Mitigation:** every `NotificationsService` query filters by
+`recipientUserId: <the authenticated caller's own id>` at the database
+level — there is no code path that accepts a caller-supplied user id for
+notification list/read/preferences endpoints, so guessing another
+notification's id yields 404, not another user's data (verified by a
+dedicated integration test, "cannot mark another user notification as
+read"). `payload` is populated only from small, structured, pre-approved
+fields (visitor first name, gate name, unit label, timestamp) at the
+exact call sites that queue a notification — never a raw request body,
+never a full document number, never a token. See
+[security.md "Notification reliability"](./security.md#notification-reliability-phase-7).
+**Residual risk:** low; contingent on future notification types continuing
+to construct `payload` explicitly field-by-field rather than passing
+through an object built elsewhere in the call stack, which could
+accidentally widen what ends up in a payload.
 
 ## Explicitly future / not yet mitigated
 

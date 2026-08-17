@@ -1,9 +1,55 @@
 import type { NextConfig } from 'next';
 
+// Evaluated when the Next.js server process starts (this is 'standalone'
+// output, not a static export), so this reads the real runtime API_URL,
+// not a build-time placeholder.
+const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').origin;
+
+/**
+ * Deliberately permits 'unsafe-inline' for script-src/style-src: Next.js
+ * App Router injects inline hydration data and Tailwind's runtime style
+ * tags without a nonce wired through middleware. A nonce-based CSP would
+ * be strictly tighter but requires request-level middleware this app
+ * doesn't have yet — documented as a Phase 8+ hardening candidate in
+ * docs/security.md "Security headers," not silently accepted.
+ *
+ * worker-src 'self' is required for the qr-scanner Web Worker
+ * (/qr-scanner-worker.min.js, same-origin static asset — see
+ * scripts/copy-qr-scanner-worker.mjs); connect-src includes the API
+ * origin so fetch()/XHR calls to it aren't blocked. Permissions-Policy
+ * explicitly ALLOWS camera for same-origin (the QR scanner's whole
+ * reason for existing) while still denying it to any embedded
+ * cross-origin frame.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src 'self' ${apiOrigin}`,
+  "worker-src 'self' blob:",
+  "media-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+const securityHeaders = [
+  { key: 'Content-Security-Policy', value: CSP },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@acceso/ui', '@acceso/types'],
   output: 'standalone',
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
 };
 
 export default nextConfig;

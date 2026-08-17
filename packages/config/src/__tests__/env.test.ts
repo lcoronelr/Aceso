@@ -50,4 +50,54 @@ describe('loadEnv', () => {
 
     expect(second).toBe(first);
   });
+
+  describe('production safety', () => {
+    const validProdEnv = {
+      ...validEnv,
+      NODE_ENV: 'production',
+      SESSION_SECRET: 'kJ8n2Qz7wX4mR9tY6pL3vB1cF5hA0sD8',
+      IDENTITY_HASH_SECRET: 'zP6mK3wQ9xL2vN7tR4hY8cF1sD5bJ0gA',
+      APP_URL: 'https://app.example.com',
+      API_URL: 'https://api.example.com',
+    };
+
+    it('accepts a real-looking production configuration', () => {
+      expect(() => loadEnv(validProdEnv as NodeJS.ProcessEnv)).not.toThrow();
+    });
+
+    it('rejects a low-entropy SESSION_SECRET in production', () => {
+      expect(() =>
+        loadEnv({ ...validProdEnv, SESSION_SECRET: 'a'.repeat(32) } as NodeJS.ProcessEnv),
+      ).toThrow(/SESSION_SECRET/);
+    });
+
+    it('rejects a placeholder-shaped IDENTITY_HASH_SECRET in production', () => {
+      expect(() =>
+        loadEnv({
+          ...validProdEnv,
+          IDENTITY_HASH_SECRET: 'changeme-changeme-changeme-changeme',
+        } as NodeJS.ProcessEnv),
+      ).toThrow(/IDENTITY_HASH_SECRET/);
+    });
+
+    it('rejects an insecure http APP_URL in production', () => {
+      expect(() =>
+        loadEnv({ ...validProdEnv, APP_URL: 'http://app.example.com' } as NodeJS.ProcessEnv),
+      ).toThrow(/APP_URL/);
+    });
+
+    it('rejects an insecure http API_URL in staging', () => {
+      expect(() =>
+        loadEnv({
+          ...validProdEnv,
+          NODE_ENV: 'staging',
+          API_URL: 'http://api.example.com',
+        } as NodeJS.ProcessEnv),
+      ).toThrow(/API_URL/);
+    });
+
+    it('allows weak secrets and http URLs in development', () => {
+      expect(() => loadEnv(validEnv as NodeJS.ProcessEnv)).not.toThrow();
+    });
+  });
 });

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@acceso/ui';
 import { activateAccount } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { FormField, inputClassName } from '@/components/FormField';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -44,7 +44,7 @@ function ActivateForm({ onSuccessChange }: { onSuccessChange: (success: boolean)
       setSuccess(true);
       onSuccessChange(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : dictionary.auth.activateError);
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

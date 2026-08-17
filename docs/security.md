@@ -718,14 +718,32 @@ document field at all).
 
 `GET /organizations/:organizationId/access/current` derives "who's
 inside right now" from event history — see
-[database.md](./database.md#accessevent--implemented-phase-6) — over a
-bounded recent-movement window (the most recent 500 org-wide `ENTRY`/
-`EXIT` events), grouped by `accessPassId` in application code rather
-than a `DISTINCT ON` query. This is a deliberate, documented MVP
-simplification: correctness only holds within that window (a visitor
-whose last movement predates it without ever exiting is a pathological
-edge case this endpoint doesn't handle), traded off against avoiding an
-unbounded full-table scan — not a silently-ignored gap.
+[database.md](./database.md#accessevent--implemented-phase-6). **As of
+Phase 7**, this is a `DISTINCT ON ("accessPassId")` raw SQL query (the
+same narrowly-scoped, fully-parameterized `Prisma.sql` pattern as the
+atomic entry-redemption `UPDATE` — Prisma's query builder has no
+`DISTINCT ON` equivalent), correct regardless of how much history the
+organization has accumulated: it takes each pass's single most recent
+`ENTRY`/`EXIT` row, then keeps the ones whose latest movement was an
+`ENTRY`. Backed by the `[organizationId, accessPassId, occurredAt]` index
+(`schema.prisma`), so Postgres satisfies it with an index scan whose cost
+tracks the number of distinct passes that have ever moved, not total
+event volume. This replaces the Phase 6 implementation, which derived the
+same answer from only the most recent 500 org-wide movements in
+application code — a documented-but-real limitation that silently lost
+track of any visitor whose last movement predated that window. A
+dedicated integration test (`access-log.e2e-spec.ts`, "remains correct
+with more than 500 historical access events") manufactures 520+
+more-recent "noise" events after the real visitor's entry and confirms
+the real visitor still appears — proving the fix, not just asserting it.
+
+The guard portal's own lightweight "Actualmente dentro" view
+(`GET /security/gates/:gateId/current-visitors`, Phase 7) reuses this
+exact same `AccessService.currentVisitors` implementation — reached only
+through a proven `GuardGateAssignment` (via `GuardGateAccessResolver`,
+the same guard-authorization path every other security endpoint uses),
+and scoped to the guard's own organization, never the full admin
+access-log/audit capability.
 
 ## Time handling
 
@@ -942,6 +960,104 @@ here than almost anywhere else in the system: many guards on the same
 gate's local network (or the same guardhouse Wi-Fi) is the _normal_
 operating condition, not an edge case.
 
+## CORS (Phase 7)
+
+`apps/api/src/main.ts` calls `app.enableCors({ origin: allowedOrigins,
+credentials: true })`, where `allowedOrigins` is `APP_URL` plus whatever
+`ADDITIONAL_CORS_ORIGINS` (a comma-separated env var, optional) supplies.
+**Never a wildcard** — a credentialed CORS response (this API always sets
+`credentials: true` so the browser sends the refresh cookie) combined with
+`origin: '*'` would let any website read authenticated responses on a
+victim's behalf, which is why the library-level wildcard shortcut is never
+used here regardless of how many origins end up allowed. The common
+single-frontend topology needs no `ADDITIONAL_CORS_ORIGINS` at all —
+`APP_URL` alone is the allowlist. See docs/deployment.md "Staging
+deployment preparation" for when a second origin (e.g. a staging preview
+domain sharing one API) is legitimate.
+
+## Security headers (Phase 7)
+
+The API applies `helmet()` (`crossOriginResourcePolicy: 'cross-origin'`,
+since the web app is a different origin/port and would otherwise be
+blocked by the default `same-origin` CORP independently of the CORS
+headers above) — this API only ever returns JSON, so helmet's default CSP
+(`default-src 'self'`) is harmless and has no bearing on camera access,
+which is governed entirely by the _web app's_ own headers.
+
+The web app (`apps/web/next.config.ts`) sets its own CSP, explicitly
+allowing what the QR scanner and API calls need:
+`connect-src 'self' <api-origin>` (fetch/XHR to the API),
+`worker-src 'self' blob:` (the `qr-scanner` library's Web Worker, served
+as a same-origin static asset — see docs/architecture.md "Camera QR
+scanner"), and a `Permissions-Policy` of `camera=(self)` — explicitly
+**granting** same-origin camera access (the scanner's entire reason for
+existing) while denying it to any embedded cross-origin frame. `script-src`
+and `style-src` include `'unsafe-inline'`: Next.js App Router injects
+inline hydration data and Tailwind runtime styles without a nonce wired
+through middleware, and this app has no such middleware yet. A
+nonce-based CSP would be strictly tighter and is a reasonable Phase 8+
+hardening candidate — noted here as a known, accepted gap, not silently
+missing.
+
+## Cookies (Phase 7 review)
+
+No change from Phase 2's original design — re-verified, not re-built.
+The refresh-token cookie (`apps/api/src/auth/auth.controller.ts`) is set
+`HttpOnly` (never readable by JavaScript, defeating XSS-based theft),
+`SameSite=Strict` (never attached to a cross-site request — the strongest
+CSRF mitigation available, safe here because the web app and API always
+operate in a same-site relationship for this cookie's purposes — see
+"CSRF" above for the additional Origin-check defense in depth), `Secure`
+whenever `NODE_ENV=production` (insecure — i.e. sent over plain HTTP — in
+local development only, where there is no HTTPS to require), and scoped
+to the narrow `REFRESH_COOKIE_PATH`, not site-wide. If a future deployment
+topology ever puts the web app and API on genuinely different sites (not
+just different subdomains/ports of the same registrable domain),
+`SameSite=Strict` would need to change — that has not happened and isn't
+planned; see docs/deployment.md "Staging deployment preparation" for the
+assumed topology.
+
+## Environment validation (Phase 7 hardening)
+
+Beyond Phase 2's "required variable, fails fast if missing" baseline
+(next section), `packages/config/src/env.ts` now runs a second validation
+pass — `checkProductionSafety`, applied only when `NODE_ENV` is
+`production` or `staging` — that additionally rejects:
+
+- A `SESSION_SECRET` or `IDENTITY_HASH_SECRET` that looks like a
+  placeholder (`changeme`, `secret`, `password`, `test`, `example`, a
+  string of one repeated character, or anything with fewer than 8 distinct
+  characters) rather than real `openssl rand -base64 32` output.
+- An `APP_URL` or `API_URL` that doesn't start with `https://` — see
+  docs/deployment.md "HTTPS requirement" for why this specifically matters
+  (camera access, secure cookies, PWA installability all depend on it).
+
+Local development (`NODE_ENV=development`, the default) is completely
+unaffected by either check — a developer's `.env` can use short secrets
+and `http://localhost` exactly as before. See
+`packages/config/src/__tests__/env.test.ts` for the exact boundary cases
+this enforces.
+
+## Structured logging (Phase 7)
+
+The API replaces Nest's default console logger with `JsonLogger`
+(`apps/api/src/common/logging/json-logger.ts`) — one JSON object per log
+line (`timestamp`, `level`, `message`, optional `context`/`trace`),
+filtered by the configured `LOG_LEVEL`, with every message passed through
+the same `redactSensitiveData` defensive pass `AuditService` already
+uses. `RequestLoggingMiddleware`
+(`apps/api/src/common/logging/request-logging.middleware.ts`) additionally
+emits one line per completed request — `requestId`, `method`, `route`
+(the route _pattern_, e.g. `/organizations/:organizationId/units`, never
+the resolved URL with real ids inline), `status`, `durationMs`, and, for
+authenticated requests, `userId`/`organizationId` (read from
+`request.authContext`/`request.membership`, both already populated by
+`JwtAuthGuard`/`OrganizationRolesGuard` by the time the response
+finishes). This line **never** includes headers, query strings, or
+request/response bodies — there is no second place for a token or
+document number to leak into logs beyond what the rest of this document
+already governs.
+
 ## Secrets management
 
 - No credential is ever committed to git. `.env.example` documents variable
@@ -956,6 +1072,9 @@ operating condition, not an edge case.
   deliberately **distinct** from `SESSION_SECRET` — a compromise of one
   should not automatically compromise the other) is required as of
   Phase 5 — see [Document data security](#document-data-security).
+- **As of Phase 7**, production/staging additionally reject
+  placeholder-shaped secrets and non-HTTPS URLs — see "Environment
+  validation" above.
 
 ## CSRF
 
@@ -986,7 +1105,9 @@ retention.
 - Every request gets a `requestId` (`RequestIdMiddleware` — reuses an
   inbound `X-Request-Id` header if present, otherwise generates one),
   echoed in the response header and in the standardized error envelope, so
-  a client-reported error can be correlated to server-side logs.
+  a client-reported error can be correlated to server-side logs. See
+  "Structured logging (Phase 7)" above for how that correlation actually
+  reaches a log line.
 - `redactSensitiveData` (`@acceso/security`) recursively strips any object
   key matching password/token/secret/authorization/cookie-like patterns
   before it reaches `AuditEvent.metadata` or an error-filter log line —
@@ -1025,7 +1146,16 @@ retention.
   `gateId`, `unitId`, and (for denials) the structured
   `AccessDecisionReason` — **never** the raw pass token, the guard's
   identity-check narrative beyond the enum value, or the visitor's
-  document number. `scan` (read-only, never mutates anything) is
+  document number. Added in Phase 7: `ORGANIZATION_SETTINGS_UPDATED` and
+  `ORGANIZATION_POLICY_UPDATED` (`actorType: 'USER'`, the admin who made
+  the change) — metadata is a changed-field diff (`{fieldName: {before,
+after}}`, only fields that actually changed), which is safe to store
+  directly since every General/Policy field is non-sensitive display or
+  configuration metadata, never a secret. Exposed read-only to the
+  organization's own admins via `GET /organizations/:organizationId/audit`
+  → `/admin/audit` (tenant-scoped by construction — see
+  `AuditService.list`'s doc comment — and never exposes platform-wide
+  events, i.e. rows with `organizationId: null`). `scan` (read-only, never mutates anything) is
   deliberately not audited, same rationale as token/pass _resolution_
   (both public GET endpoints), which is also not audited: a
   potentially-repeatedly-hit endpoint where the rate limiter is the
@@ -1040,14 +1170,214 @@ retention.
   request it's observing — losing an audit row is bad, a 500 on a
   successful login because the audit write hiccuped is worse.
 
+## Notification reliability (Phase 7)
+
+`NotificationsService.queueAndDispatch` (`apps/api/src/notifications/`)
+is called strictly **after** the triggering business transaction has
+already committed — the same placement as every `AuditService.record`
+call it sits next to in `VisitorRegistrationService.register`,
+`SecurityService.confirmEntry`/`confirmExit`, and
+`AccessPassesService.revokeForInvitation`. The entire method body is one
+try/catch that logs and swallows any failure rather than ever rethrowing,
+so a database hiccup while writing the outbox row, or a failing/slow email
+provider, can never turn an already-successful ENTRY/EXIT/registration
+response into a 500. Concretely: `ENTRY` transaction commits → (separate
+step) `Notification` row(s) created → (separate step) delivery attempted
+per channel. `IN_APP` "delivery" is just the row becoming visible via
+`GET /me/notifications` — no external step, so it can't fail the way
+`EMAIL` delivery can. `EMAIL` delivery failure marks that one row `FAILED`
+with a `failureCode` and moves on; it never affects the `IN_APP` row for
+the same event, and never affects the access-control response already
+sent to the guard. Verified by a dedicated integration test
+(`notifications.e2e-spec.ts`, "reliability") that makes the email provider
+throw and asserts the entry confirmation still succeeds and the
+`AccessEvent` still exists.
+
+Not yet built: a decoupled background worker (BullMQ, per
+docs/architecture.md's original technology stack). Dispatch today runs
+synchronously-but-isolated within the same request that triggered it —
+correct and simple at pilot scale (one condominium, sub-second in-process
+dispatch), and the "queue write, then separately attempt delivery"
+structure is already the right shape to move onto a real queue later
+without changing any call site.
+
+## Policy change safety (Phase 7)
+
+`OrganizationSettingsService.updatePolicy` upserts `OrganizationPolicy`
+directly — no versioning, no retroactive reapplication. Every consumer of
+policy (`InvitationsService`, `VisitorRegistrationService`,
+`SecurityService`) reads it once, at the moment of the action being
+validated (creating an invitation, registering a visitor, checking
+whether identity verification is required at the gate) — never re-reads
+it against an already-existing `Invitation`/`AccessPass` row. Concretely:
+disabling `allowDayPass` after a `DAY_PASS` invitation has already been
+issued does not invalidate that invitation or its resulting `AccessPass`
+— it only prevents a _new_ `DAY_PASS` invitation from being created going
+forward. Verified by a dedicated integration test
+(`organization-settings.e2e-spec.ts`, "does not retroactively invalidate
+an already-issued DAY_PASS"). The same reasoning applies symmetrically to
+every other policy field — `requireGateIdentityCheck`,
+`maxInvitationDurationHours`, and so on all govern future actions only.
+
+## Scanner hardening (Phase 7 review)
+
+`CameraQrScanner` (`apps/web/src/components/CameraQrScanner.tsx`) was
+reviewed against the full Phase 7 hardening checklist:
+
+- **`getUserMedia` lifecycle**: acquired in a `useEffect`, released
+  (`scanner.stop()` + `scanner.destroy()`) in that effect's cleanup —
+  fires on unmount (navigating away from `/security`) and before every
+  re-run of the effect (retry).
+- **Rear camera preference**: `preferredCamera: 'environment'`.
+- **Camera stopped after successful decode**: the decode callback calls
+  `scanner.stop()` synchronously, before invoking the parent's `onDecode`
+  — a code that remains in frame cannot fire the callback twice while the
+  parent is still processing the first result (debounce by construction,
+  not a timer).
+- **Permission-denied / no-camera states**: distinct `denied` and
+  `unavailable` UI states, both reachable and both tested manually.
+- **Retry**: the `denied` state's retry button increments an `attempt`
+  counter that's in the setup effect's dependency array, forcing a clean
+  re-acquisition attempt.
+- **HTTPS requirement**: documented in docs/deployment.md — `getUserMedia`
+  is a secure-context-only API; this is a browser platform requirement,
+  not something application code can work around.
+
+**A real bug found and fixed during this review**: the effect's
+dependency array previously included `onDecode` itself — a fresh inline
+closure passed from `security/page.tsx` on every parent render — which
+meant the camera would stop and restart (a visible flicker, and a real
+risk of missing a scan during the restart window) on _any_ unrelated
+parent re-render while actively scanning, not just on an intentional
+retry. Fixed via an `onDecodeRef` that the decode callback reads through,
+removing `onDecode` from the dependency array entirely — see the
+component's own doc comments for the exact mechanism.
+
+**Real-device status**: **NOT VERIFIED ON PHYSICAL DEVICE.** Verified via
+desktop Chromium (camera present) and Playwright with manual token entry
+(camera hardware is not emulated in CI or locally). iPhone Safari and
+Android Chrome camera behavior — including any platform-specific
+`getUserMedia` quirks — has not been tested on real hardware. This is a
+pilot blocker; see docs/pilot-checklist.md "Device testing." Do not treat
+this component as field-verified until that testing happens.
+
+## First-run role routing (Phase 7)
+
+A user with more than one active `OrganizationMembership` that resolves
+to more than one distinct (role, organization) combination — e.g.
+`ORGANIZATION_ADMIN` in one condominium and `RESIDENT` in another, or
+`ORGANIZATION_ADMIN` in two different condominiums — is never silently
+routed to whichever membership was encountered first (a real risk in the
+original Phase 2–6 login code, which used `admin > resident > guard`
+priority order and `Array.find()`'s first-match semantics for which
+_organization_ to treat as "the" admin org). `AuthProvider`
+(`apps/web/src/lib/auth-context.tsx`) computes the full distinct set via
+`distinctContexts()`; when it contains more than one entry, both the
+login page and every portal layout's route guard redirect to
+`/select-role` — an explicit chooser listing every (role, organization
+name) combination — instead of guessing. The choice is remembered
+(`sessionStorage`, validated against the user's _current_ memberships on
+every load so a stale selection from a previous login is never trusted)
+so the user isn't asked again until they log out. The common
+single-membership case is entirely unaffected — it never touches
+`sessionStorage` or shows the chooser, since there is nothing ambiguous to
+resolve.
+
+## Error experience (Phase 7)
+
+The API's error envelope (`{error: {code, message, requestId}}`, see
+docs/api.md) already never leaks a stack trace, a Prisma error, a database
+name, or a Redis detail to the client — `AllExceptionsFilter` guarantees
+that for anything that isn't an explicitly-thrown, deliberately-worded
+`AppException`. What Phase 7 adds is on the **frontend**: the raw
+`error.message` string the API returns is written in English, for
+logs/developers, not for a Spanish-speaking resident or guard.
+`getErrorMessage()` (`apps/web/src/lib/error-messages.ts`) maps every
+`ErrorCode` the API can return to a natural Spanish (or English, depending
+on locale) sentence via `dictionary.errors` — e.g. `FORBIDDEN_GATE` →
+"No tenés permiso para usar esta entrada.",
+`INVITATION_REGISTRATION_INVALID` → "Este pase ya no es válido.",
+`AUTH_RATE_LIMITED` → "Demasiados intentos. Esperá unos minutos e intentá
+de nuevo." Applied at every user-facing `catch` block that previously
+displayed the raw backend message directly (11 call sites across the
+resident, admin, security, and public-invitation/pass screens). An
+unrecognized code or a network-level failure (no `ApiError` at all) falls
+back to a generic "no pudimos completar la acción" message — never a raw
+`fetch` rejection or `undefined`.
+
+## Incident response basics (Phase 7)
+
+Basic pilot-scale procedures — not a formal incident-response program,
+which is out of scope for this codebase to define. See
+docs/pilot-checklist.md for the operational checklist these support.
+
+- **Lost/stolen guard device**: the guard's own password should be
+  changed immediately (any admin can prompt this via re-provisioning), and
+  their sessions revoked via "logout all devices" (existing Phase 2
+  capability, reachable today only via the API — a dedicated admin UI
+  button is a reasonable near-term addition). A lost device does not by
+  itself expose any visitor's AccessPass token — the scanner never
+  displays or stores raw pass tokens, only server-validated decisions.
+- **Compromised resident account**: change the password, revoke sessions
+  (same mechanism as above), and review that resident's recent
+  `AccessEvent`/`AuditEvent` history via `/admin/access` and `/admin/audit`
+  for any invitations/passes created that shouldn't have been. Revoke any
+  still-`ACTIVE` `AccessPass` the resident issued that looks suspicious.
+- **Suspected leaked QR (photographed/forwarded pass)**: revoke the
+  specific `AccessPass` immediately (resident self-service, or have an
+  admin do it) — revocation is checked on every scan/confirm from that
+  moment forward. This is exactly the QR-screenshot threat
+  docs/threat-model.md already designs for; revocation is the intended
+  mitigation, not a special-case response.
+- **Database outage**: the API's `/health/ready` reports not-ready; guard
+  scanning, resident invitation creation, and everything else that touches
+  Postgres stops working. There is no offline/degraded mode (explicitly
+  out of scope for this phase and the product generally so far — see
+  MASTER_SPEC.md "Offline / degraded mode"). Guards fall back to a fully
+  manual, paper-based process until service is restored — this must be
+  communicated to pilot guard staff in advance, not discovered live.
+- **Redis outage**: rate limiting fails closed or open depending on the
+  specific failure mode of the Redis client library in use; sessions
+  backed by JWT access tokens keep working until they expire, but refresh
+  and new logins may degrade. Treat as a P1 requiring prompt restoration,
+  same urgency as a database outage for practical purposes during a pilot.
+- **Internet outage at the gate**: the guard portal requires connectivity
+  (no offline mode — see above). Same manual-fallback guidance as a
+  database outage applies from the guard's perspective, even though the
+  root cause differs.
+- **Incorrect entry (guard error, wrong visitor admitted)**: there is no
+  "undo" for an `AccessEvent` — it is intentionally append-only (see
+  docs/database.md "AccessEvent"). Record what happened as a new manual
+  note to the admin/resident directly (outside the system, for now); a
+  structured "correction event" mechanism is a reasonable future addition
+  if this proves to be a frequent need, not something to retrofit
+  speculatively now.
+- **Visitor dispute** (e.g. visitor claims they were wrongly denied): the
+  full decision trail is already in `AccessEvent.decisionReason` and the
+  correlated `AuditEvent` — sufficient to reconstruct exactly what the
+  server decided and why, without needing to trust anyone's memory of the
+  interaction.
+
 ## Privacy and retention
 
-- Each organization configures retention windows (e.g. access records vs.
-  ID images vs. expired tokens) via `DataRetentionRecord`.
-- Scheduled jobs (BullMQ) purge/anonymize data past its retention window,
-  while preserving what security/audit requirements still need.
-- The application does not render legal conclusions to users; local legal
-  review is required before production launch (see
+- **Current state (Phase 7): no `DataRetentionRecord` model or scheduled
+  purge/anonymization job exists.** Visitor identity and `AccessEvent`
+  history are retained indefinitely today. This is an explicit,
+  documented gap, not an oversight — see MASTER_SPEC.md's "Privacy"
+  section, which describes organization-configurable retention windows
+  and scheduled cleanup jobs as intended future architecture. Building
+  that prematurely, before a pilot organization has actually decided what
+  retention period it needs (a legal/business decision, not primarily a
+  technical one), would risk deleting data a real deployment turns out to
+  need.
+- **What a pilot organization must decide before go-live**: how long
+  visitor access records should be retained, and whether/when to
+  anonymize or delete visitor identity data. Document this decision
+  explicitly (see docs/pilot-checklist.md "Data / privacy") rather than
+  leaving an unstated default.
+- The application does not render legal conclusions to users; local
+  (Nicaragua) legal review of data collection, retention, and deletion
+  practices is required before production launch (see
   [product.md](./product.md) and the README's legal/privacy section).
 
 ## Dependency and container security

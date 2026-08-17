@@ -17,18 +17,25 @@ const NAV_ITEMS = [
   { href: '/admin/guards', labelKey: 'guards' as const },
   { href: '/admin/gates', labelKey: 'gates' as const },
   { href: '/admin/access', labelKey: 'access' as const },
+  { href: '/admin/audit', labelKey: 'audit' as const },
+  { href: '/admin/settings', labelKey: 'settings' as const },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, adminOrganizationId, logout } = useAuth();
+  const { user, loading, adminOrganizationId, hasAmbiguousContext, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading && (!user || !adminOrganizationId)) {
+    if (loading || adminOrganizationId) return;
+    if (!user) {
+      router.replace('/login');
+    } else if (hasAmbiguousContext) {
+      router.replace('/select-role');
+    } else {
       router.replace('/login');
     }
-  }, [loading, user, adminOrganizationId, router]);
+  }, [loading, user, adminOrganizationId, hasAmbiguousContext, router]);
 
   if (loading || !user || !adminOrganizationId) {
     return (

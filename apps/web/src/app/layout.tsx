@@ -7,6 +7,17 @@ export const metadata: Metadata = {
   description:
     'Gestión digital de acceso de visitantes para condominios y comunidades residenciales.',
   manifest: '/manifest.json',
+  // iOS Safari ignores manifest.json's icons/display for "Add to Home
+  // Screen" — it needs these specifically. See docs/security.md "PWA
+  // pilot experience."
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Acceso',
+  },
+  icons: {
+    apple: '/icons/icon-192.png',
+  },
 };
 
 export const viewport: Viewport = {

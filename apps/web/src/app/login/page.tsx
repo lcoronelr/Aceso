@@ -3,11 +3,18 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@acceso/ui';
-import { useAuth } from '@/lib/auth-context';
+import type { MembershipSummaryDto } from '@acceso/types';
+import { distinctContexts, useAuth } from '@/lib/auth-context';
 import { FormField, inputClassName } from '@/components/FormField';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
+
+const ROLE_HOME: Record<MembershipSummaryDto['role'], string> = {
+  ORGANIZATION_ADMIN: '/admin',
+  RESIDENT: '/resident',
+  SECURITY_GUARD: '/security',
+};
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -23,10 +30,18 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login(email, password);
-      const isAdmin = user.memberships.some((m) => m.role === 'ORGANIZATION_ADMIN');
-      const isResident = user.memberships.some((m) => m.role === 'RESIDENT');
-      const isGuard = user.memberships.some((m) => m.role === 'SECURITY_GUARD');
-      router.push(isAdmin ? '/admin' : isResident ? '/resident' : isGuard ? '/security' : '/login');
+      // Multiple (role, organization) combinations are never resolved by
+      // guessing (e.g. "admin wins") — see docs/security.md "First-run
+      // role routing." Exactly one combination routes straight there;
+      // more than one goes to an explicit choice.
+      const contexts = distinctContexts(user.memberships);
+      if (contexts.length === 1) {
+        router.push(ROLE_HOME[contexts[0]!.role]);
+      } else if (contexts.length > 1) {
+        router.push('/select-role');
+      } else {
+        router.push('/login');
+      }
     } catch {
       setError(dictionary.auth.loginError);
     } finally {

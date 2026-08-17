@@ -131,4 +131,5 @@ export interface CurrentVisitorDto {
   gateName: string;
   enteredAt: string;
   passType: InvitationType;
+  vehiclePlate: string | null;
 }

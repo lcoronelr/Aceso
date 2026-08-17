@@ -13,7 +13,7 @@ import {
   removeResidentFromUnit,
   updateUnit,
 } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { Modal } from '@/components/Modal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FormField, inputClassName } from '@/components/FormField';
@@ -180,7 +180,7 @@ function EditUnitModal({
       await updateUnit(organizationId, unit.id, { displayName, status });
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }
@@ -274,7 +274,7 @@ function AssignResidentModal({
       });
       onAssigned();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

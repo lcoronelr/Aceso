@@ -9,7 +9,7 @@ import type {
   TokenResolveResponseDto,
 } from '@acceso/types';
 import { registerVisitor, resolveInvitationToken } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
 import { FormField, inputClassName } from '@/components/FormField';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -87,7 +87,7 @@ export default function InvitationLookupPage() {
       const passPath = new URL(response.passUrl).pathname;
       router.push(passPath);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : tr.errorGeneric);
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

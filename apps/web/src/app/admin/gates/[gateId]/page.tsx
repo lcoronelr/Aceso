@@ -13,7 +13,7 @@ import {
   removeGuardFromGate,
   updateGate,
 } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { Modal } from '@/components/Modal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FormField, inputClassName } from '@/components/FormField';
@@ -175,7 +175,7 @@ function EditGateModal({
       await updateGate(organizationId, gate.id, { name, status });
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }
@@ -263,7 +263,7 @@ function AssignGuardModal({
       await assignGuardToGate(organizationId, gateId, membershipId);
       onAssigned();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

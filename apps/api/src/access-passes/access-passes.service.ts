@@ -8,6 +8,7 @@ import type {
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { computePassResolutionState, toAccessPassSummary } from './access-pass-status.util.js';
 
 interface ActorContext {
@@ -28,6 +29,7 @@ export class AccessPassesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -84,6 +86,13 @@ export class AccessPassesService {
         metadata: { invitationId, unitId: invitation.unitId, reason: body.reason },
         ipAddress: actor.ipAddress,
         requestId: actor.requestId,
+      });
+
+      await this.notifications.queueAndDispatch({
+        organizationId: invitation.organizationId,
+        recipientUserId: userId,
+        type: 'ACCESS_PASS_REVOKED',
+        payload: { visitorName: invitation.visitorName },
       });
     }
 

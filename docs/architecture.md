@@ -6,7 +6,7 @@ proposal and is kept up to date as implementation proceeds.
 
 ## Current status
 
-**Phases 0–6 are complete.** Foundation (monorepo/tooling/CI), then
+**Phases 0–7 are complete.** Foundation (monorepo/tooling/CI), then
 authentication, `OrganizationMembership`-based authorization, and tenant
 isolation (Phase 2), then the residential structure — units, gates,
 resident/guard-to-unit/gate relationships, admin-controlled user
@@ -40,10 +40,28 @@ also implemented. See
 [Entry/exit transaction & concurrency](#entryexit-transaction--concurrency-phase-6)
 below. Offline scanning, gate hardware integration, and automatic gate
 opening remain explicitly out of scope — see
-[threat-model.md](./threat-model.md#10-offline-scanner-abuse). All of
-the above is covered by automated tests running against a real,
-dedicated test database (see [database.md](./database.md) and
-[security.md](./security.md#time-handling)), not mocks. See
+[threat-model.md](./threat-model.md#10-offline-scanner-abuse).
+
+Phase 7 turned the technically-functional MVP into something a real
+condominium can pilot: a corrected, scale-independent "currently inside"
+query (`DISTINCT ON`, not a bounded event window — see
+[database.md](./database.md#current-visitors--distinct-on-phase-7)); a
+full organization-settings/policy admin UI (`/admin/settings`) with
+forward-only policy semantics; an outbox-pattern notification domain
+(`Notification`/`NotificationPreference`, in-app fully implemented, email
+architected behind a provider interface with only a development
+implementation, WhatsApp architected-only) wired into
+registration/entry/exit/revocation without being able to affect their
+success/failure; an admin audit view (`/admin/audit`) and operational
+dashboard; a guard-facing "currently inside" view; explicit multi-role/
+multi-organization login disambiguation (`/select-role`) instead of
+silently guessing; structured JSON logging, security headers, explicit
+CORS, and production-only environment-safety checks (weak-secret and
+non-HTTPS rejection); and a real bug fix in the camera scanner's effect
+dependencies. See [security.md](./security.md) for the full detail behind
+each of these. All of the above is covered by automated tests running
+against a real, dedicated test database (see [database.md](./database.md)
+and [security.md](./security.md#time-handling)), not mocks. See
 [Development phases](#development-phases) below.
 
 ## Guiding constraints
@@ -120,17 +138,17 @@ flowchart TB
 
 ## Technology stack
 
-| Layer            | Choice                                                | Rationale                                                                                                                 |
-| ---------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Frontend         | Next.js (App Router), React, TypeScript, Tailwind CSS | SSR/CSR flexibility for four distinct UIs, mobile-first, PWA-capable                                                      |
-| Backend          | NestJS, TypeScript                                    | Modular monolith with first-class DI, guards, and interceptors — good fit for centralized authorization policy in Phase 2 |
-| Database         | PostgreSQL + Prisma                                   | Relational integrity for tenant isolation, migrations, and audit data                                                     |
-| Cache/rate-limit | Redis                                                 | Rate limiting, OTP throttling, short-lived caches — never system of record                                                |
-| Queue            | BullMQ (Redis-backed)                                 | Notifications, cleanup jobs, retries                                                                                      |
-| Object storage   | S3-compatible (MinIO locally)                         | Identity-document uploads via private buckets + signed URLs                                                               |
-| Monorepo tooling | pnpm workspaces + Turborepo                           | Single lockfile, cached/parallelized lint/typecheck/test/build across packages                                            |
-| Containerization | Docker, Docker Compose                                | Portable across providers; local dev parity                                                                               |
-| CI/CD            | GitHub Actions (default) + Jenkinsfile (alternative)  | Spec requires both; only one deploys at a time                                                                            |
+| Layer            | Choice                                                | Rationale                                                                                                                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend         | Next.js (App Router), React, TypeScript, Tailwind CSS | SSR/CSR flexibility for four distinct UIs, mobile-first, PWA-capable                                                                                                                                                                                                |
+| Backend          | NestJS, TypeScript                                    | Modular monolith with first-class DI, guards, and interceptors — good fit for centralized authorization policy in Phase 2                                                                                                                                           |
+| Database         | PostgreSQL + Prisma                                   | Relational integrity for tenant isolation, migrations, and audit data                                                                                                                                                                                               |
+| Cache/rate-limit | Redis                                                 | Rate limiting, OTP throttling, short-lived caches — never system of record                                                                                                                                                                                          |
+| Queue            | BullMQ (Redis-backed) — **not yet implemented**       | Planned for decoupled notification delivery/retries and cleanup jobs once pilot volume justifies it; Phase 7's notification dispatch runs synchronously-but-isolated within the request instead — see [security.md](./security.md#notification-reliability-phase-7) |
+| Object storage   | S3-compatible (MinIO locally)                         | Identity-document uploads via private buckets + signed URLs                                                                                                                                                                                                         |
+| Monorepo tooling | pnpm workspaces + Turborepo                           | Single lockfile, cached/parallelized lint/typecheck/test/build across packages                                                                                                                                                                                      |
+| Containerization | Docker, Docker Compose                                | Portable across providers; local dev parity                                                                                                                                                                                                                         |
+| CI/CD            | GitHub Actions (default) + Jenkinsfile (alternative)  | Spec requires both; only one deploys at a time                                                                                                                                                                                                                      |
 
 ## Repository layout
 
@@ -163,13 +181,24 @@ docs/
   api.md
 
 tests/
-  e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5 + 6) — local-only, not yet in CI; see tests/e2e/README.md
+  e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5/6/7) — local-only, not yet in CI; see tests/e2e/README.md
 
 .github/workflows/      CI (ci.yml)
 Jenkinsfile              Alternative CI/CD reference implementation
 docker-compose.yml       Local Postgres + Redis + MinIO
 docs/MASTER_SPEC.md      Full unabridged engineering specification
+docs/demo.md             Scripted end-to-end demo walkthrough (Phase 7)
+docs/pilot-checklist.md  Pre-pilot operational checklist (Phase 7)
 ```
+
+`apps/api/src` module additions in Phase 7: `notifications/` (outbox
+service, provider abstraction, dev email provider), `common/logging/`
+(structured JSON logger, request-logging middleware),
+`common/timezone.util.ts` ("today, in this organization's timezone" for
+dashboard counts). `organizations/organization-settings.{service,
+controller}.ts` and `audit/audit.controller.ts` extend the existing
+`OrganizationsModule`/`AuditModule` rather than introducing new
+top-level modules.
 
 This matches the structure suggested in the spec, with one intentional
 simplification carried from Phase 1: `infrastructure/deployment` and
@@ -267,21 +296,25 @@ security.md "Idempotency."
 
 ## Development phases
 
-| Phase | Scope                                                                                                                                       |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                   |
-| 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done |
-| 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                    |
-| 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                    |
-| 4     | Resident invitations, invitation policy, public token resolution, resident UI — done                                                        |
-| 5     | Visitor registration and access-pass/QR generation — done                                                                                   |
-| **6** | **Security scanner, QR validation, entry/exit confirmation, concurrency tests — current phase, done**                                       |
-| 7     | Access history, audit events, in-app notifications                                                                                          |
-| 8     | Recurring visitors                                                                                                                          |
-| 9     | Security hardening                                                                                                                          |
-| 10    | Staging pilot, real-device testing                                                                                                          |
+| Phase | Scope                                                                                                                                                                                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                                                                                                                             |
+| 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done                                                                                                           |
+| 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                                                                                                                              |
+| 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                                                                                                                              |
+| 4     | Resident invitations, invitation policy, public token resolution, resident UI — done                                                                                                                                                                  |
+| 5     | Visitor registration and access-pass/QR generation — done                                                                                                                                                                                             |
+| 6     | Security scanner, QR validation, entry/exit confirmation, concurrency tests — done                                                                                                                                                                    |
+| **7** | **Pilot readiness: current-visitors scale fix, org settings/policy UI, notifications, admin audit/dashboard, PWA/scanner/error-experience hardening, structured logging/security headers/CORS/env validation, demo/pilot docs — current phase, done** |
+| 8     | Recurring visitors                                                                                                                                                                                                                                    |
+| 9     | Security hardening                                                                                                                                                                                                                                    |
+| 10    | Staging pilot, real-device testing                                                                                                                                                                                                                    |
 
-Work stops at the end of Phase 6 until explicitly told to continue.
+Work stops at the end of Phase 7 until explicitly told to continue. Real
+physical-device camera testing (iPhone Safari, Android Chrome) remains
+outstanding regardless — see
+[security.md](./security.md#scanner-hardening-phase-7) and
+[pilot-checklist.md](./pilot-checklist.md).
 
 ## Related documents
 
@@ -291,3 +324,5 @@ Work stops at the end of Phase 6 until explicitly told to continue.
 - [threat-model.md](./threat-model.md) — threats, impact, mitigation
 - [deployment.md](./deployment.md) — environments, CI/CD, rollback
 - [api.md](./api.md) — API conventions
+- [demo.md](./demo.md) — scripted end-to-end demo walkthrough
+- [pilot-checklist.md](./pilot-checklist.md) — pre-pilot operational checklist

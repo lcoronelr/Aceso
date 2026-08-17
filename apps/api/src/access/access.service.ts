@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@acceso/database';
+import { Prisma } from '@acceso/database';
 import type { ListAccessEventsQuery } from '@acceso/validation';
 import type {
   AccessEventDto,
@@ -15,12 +15,20 @@ type AccessEventRow = Prisma.AccessEventGetPayload<{
 }>;
 
 /**
- * Bounds how far back GET .../access/current looks for the latest
- * ENTRY/EXIT movement per pass, computed in application code rather than
- * a `DISTINCT ON` query — see currentVisitors() doc comment for why this
- * is an intentional, documented MVP simplification, not an oversight.
+ * Row shape returned by the raw `DISTINCT ON` query in currentVisitors().
+ * Deliberately narrow — only what CurrentVisitorDto needs — so the raw
+ * SQL doesn't have to reason about relation includes.
  */
-const RECENT_MOVEMENT_WINDOW = 500;
+interface LatestMovementRow {
+  visitorId: string;
+  visitorFullName: string;
+  unitDisplayName: string;
+  gateName: string;
+  occurredAt: Date;
+  eventType: 'ENTRY' | 'EXIT';
+  passType: InvitationTypeDto | null;
+  vehiclePlate: string | null;
+}
 
 @Injectable()
 export class AccessService {
@@ -76,52 +84,62 @@ export class AccessService {
   /**
    * "Currently inside" derived entirely from AccessEvent history — never
    * a stored, independently-mutable boolean (see docs/database.md
-   * "AccessEvent" / docs/security.md "Entry/exit state"). Looks at the
-   * most recent RECENT_MOVEMENT_WINDOW ENTRY/EXIT events org-wide,
-   * grouped by accessPassId, and keeps whichever movement is latest per
-   * pass; a pass whose latest movement is ENTRY (no later EXIT) counts
-   * as currently inside.
+   * "AccessEvent" / docs/security.md "Entry/exit state").
    *
-   * Deliberately app-code grouping rather than a `DISTINCT ON` query:
-   * scoped correctness here only needs to be right within a bounded
-   * recent window (a visitor whose last movement predates the last 500
-   * org-wide movements without ever exiting is a pathological case this
-   * MVP endpoint doesn't handle) — see the Phase 6 spec's explicit "keep
-   * MVP simple, don't prematurely optimize" guidance. A `DISTINCT ON`
-   * raw-SQL version would remove that edge case at the cost of an
-   * unbounded full-table scan; that tradeoff is deferred, not silently
-   * ignored.
+   * Phase 7: replaces the Phase 6 bounded-500-event application-code
+   * window (which silently lost track of a visitor whose last movement
+   * predated the window) with a `DISTINCT ON ("accessPassId")` query —
+   * for every pass that has ever moved through this organization, take
+   * only its single most recent ENTRY/EXIT row, then keep the ones whose
+   * latest movement was an ENTRY. This is correct regardless of how many
+   * historical AccessEvents the organization has accumulated: Postgres
+   * satisfies `DISTINCT ON` + a matching `ORDER BY` from the
+   * `[organizationId, accessPassId, occurredAt]` index (see schema.prisma)
+   * with an index skip-scan, not a full-table scan, so cost tracks the
+   * number of *distinct passes* that have ever moved, not total event
+   * volume. Narrowly-scoped, fully-parameterized raw SQL — same
+   * justification as SecurityService's atomic redemption UPDATE: Prisma's
+   * query builder has no `DISTINCT ON` equivalent.
    */
   async currentVisitors(organizationId: string): Promise<CurrentVisitorDto[]> {
     const organization = await this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },
       select: { timezone: true },
     });
-    const events = await this.prisma.accessEvent.findMany({
-      where: { organizationId, eventType: { in: ['ENTRY', 'EXIT'] } },
-      orderBy: { occurredAt: 'desc' },
-      take: RECENT_MOVEMENT_WINDOW,
-      include: { visitor: true, unit: true, gate: true, invitation: true },
-    });
 
-    const latestByPass = new Map<string, (typeof events)[number]>();
-    for (const event of events) {
-      if (!event.accessPassId) continue;
-      if (!latestByPass.has(event.accessPassId)) {
-        latestByPass.set(event.accessPassId, event);
-      }
-    }
+    const rows = await this.prisma.$queryRaw<LatestMovementRow[]>(Prisma.sql`
+      SELECT DISTINCT ON (ae."accessPassId")
+        ae."visitorId"          AS "visitorId",
+        v."fullName"            AS "visitorFullName",
+        u."displayName"         AS "unitDisplayName",
+        g."name"                AS "gateName",
+        ae."occurredAt"         AS "occurredAt",
+        ae."eventType"          AS "eventType",
+        i."type"                AS "passType",
+        ap."vehiclePlate"       AS "vehiclePlate"
+      FROM "access_events" ae
+      JOIN "visitors" v ON v."id" = ae."visitorId"
+      JOIN "units" u ON u."id" = ae."unitId"
+      JOIN "gates" g ON g."id" = ae."gateId"
+      LEFT JOIN "invitations" i ON i."id" = ae."invitationId"
+      LEFT JOIN "access_passes" ap ON ap."id" = ae."accessPassId"
+      WHERE ae."organizationId" = ${organizationId}
+        AND ae."accessPassId" IS NOT NULL
+        AND ae."eventType" IN ('ENTRY', 'EXIT')
+      ORDER BY ae."accessPassId", ae."occurredAt" DESC
+    `);
 
-    return [...latestByPass.values()]
-      .filter((event) => event.eventType === 'ENTRY')
-      .map((event) => ({
-        visitorId: event.visitorId,
-        visitorName: event.visitor.fullName,
+    return rows
+      .filter((row) => row.eventType === 'ENTRY')
+      .map((row) => ({
+        visitorId: row.visitorId,
+        visitorName: row.visitorFullName,
         organizationTimezone: organization.timezone,
-        unitLabel: event.unit.displayName,
-        gateName: event.gate.name,
-        enteredAt: event.occurredAt.toISOString(),
-        passType: (event.invitation?.type ?? 'SINGLE_USE') as InvitationTypeDto,
+        unitLabel: row.unitDisplayName,
+        gateName: row.gateName,
+        enteredAt: row.occurredAt.toISOString(),
+        passType: (row.passType ?? 'SINGLE_USE') as InvitationTypeDto,
+        vehiclePlate: row.vehiclePlate,
       }));
   }
 

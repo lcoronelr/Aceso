@@ -4,7 +4,7 @@ Digital visitor and physical-access management for condominiums, gated communiti
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 6 — Security Scanner + Pass Validation + Entry/Exit.**
+> **Status: Phase 7 — Pilot Readiness + Organization Settings + Notifications + Operational Hardening.**
 > The monorepo foundation, email/password authentication, session/
 > refresh-token rotation, and `OrganizationMembership`-based role and
 > tenant-isolation enforcement (Phase 2) are implemented and tested
@@ -33,11 +33,26 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > idempotent, race-safe transaction — a single-use pass becomes unusable
 > after one entry, a day-pass supports repeated entry/exit within its
 > validity window, and the resulting activity is visible to the resident
-> and to an organization admin (`apps/web/src/app/admin/access`).
-> **Offline/degraded scanning, gate hardware integration, and automatic
-> gate opening are not implemented** — see
-> [Current Development Roadmap](#current-development-roadmap)
-> and [docs/architecture.md](docs/architecture.md#development-phases).
+> and to an organization admin (`apps/web/src/app/admin/access`). As of
+> Phase 7, an organization admin can configure their own community
+> (`apps/web/src/app/admin/settings` — general info, timezone, and every
+> invitation/visitor/security policy field, changes forward-only and
+> audited), residents receive in-app notifications for visitor
+> registration/entry/exit and pass revocation with per-type preferences
+> (`apps/web/src/app/resident/notifications`; email is architected but
+> not connected to a real provider yet), admins have an operational
+> dashboard and a security-relevant audit trail
+> (`apps/web/src/app/admin/audit`), the "currently inside" view is
+> correct regardless of how much access history an organization has
+> accumulated (no longer a bounded recent-events window), and a
+> multi-role/multi-organization user is asked explicitly which to act as
+> instead of the system silently guessing. **Offline/degraded scanning,
+> gate hardware integration, and automatic gate opening are not
+> implemented; real iPhone/Android camera hardware has not been verified
+> on physical devices** — see
+> [Current Development Roadmap](#current-development-roadmap),
+> [docs/architecture.md](docs/architecture.md#development-phases), and
+> [docs/pilot-checklist.md](docs/pilot-checklist.md).
 
 ## Core Workflow
 
@@ -409,6 +424,8 @@ OBJECT_STORAGE_SECRET_KEY=
 
 EMAIL_PROVIDER=
 EMAIL_FROM=
+
+ADDITIONAL_CORS_ORIGINS=
 ```
 
 `NODE_ENV`, `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` (32+
@@ -419,7 +436,17 @@ visitor document lookups possible without storing a raw document
 number — see [docs/security.md](docs/security.md#document-data-security))
 are required for the API to boot today (validated by
 `@acceso/config` via zod — the process fails fast with a readable error if
-they're missing or malformed). `TEST_DATABASE_URL` is not read by the API
+they're missing or malformed). **As of Phase 7**, when `NODE_ENV` is
+`production` or `staging`, the same validation additionally rejects a
+placeholder-shaped `SESSION_SECRET`/`IDENTITY_HASH_SECRET` and a
+non-`https://` `APP_URL`/`API_URL` — see
+[docs/deployment.md](docs/deployment.md#https-requirement).
+`ADDITIONAL_CORS_ORIGINS` (optional, comma-separated) allows more than one
+web origin to make credentialed requests to the API — unset for the
+default single-frontend topology. `EMAIL_PROVIDER`/`EMAIL_FROM` are
+consumed starting Phase 7 but remain optional — only a development
+provider (logs safely, sends nothing real) exists; see
+[docs/product.md](docs/product.md#notifications-phase-7). `TEST_DATABASE_URL` is not read by the API
 at all — it's only consumed by `vitest.integration.config.mts`, and only
 required to run `pnpm test:integration` — see
 [Dev/test database separation](#devtest-database-separation). The rest
@@ -629,7 +656,7 @@ Main resources:
 /notifications
 ```
 
-Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6):
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7):
 
 ```text
 POST   /api/v1/auth/login
@@ -684,6 +711,21 @@ POST   /api/v1/security/gates/:gateId/exits    (guard)
 
 GET    /api/v1/organizations/:organizationId/access          (org admin)
 GET    /api/v1/organizations/:organizationId/access/current  (org admin)
+GET    /api/v1/security/gates/:gateId/current-visitors        (guard)
+
+GET    /api/v1/organizations/:organizationId/dashboard  (org admin)
+GET    /api/v1/organizations/:organizationId/settings   (org admin)
+PATCH  /api/v1/organizations/:organizationId/settings   (org admin)
+GET    /api/v1/organizations/:organizationId/policy     (org admin)
+PATCH  /api/v1/organizations/:organizationId/policy     (org admin)
+GET    /api/v1/organizations/:organizationId/audit      (org admin)
+
+GET    /api/v1/me/notifications
+GET    /api/v1/me/notifications/unread-count
+POST   /api/v1/me/notifications/:id/read
+POST   /api/v1/me/notifications/read-all
+GET    /api/v1/me/notifications/preferences
+PATCH  /api/v1/me/notifications/preferences
 
 GET    /health
 GET    /health/ready
@@ -800,13 +842,16 @@ docs/deployment.md
 
 Security-sensitive actions create audit events.
 
-Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6): login/logout,
-refresh-token reuse detection, authorization denials, unit/gate creation
-and updates, resident and guard membership creation/updates,
-resident-to-unit and guard-to-gate assignment/removal, account
-activation issuance and completion, invitation creation and revocation,
-visitor registration, access-pass creation, access-pass revocation,
-consent acceptance, entry confirmation, entry denial, exit confirmation.
+Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7):
+login/logout, refresh-token reuse detection, authorization denials,
+unit/gate creation and updates, resident and guard membership
+creation/updates, resident-to-unit and guard-to-gate assignment/removal,
+account activation issuance and completion, invitation creation and
+revocation, visitor registration, access-pass creation, access-pass
+revocation, consent acceptance, entry confirmation, entry denial, exit
+confirmation, organization settings updates, organization policy
+updates. Visible to organization admins for their own organization at
+`/admin/audit`.
 Examples planned for later phases: manual override, device changes,
 policy changes. See [docs/security.md](docs/security.md#logging-and-pii)
 for the exact, current action list.
@@ -898,7 +943,11 @@ Phase 5 — Visitor registration and access passes (done)
 
 Phase 6 — QR scanner and gate admission (done)
 
-Phase 7 — Logs and notifications
+Phase 7 — Pilot readiness: org settings/policy UI, notifications, admin
+audit/dashboard, corrected current-visitors scaling, PWA/scanner/error-
+experience hardening, structured logging/security headers/CORS/env
+validation (done — real iPhone/Android camera hardware still not
+verified on physical devices, see docs/pilot-checklist.md)
 
 Phase 8 — Recurring access
 

@@ -89,6 +89,37 @@ generation, dynamic/rotating QR codes, license-plate recognition, RFID/NFC,
 payments, amenity reservations, package management, contractor management,
 white-labeling, and native mobile apps.
 
+## Notifications (Phase 7)
+
+A resident receives an in-app notification (`/resident/notifications`,
+with an unread-count badge in the nav) for: a visitor registering for
+their invitation, that visitor entering, that visitor exiting, and their
+own access pass being revoked. Each resident controls which of these
+they get and through which channel (in-app / email) via preferences on
+the same page.
+
+**In-app is fully implemented.** Email is architected behind a
+provider-interface abstraction but has no real vendor configured for the
+pilot — the only implementation today is a development provider that
+logs safely and never actually sends anything (see
+[security.md](./security.md#notification-reliability-phase-7)); the
+email-notifications preference toggle exists in the UI but delivery is
+not yet real. **WhatsApp automated sending is architected-only** — the
+interface exists so a future integration doesn't need a schema
+migration, but no code path creates a WhatsApp notification. A real
+integration would require the official Meta WhatsApp Business Platform
+Cloud API with a verified business phone number and permanent access
+token — credentials this pilot does not have; no scraping or unofficial
+automation will ever be used to fake this. This is separate from, and
+does not replace, the existing resident-initiated "Compartir por
+WhatsApp" button on the invitation-detail screen, which just opens a
+`wa.me` share link and keeps working exactly as before.
+
+A notification is never allowed to affect whether a guard's entry/exit
+confirmation succeeds — see "Notification reliability" in
+[security.md](./security.md), including the test that proves a failing
+email provider doesn't roll back a successful entry.
+
 ## Design philosophy
 
 Security, reliability, simplicity, speed, auditability, privacy, and low

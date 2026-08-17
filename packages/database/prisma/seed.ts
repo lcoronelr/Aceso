@@ -115,6 +115,21 @@ async function main(): Promise<void> {
     },
   });
 
+  // Second gate (Phase 7 pilot seed): demonstrates the gate selector on
+  // /security when a guard is assigned to more than one gate, and gives
+  // the admin gates list something beyond a single row. No guard is
+  // assigned here by default — Entrada Principal remains the one the
+  // demo guard actually operates.
+  await prisma.gate.upsert({
+    where: { organizationId_code: { organizationId: organization.id, code: 'servicio' } },
+    update: {},
+    create: {
+      organizationId: organization.id,
+      code: 'servicio',
+      name: 'Entrada de Servicio',
+    },
+  });
+
   await prisma.residentUnitMembership.upsert({
     where: { unitId_userId: { unitId: casa34.id, userId: resident.id } },
     update: {},
@@ -276,6 +291,32 @@ async function main(): Promise<void> {
       guardMembershipId: guardMembership.id,
       eventType: 'ENTRY',
       identityCheckResult: 'MATCHED',
+    },
+  });
+
+  // Notification (Phase 7): the in-app notification a real ENTRY would
+  // have queued for the resident — written directly here since seed.ts
+  // bypasses SecurityService entirely, but shaped identically to what
+  // NotificationsService.queueAndDispatch produces, so /resident/
+  // notifications has something real to show immediately after
+  // `pnpm db:seed`.
+  await prisma.notification.upsert({
+    where: { id: 'demo-notification-entry-1' },
+    update: {},
+    create: {
+      id: 'demo-notification-entry-1',
+      organizationId: organization.id,
+      recipientUserId: resident.id,
+      type: 'VISITOR_ENTERED',
+      channel: 'IN_APP',
+      status: 'SENT',
+      templateKey: 'visitor_entered',
+      payload: {
+        visitorName: demoVisitor.fullName,
+        gateName: mainGate.name,
+        occurredAt: new Date().toISOString(),
+      },
+      sentAt: new Date(),
     },
   });
 

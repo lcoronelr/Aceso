@@ -9,3 +9,6 @@ export * from './activation.js';
 export * from './invitations.js';
 export * from './visitor-registration.js';
 export * from './security.js';
+export * from './organizations.js';
+export * from './notifications.js';
+export * from './audit.js';

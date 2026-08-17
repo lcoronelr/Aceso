@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { AccessEventDto, AccessEventType, CurrentVisitorDto, GateDto } from '@acceso/types';
+import type {
+  AccessEventDto,
+  AccessEventType,
+  CurrentVisitorDto,
+  GateDto,
+  InvitationType,
+} from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import { getCurrentVisitors, listAccessEvents, listGates } from '@/lib/resources';
 import { formatInTimeZone } from '@/lib/timezone';
@@ -15,6 +21,12 @@ import { getDictionary } from '@/i18n/get-dictionary';
 const dictionary = getDictionary();
 const t = dictionary.admin;
 const ta = t.access;
+
+function passTypeLabel(type: InvitationType): string {
+  return type === 'SINGLE_USE'
+    ? dictionary.resident.newInvitation.typeSingleUse
+    : dictionary.resident.newInvitation.typeDayPass;
+}
 
 function eventTypeLabel(eventType: AccessEventType): string {
   switch (eventType) {
@@ -96,10 +108,11 @@ export default function AdminAccessLogPage() {
         {currentVisitors !== null && currentVisitors.length > 0 && (
           <ul className="mt-2 flex flex-col gap-1 text-sm">
             {currentVisitors.map((visitor) => (
-              <li key={visitor.visitorId} className="flex justify-between">
+              <li key={visitor.visitorId} className="flex flex-wrap justify-between gap-x-2">
                 <span className="font-medium text-slate-900">{visitor.visitorName}</span>
                 <span className="text-slate-500">
-                  {visitor.unitLabel} · {visitor.gateName} · {ta.enteredAt}{' '}
+                  {visitor.unitLabel} · {visitor.gateName} · {passTypeLabel(visitor.passType)}
+                  {visitor.vehiclePlate ? ` · ${visitor.vehiclePlate}` : ''} · {ta.enteredAt}{' '}
                   {formatInTimeZone(visitor.enteredAt, visitor.organizationTimezone)}
                 </span>
               </li>

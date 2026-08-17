@@ -122,6 +122,19 @@ converted to the UTC instant actually stored — see
 `defaultLocale`, and `countryCode` remain target fields, not yet
 materialized.
 
+**Phase 7 additions**: `contactEmail`, `contactPhone`, `logoUrl` — all
+optional, purely display/contact metadata surfaced through
+`/admin/settings`, never used for authorization or tenant identity.
+Admin-editable via `PATCH /organizations/:organizationId/settings`
+(`OrganizationSettingsService.updateSettings`), which never accepts `id`
+or any platform-level field as input. **Changing `timezone` only changes
+interpretation/display of future local-time input — it never rewrites
+already-stored UTC `DateTime` columns.** Verified by a dedicated
+integration test (`organization-settings.e2e-spec.ts`, "changing timezone
+only affects future interpretation") that changes an organization's
+timezone and asserts an existing `Invitation`'s `validFrom`/`validUntil`
+are byte-identical before and after.
+
 ### OrganizationMembership — implemented (Phase 2)
 
 Join table granting a `User` a `role` within an `Organization`. A user may
@@ -489,12 +502,55 @@ database-role-level grant restriction planned for Phase 9. Indexed on
 the query patterns an audit log actually needs: "this org's recent
 activity," "this actor's history," "this record's history."
 
-### Notification
+### Notification — implemented (Phase 7)
 
-`id, organizationId, userId, channel (IN_APP | PUSH | WHATSAPP | SMS | EMAIL), type, payload (jsonb), status (PENDING | SENT | FAILED), createdAt, sentAt`
+`id, organizationId, recipientUserId (nullable), recipientVisitorId (nullable, never populated — see below), type (VISITOR_REGISTERED | VISITOR_ENTERED | VISITOR_EXITED | ACCESS_PASS_REVOKED), channel (IN_APP | EMAIL | WHATSAPP), status (PENDING | SENT | FAILED), templateKey, payload (jsonb), scheduledAt (nullable), sentAt (nullable), failedAt (nullable), failureCode (nullable), attemptCount, readAt (nullable), createdAt, updatedAt`
 
-Delivery is abstracted behind a `NotificationProvider` interface so core
-business logic never imports a vendor SDK directly.
+Outbox-pattern: written **after** the triggering business transaction has
+already committed (same non-transactional, best-effort-but-never-request-
+failing placement as `AuditEvent` — see
+[security.md](./security.md#notification-reliability-phase-7)), then
+dispatched in a second, separately-failing step
+(`NotificationDispatchService`... in practice `NotificationsService`'s own
+`dispatch` method). `payload` holds small, structured, non-sensitive
+template inputs (visitor first name, gate name, unit label, timestamp) —
+never a raw token, never a full document number — and `templateKey`
+identifies which message template renders it, so the same row can be
+localized (es-NI/en-US) at read time rather than freezing whatever
+language was active when the event happened.
+
+`recipientVisitorId` is declared per the original architecture sketch but
+**never populated** — visitors have no authenticated session/portal to
+read notifications in. It exists so a future visitor-facing notification
+doesn't require a schema migration.
+
+Delivery is abstracted behind an `EmailNotificationProvider` interface
+(`apps/api/src/notifications/providers/`) so core business logic never
+imports a vendor SDK directly — exactly one implementation exists today
+(`DevEmailNotificationProvider`, logs safely and captures messages
+in-memory for tests; no real email vendor is configured). `WHATSAPP`
+exists in the channel enum so a future Meta WhatsApp Business API
+integration doesn't require a migration, but no code path creates a
+`WHATSAPP` row today — see
+[product.md](./product.md#notifications) for why (no scraping, no
+unofficial automation; a real integration needs real, lawfully-obtained
+API credentials this pilot doesn't have).
+
+### NotificationPreference — implemented (Phase 7)
+
+`id, userId (unique), inAppEnabled, emailEnabled, visitorRegistered, visitorEntered, visitorExited, createdAt, updatedAt`
+
+One row per **user**, not per organization-membership — a resident
+belonging to more than one organization gets one shared set of toggles,
+deliberately simple per the "do not build an enormous preference engine"
+guidance. A missing row means "use the defaults" (`inAppEnabled: true`,
+`emailEnabled: false` — off by default since no real email provider is
+configured, so defaulting it on would silently promise delivery that only
+a development log backs), same convention as a missing
+`OrganizationPolicy` row. No dedicated toggle exists for
+`ACCESS_PASS_REVOKED` — a resident who wants any notifications at all
+should always hear about their own pass being revoked; only the
+channel-level toggles (`inAppEnabled`/`emailEnabled`) gate it.
 
 ### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields + Phase 6 gate field)
 
@@ -562,23 +618,38 @@ Backs the scheduled cleanup jobs described in [security.md](./security.md).
 Every tenant-scoped table is indexed on `organizationId`, and additionally
 on the columns the workflow actually filters by:
 
-| Table                    | Indexes                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Unit`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                                                                                             |
-| `Gate`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                                                                                             |
-| `ResidentUnitMembership` | `(unitId, userId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(unitId)`, `(userId)`                                                                           |
-| `GuardGateAssignment`    | `(membershipId, gateId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(gateId)`, `(membershipId)`                                                               |
-| `ActivationToken`        | `(tokenHash)` unique, `(userId)`                                                                                                                                               |
-| `Invitation`             | `(id, organizationId)` unique, `(registrationTokenHash)` unique, `(organizationId)`, `(unitId)`, `(createdByUserId)`, `(status)`, `(validFrom)`, `(validUntil)`, `(createdAt)` |
-| `OrganizationPolicy`     | `(organizationId)` unique                                                                                                                                                      |
-| `Visitor`                | `(organizationId)`                                                                                                                                                             |
-| `VisitorIdentity`        | `(organizationId, documentLookupHash)` unique, `(organizationId)`, `(visitorId)`                                                                                               |
-| `ConsentRecord`          | `(organizationId)`, `(visitorId)`, `(invitationId)`                                                                                                                            |
-| `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                        |
-| `AccessEvent`            | `(accessPassId, eventType, idempotencyKey)` unique, `(organizationId)`, `(visitorId)`, `(accessPassId)`, `(gateId)`, `(unitId)`, `(eventType)`, `(occurredAt)`                 |
-| `BlockedEntity`          | `(organizationId, type, value)`                                                                                                                                                |
-| `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                                                                                           |
-| `OrganizationMembership` | `(userId, organizationId)` unique, `(id, organizationId)` unique                                                                                                               |
+| Table                    | Indexes                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unit`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                                                                                                                                                                                                              |
+| `Gate`                   | `(organizationId, code)` unique, `(id, organizationId)` unique, `(organizationId)`                                                                                                                                                                                                              |
+| `ResidentUnitMembership` | `(unitId, userId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(unitId)`, `(userId)`                                                                                                                                                                                            |
+| `GuardGateAssignment`    | `(membershipId, gateId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(gateId)`, `(membershipId)`                                                                                                                                                                                |
+| `ActivationToken`        | `(tokenHash)` unique, `(userId)`                                                                                                                                                                                                                                                                |
+| `Invitation`             | `(id, organizationId)` unique, `(registrationTokenHash)` unique, `(organizationId)`, `(unitId)`, `(createdByUserId)`, `(status)`, `(validFrom)`, `(validUntil)`, `(createdAt)`                                                                                                                  |
+| `OrganizationPolicy`     | `(organizationId)` unique                                                                                                                                                                                                                                                                       |
+| `Visitor`                | `(organizationId)`                                                                                                                                                                                                                                                                              |
+| `VisitorIdentity`        | `(organizationId, documentLookupHash)` unique, `(organizationId)`, `(visitorId)`                                                                                                                                                                                                                |
+| `ConsentRecord`          | `(organizationId)`, `(visitorId)`, `(invitationId)`                                                                                                                                                                                                                                             |
+| `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                                                                                                                                         |
+| `AccessEvent`            | `(accessPassId, eventType, idempotencyKey)` unique, `(organizationId)`, `(visitorId)`, `(accessPassId)`, `(gateId)`, `(unitId)`, `(eventType)`, `(occurredAt)`, `(organizationId, accessPassId, occurredAt)` — the last one added Phase 7, backs the `DISTINCT ON` current-visitors query below |
+| `BlockedEntity`          | `(organizationId, type, value)`                                                                                                                                                                                                                                                                 |
+| `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                                                                                                                                                                                                            |
+| `OrganizationMembership` | `(userId, organizationId)` unique, `(id, organizationId)` unique                                                                                                                                                                                                                                |
+| `Notification`           | `(organizationId)`, `(recipientUserId, readAt)`, `(recipientUserId, status)`                                                                                                                                                                                                                    |
+| `NotificationPreference` | `(userId)` unique                                                                                                                                                                                                                                                                               |
+
+### Current visitors — `DISTINCT ON` (Phase 7)
+
+`AccessService.currentVisitors` (used by both the admin "currently
+inside" view and the guard portal's lightweight equivalent) is a raw,
+fully-parameterized `DISTINCT ON ("accessPassId")` query — the only way to
+express "each pass's single most recent `ENTRY`/`EXIT` row" without either
+an unbounded full-table scan or an application-code window that silently
+loses history (the Phase 6 implementation's actual limitation — it looked
+at only the most recent 500 org-wide movements). See
+[security.md](./security.md#admin-access-log--current-visitors) for the
+full correctness argument and the test that proves it holds beyond 500
+events.
 
 ## Schema scope by phase
 
@@ -617,7 +688,15 @@ one large speculative migration:
   and its three enums (`AccessEventType`, `AccessDecisionReason`,
   `IdentityCheckResult`); adds `OrganizationPolicy.requireGateIdentityCheck`.
   This is the schema documented in full above.
-- **Phase 7+**: `Device`, `Vehicle`/`VisitorVehicle`/`ResidentVehicle`,
+- **Phase 7** (`20260818000000_add_notifications_and_org_settings`): adds
+  `Notification` and `NotificationPreference` plus their enums
+  (`NotificationType`, `NotificationChannel`, `NotificationStatus`); adds
+  `Organization.contactEmail`/`contactPhone`/`logoUrl`; adds the
+  `[organizationId, accessPassId, occurredAt]` index to `AccessEvent`
+  backing the `DISTINCT ON` current-visitors query. No `OrganizationPolicy`
+  columns changed — the Phase 7 policy UI exposes fields that already
+  existed since Phase 4–6, it doesn't add new ones.
+- **Phase 8+**: `Device`, `Vehicle`/`VisitorVehicle`/`ResidentVehicle`,
   `BlockedEntity`, `DataRetentionRecord`, and the remaining entities
   below, each migrated alongside the business logic that uses them.
 

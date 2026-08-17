@@ -5,6 +5,7 @@ import type { ConfirmEntryRequest, ConfirmExitRequest } from '@acceso/validation
 import type {
   AccessDecisionReason,
   AccessEventSummaryDto,
+  CurrentVisitorDto,
   EntryConfirmationResultDto,
   ExitConfirmationResultDto,
   IdentityCheckResult as IdentityCheckResultDto,
@@ -14,6 +15,8 @@ import type {
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { AccessService } from '../access/access.service.js';
 import { resolveOrganizationPolicy } from '../common/organization-policy.util.js';
 import { computeAccessDecision } from './access-decision.util.js';
 import { GuardGateAccessResolver, type GuardGateContext } from './guard-gate-access.util.js';
@@ -44,8 +47,23 @@ export class SecurityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+    private readonly accessService: AccessService,
     private readonly guardGateAccess: GuardGateAccessResolver,
   ) {}
+
+  /**
+   * Lightweight "who's inside" view for the guard portal — same
+   * underlying correct-at-any-scale query as the admin access log (see
+   * AccessService.currentVisitors), but reached only through a proven
+   * GuardGateAssignment, and returning only what a guard needs at the
+   * gate (never the full admin access-log/audit capability). See Phase 7
+   * spec section 16.
+   */
+  async currentVisitors(userId: string, gateId: string): Promise<CurrentVisitorDto[]> {
+    const context = await this.guardGateAccess.resolve(userId, gateId);
+    return this.accessService.currentVisitors(context.organizationId);
+  }
 
   /**
    * Read-only. Never mutates the AccessPass — see docs/security.md
@@ -243,6 +261,17 @@ export class SecurityService {
       requestId: actor.requestId,
     });
 
+    await this.notifications.queueAndDispatch({
+      organizationId: context.organizationId,
+      recipientUserId: pass.invitation.createdByUserId,
+      type: 'VISITOR_ENTERED',
+      payload: {
+        visitorName: pass.visitor.fullName,
+        gateName: context.gateName,
+        occurredAt: redemption.event.occurredAt.toISOString(),
+      },
+    });
+
     return this.buildEntryResult(pass, { decision: 'AUTHORIZED' }, redemption.event);
   }
 
@@ -321,6 +350,17 @@ export class SecurityService {
       },
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
+    });
+
+    await this.notifications.queueAndDispatch({
+      organizationId: context.organizationId,
+      recipientUserId: pass.invitation.createdByUserId,
+      type: 'VISITOR_EXITED',
+      payload: {
+        visitorName: pass.visitor.fullName,
+        gateName: context.gateName,
+        occurredAt: event.occurredAt.toISOString(),
+      },
     });
 
     return this.buildExitResult(pass, 'CONFIRMED', event);

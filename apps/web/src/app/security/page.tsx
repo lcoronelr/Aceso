@@ -4,13 +4,20 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@acceso/ui';
 import type {
   AccessDecisionReason,
+  CurrentVisitorDto,
   EntryConfirmationResultDto,
   ExitConfirmationResultDto,
   MyGateDto,
   ScanResultDto,
 } from '@acceso/types';
-import { confirmGateEntry, confirmGateExit, getMyGates, scanGate } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import {
+  confirmGateEntry,
+  confirmGateExit,
+  getGateCurrentVisitors,
+  getMyGates,
+  scanGate,
+} from '@/lib/resources';
+import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
 import { LoadingState } from '@/components/PageStates';
@@ -33,7 +40,8 @@ type Screen =
       idempotencyKey: string;
     }
   | { type: 'entryResult'; result: EntryConfirmationResultDto }
-  | { type: 'exitResult'; result: ExitConfirmationResultDto };
+  | { type: 'exitResult'; result: ExitConfirmationResultDto }
+  | { type: 'currentVisitors' };
 
 function reasonLabel(reason: AccessDecisionReason | undefined): string {
   switch (reason) {
@@ -109,7 +117,7 @@ export default function SecurityScannerPage() {
         setScreen({ type: 'exitResult', result });
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t.common.errorTitle);
+      setError(getErrorMessage(err, dictionary));
       setScreen({ type: 'scan' });
     } finally {
       setSubmitting(false);
@@ -140,7 +148,7 @@ export default function SecurityScannerPage() {
       });
       setScreen({ type: 'entryResult', result });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t.common.errorTitle);
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }
@@ -196,6 +204,14 @@ export default function SecurityScannerPage() {
           </div>
 
           <h1 className="text-center text-lg font-bold text-white">{t.scanner.title}</h1>
+
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setScreen({ type: 'currentVisitors' })}
+          >
+            {t.header.currentVisitorsButton}
+          </Button>
 
           {error && (
             <p
@@ -262,6 +278,56 @@ export default function SecurityScannerPage() {
       {screen.type === 'exitResult' && (
         <ExitOutcomeCard result={screen.result} onScanAnother={reset} />
       )}
+
+      {screen.type === 'currentVisitors' && gateId && (
+        <CurrentVisitorsCard gateId={gateId} onBack={reset} />
+      )}
+    </div>
+  );
+}
+
+function CurrentVisitorsCard({ gateId, onBack }: { gateId: string; onBack: () => void }) {
+  const [visitors, setVisitors] = useState<CurrentVisitorDto[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getGateCurrentVisitors(gateId)
+      .then((result) => {
+        if (!cancelled) setVisitors(result);
+      })
+      .catch(() => {
+        if (!cancelled) setVisitors([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gateId]);
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <h2 className="text-center text-lg font-bold text-white">{t.currentVisitors.title}</h2>
+
+      {visitors === null && <LoadingState label={t.common.loading} />}
+      {visitors !== null && visitors.length === 0 && (
+        <p className="text-center text-sm text-slate-400">{t.currentVisitors.empty}</p>
+      )}
+      {visitors !== null && visitors.length > 0 && (
+        <ul className="flex flex-col gap-2 text-sm">
+          {visitors.map((visitor) => (
+            <li key={visitor.visitorId} className="rounded-md bg-slate-800 p-3">
+              <p className="font-medium text-white">{visitor.visitorName}</p>
+              <p className="text-slate-400">
+                {visitor.unitLabel} · {t.currentVisitors.enteredAt}{' '}
+                {formatInTimeZone(visitor.enteredAt, visitor.organizationTimezone)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Button type="button" variant="secondary" onClick={onBack}>
+        {t.currentVisitors.backButton}
+      </Button>
     </div>
   );
 }

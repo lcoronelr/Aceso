@@ -1,14 +1,34 @@
 import { z } from 'zod';
 
 /**
+ * Rejects the class of secret a developer pastes in without thinking —
+ * a placeholder word, or a string with so little character variety it
+ * couldn't plausibly be `openssl rand -base64 32` output. Not a strength
+ * meter: it only exists to catch "SESSION_SECRET=changeme1234567890123456789012"
+ * shaped mistakes reaching production, per Phase 7's "reject known
+ * development/default secrets in production." See docs/security.md
+ * "Environment validation."
+ */
+const WEAK_SECRET_PATTERN = /^(change.?me|secret|password|test|example|placeholder|x+|0+|1+)/i;
+
+function isWeakSecret(value: string): boolean {
+  if (WEAK_SECRET_PATTERN.test(value)) return true;
+  const distinctChars = new Set(value.toLowerCase()).size;
+  return distinctChars < 8;
+}
+
+/**
  * Central environment schema for the whole platform.
  *
  * Only variables actually consumed by shipped code (DB/Redis connectivity,
  * ports, log level, and — as of Phase 2 — the JWT signing secret) are
  * required. Variables that belong to features not built yet (object
- * storage, email) are declared now so `.env.example` stays authoritative,
- * but stay optional until the phase that consumes them lands and tightens
- * the schema.
+ * storage) are declared now so `.env.example` stays authoritative, but
+ * stay optional until the phase that consumes them lands and tightens the
+ * schema. EMAIL_PROVIDER/EMAIL_FROM became consumed in Phase 7 (see
+ * apps/api/src/notifications) but remain optional: the platform runs
+ * correctly with no real email provider configured, logging to the
+ * development provider instead.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
@@ -39,7 +59,56 @@ const envSchema = z.object({
 
   EMAIL_PROVIDER: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+
+  // Comma-separated list of additional web origins allowed to make
+  // credentialed requests, beyond APP_URL itself (e.g. a staging preview
+  // domain). Optional: the common single-frontend topology needs nothing
+  // here. Never a wildcard — see apps/api/src/main.ts CORS setup.
+  ADDITIONAL_CORS_ORIGINS: z.string().optional(),
 });
+
+/**
+ * Checks that only matter in production/staging — a missing check here
+ * would let a genuinely dangerous misconfiguration (an HTTP APP_URL, a
+ * copy-pasted placeholder secret) reach a real deployment, whereas the
+ * same values are completely normal in local development. Kept as a
+ * second pass over the already-shape-validated data (superRefine) rather
+ * than folded into individual field schemas, so the "what's wrong" list
+ * stays readable per-field first, environment-appropriateness second.
+ */
+function checkProductionSafety(data: z.infer<typeof envSchema>, ctx: z.RefinementCtx): void {
+  if (data.NODE_ENV !== 'production' && data.NODE_ENV !== 'staging') {
+    return;
+  }
+
+  for (const [key, value] of [
+    ['SESSION_SECRET', data.SESSION_SECRET],
+    ['IDENTITY_HASH_SECRET', data.IDENTITY_HASH_SECRET],
+  ] as const) {
+    if (isWeakSecret(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: `${key} looks like a placeholder/default value, not a real secret. Generate one with: openssl rand -base64 32`,
+      });
+    }
+  }
+
+  for (const [key, value] of [
+    ['APP_URL', data.APP_URL],
+    ['API_URL', data.API_URL],
+  ] as const) {
+    if (!value.startsWith('https://')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: `${key} must use https:// in ${data.NODE_ENV} — camera access, secure cookies, and PWA installability all require it. See docs/deployment.md "HTTPS requirement."`,
+      });
+    }
+  }
+}
+
+const validatedEnvSchema = envSchema.superRefine(checkProductionSafety);
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -55,7 +124,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     return cachedEnv;
   }
 
-  const result = envSchema.safeParse(source);
+  const result = validatedEnvSchema.safeParse(source);
 
   if (!result.success) {
     const issues = result.error.issues

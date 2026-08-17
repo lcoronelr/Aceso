@@ -5,18 +5,24 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@acceso/ui';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
+import { InstallAppButton } from '@/components/InstallAppButton';
 
 const dictionary = getDictionary();
 
 export default function SecurityLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, isGuard, logout } = useAuth();
+  const { user, loading, isGuard, hasAmbiguousContext, logout } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && (!user || !isGuard)) {
+    if (loading || isGuard) return;
+    if (!user) {
+      router.replace('/login');
+    } else if (hasAmbiguousContext) {
+      router.replace('/select-role');
+    } else {
       router.replace('/login');
     }
-  }, [loading, user, isGuard, router]);
+  }, [loading, user, isGuard, hasAmbiguousContext, router]);
 
   if (loading || !user || !isGuard) {
     return (
@@ -35,6 +41,14 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
             <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
             {dictionary.security.header.onlineStatus}
           </span>
+          <InstallAppButton
+            label={dictionary.install.buttonLabel}
+            title={dictionary.install.modalTitle}
+            iosInstructions={dictionary.install.iosInstructions}
+            androidInstructions={dictionary.install.androidInstructions}
+            closeLabel={dictionary.install.closeButton}
+            className="whitespace-nowrap text-xs font-medium text-slate-300 underline-offset-2 hover:text-white hover:underline"
+          />
           <Button
             type="button"
             variant="secondary"

@@ -31,7 +31,9 @@
       "residents": "Residents",
       "guards": "Security",
       "gates": "Gates",
-      "access": "Access log"
+      "access": "Access log",
+      "settings": "Settings",
+      "audit": "Audit log"
     },
     "dashboard": {
       "title": "Dashboard",
@@ -39,7 +41,11 @@
       "unitsCard": "Units",
       "residentsCard": "Residents",
       "gatesCard": "Gates",
-      "guardsCard": "Security"
+      "guardsCard": "Security",
+      "activeInvitationsCard": "Active invitations",
+      "visitorsCurrentlyInsideCard": "Visitors inside",
+      "entriesTodayCard": "Entries today",
+      "deniedEntriesTodayCard": "Denied today"
     },
     "common": {
       "search": "Search",
@@ -163,7 +169,49 @@
       "filterGate": "Gate",
       "filterEventType": "Event",
       "allGates": "All gates",
-      "enteredAt": "Entered at"
+      "enteredAt": "Entered at",
+      "vehiclePlate": "Plate",
+      "timeInside": "Time inside"
+    },
+    "settings": {
+      "title": "Settings",
+      "tabGeneral": "General",
+      "tabInvitations": "Invitations",
+      "tabVisitors": "Visitors",
+      "tabSecurity": "Security",
+      "tabNotifications": "Notifications",
+      "saveButton": "Save changes",
+      "saved": "Changes saved.",
+      "saveError": "We couldn't save your changes.",
+      "nameLabel": "Community name",
+      "timezoneLabel": "Timezone",
+      "timezoneHelp": "Changing the timezone only affects how dates are displayed and how new invitations are interpreted — it never changes already-issued passes.",
+      "timezoneInvalid": "Choose a valid timezone.",
+      "contactEmailLabel": "Contact email (optional)",
+      "contactPhoneLabel": "Contact phone (optional)",
+      "logoUrlLabel": "Logo URL (optional)",
+      "maxInvitationDurationHoursLabel": "Maximum invitation duration (hours)",
+      "maxFutureInvitationDaysLabel": "Maximum days in advance to schedule",
+      "maxActiveInvitationsPerResidentLabel": "Maximum active invitations per resident",
+      "allowResidentVehiclePlateLabel": "Allow collecting vehicle plate",
+      "allowDayPassLabel": "Allow full-day passes",
+      "requireVisitorDocumentLabel": "Require the visitor's ID document",
+      "requireVisitorDateOfBirthLabel": "Require the visitor's date of birth",
+      "requireVisitorPhoneLabel": "Require the visitor's phone",
+      "requireGateIdentityCheckLabel": "Require document check at the gate",
+      "policyChangeSafetyNote": "Policy changes only affect future invitations and registrations. Already-issued passes keep the conditions they were created with.",
+      "notificationsInfoTitle": "Resident notifications",
+      "notificationsInfoBody": "Each resident controls their own notifications (in-app and email) from their portal. Real email delivery isn't connected to a provider yet — in this environment it's only logged safely for testing."
+    },
+    "audit": {
+      "title": "Audit log",
+      "timestamp": "Timestamp",
+      "actor": "Actor",
+      "actorSystem": "System",
+      "action": "Action",
+      "target": "Target",
+      "filterAction": "Action",
+      "allActions": "All"
     }
   },
   "resident": {
@@ -171,7 +219,8 @@
       "home": "Home",
       "newInvitation": "Invite a visitor",
       "invitations": "My invitations",
-      "units": "My units"
+      "units": "My units",
+      "notifications": "Notifications"
     },
     "home": {
       "title": "Home",
@@ -254,6 +303,22 @@
       "passRevoked": "This access pass was revoked.",
       "lastEntryLabel": "Entry recorded",
       "lastExitLabel": "Exit recorded"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "empty": "You don't have any notifications yet.",
+      "markAllRead": "Mark all as read",
+      "preferencesTitle": "Preferences",
+      "preferencesSaved": "Preferences saved.",
+      "inAppEnabledLabel": "In-app notifications",
+      "emailEnabledLabel": "Email notifications (not yet available with a real provider)",
+      "visitorRegisteredLabel": "When a visitor registers",
+      "visitorEnteredLabel": "When a visitor enters",
+      "visitorExitedLabel": "When a visitor exits",
+      "messageVisitorRegistered": "{visitorName} registered to visit {unitLabel}.",
+      "messageVisitorEntered": "{visitorName} entered through {gateName} at {time}.",
+      "messageVisitorExited": "{visitorName} exited through {gateName} at {time}.",
+      "messageAccessPassRevoked": "{visitorName}'s access pass was revoked."
     }
   },
   "invitationLookup": {
@@ -332,7 +397,8 @@
     "header": {
       "onlineStatus": "Online",
       "modeEntry": "Entry",
-      "modeExit": "Exit"
+      "modeExit": "Exit",
+      "currentVisitorsButton": "Currently inside"
     },
     "scanner": {
       "title": "Scan code",
@@ -386,6 +452,49 @@
     "exitSuccess": {
       "title": "EXIT RECORDED",
       "scanNextButton": "SCAN NEXT"
+    },
+    "currentVisitors": {
+      "title": "Currently inside",
+      "empty": "No visitors are currently inside.",
+      "backButton": "Back to scanner",
+      "enteredAt": "Entered at"
     }
+  },
+  "selectRole": {
+    "title": "Choose how to continue",
+    "body": "Your account has more than one role or community. Choose which one to continue as.",
+    "roleOrganizationAdmin": "Administrator",
+    "roleResident": "Resident",
+    "roleSecurityGuard": "Security guard",
+    "continueButton": "Continue"
+  },
+  "errors": {
+    "AUTH_INVALID_CREDENTIALS": "Incorrect email or password.",
+    "AUTH_ACCOUNT_DISABLED": "This account is disabled.",
+    "AUTH_UNAUTHENTICATED": "Your session expired. Please log in again.",
+    "AUTH_SESSION_REVOKED": "Your session was closed. Please log in again.",
+    "AUTH_REFRESH_TOKEN_INVALID": "Your session is no longer valid. Please log in again.",
+    "AUTH_REFRESH_TOKEN_REUSE_DETECTED": "Your session is no longer valid. Please log in again.",
+    "AUTH_RATE_LIMITED": "Too many attempts. Please wait a few minutes and try again.",
+    "AUTH_ORIGIN_MISMATCH": "We couldn't verify your request. Please try again.",
+    "AUTH_ACTIVATION_TOKEN_INVALID": "This activation link is invalid or has expired.",
+    "FORBIDDEN_ROLE": "You don't have permission to do that.",
+    "FORBIDDEN_TENANT": "You don't have permission to access this community.",
+    "FORBIDDEN_GATE": "You don't have permission to use this gate.",
+    "VALIDATION_ERROR": "Please check the information you entered and try again.",
+    "NOT_FOUND": "We couldn't find what you were looking for.",
+    "CONFLICT": "This action can no longer be completed; the state changed.",
+    "INVITATION_POLICY_VIOLATION": "This invitation doesn't meet the community's policy.",
+    "INVITATION_REGISTRATION_INVALID": "This pass is no longer valid.",
+    "VISITOR_REGISTRATION_POLICY_VIOLATION": "This registration doesn't meet the community's requirements.",
+    "INTERNAL_ERROR": "We couldn't complete the action. Please try again.",
+    "default": "We couldn't complete the action. Please try again."
+  },
+  "install": {
+    "buttonLabel": "Add to home screen",
+    "modalTitle": "Add to home screen",
+    "iosInstructions": "Tap the Share button in Safari, then choose \"Add to Home Screen\".",
+    "androidInstructions": "Open the browser menu (⋮) and choose \"Install app\" or \"Add to Home screen\".",
+    "closeButton": "Got it"
   }
 }

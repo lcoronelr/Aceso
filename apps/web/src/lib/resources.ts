@@ -1,6 +1,8 @@
 import type {
   AccessEventDto,
   AccessPassSummaryDto,
+  AdminDashboardSummaryDto,
+  AuditEventDto,
   AuthenticatedUserDto,
   CreateInvitationResponseDto,
   CurrentVisitorDto,
@@ -13,6 +15,10 @@ import type {
   LoginResponseDto,
   MyGateDto,
   MyUnitDto,
+  NotificationDto,
+  NotificationPreferencesDto,
+  OrganizationPolicyDto,
+  OrganizationSettingsDto,
   PaginatedDto,
   PassResolveResponseDto,
   ProvisionGuardResponseDto,
@@ -23,6 +29,7 @@ import type {
   TokenResolveResponseDto,
   UnitDetailDto,
   UnitDto,
+  UnreadNotificationCountDto,
 } from '@acceso/types';
 import { apiFetch, setAccessToken } from './api';
 
@@ -374,4 +381,97 @@ export function listAccessEvents(organizationId: string, params?: AccessLogParam
 
 export function getCurrentVisitors(organizationId: string) {
   return apiFetch<CurrentVisitorDto[]>(`/organizations/${organizationId}/access/current`);
+}
+
+export function getGateCurrentVisitors(gateId: string) {
+  return apiFetch<CurrentVisitorDto[]>(`/security/gates/${gateId}/current-visitors`);
+}
+
+// ---- Admin audit log ----
+
+export interface AuditLogParams extends ListParams {
+  action?: string;
+}
+
+export function listAuditEvents(organizationId: string, params?: AuditLogParams) {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.action) query.set('action', params.action);
+  const qs = query.toString();
+  return apiFetch<PaginatedDto<AuditEventDto>>(
+    `/organizations/${organizationId}/audit${qs ? `?${qs}` : ''}`,
+  );
+}
+
+// ---- Admin dashboard ----
+
+export function getAdminDashboardSummary(organizationId: string) {
+  return apiFetch<AdminDashboardSummaryDto>(`/organizations/${organizationId}/dashboard`);
+}
+
+// ---- Organization settings & policy ----
+
+export function getOrganizationSettings(organizationId: string) {
+  return apiFetch<OrganizationSettingsDto>(`/organizations/${organizationId}/settings`);
+}
+
+export function updateOrganizationSettings(
+  organizationId: string,
+  body: Partial<Omit<OrganizationSettingsDto, 'id'>>,
+) {
+  return apiFetch<OrganizationSettingsDto>(`/organizations/${organizationId}/settings`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function getOrganizationPolicy(organizationId: string) {
+  return apiFetch<OrganizationPolicyDto>(`/organizations/${organizationId}/policy`);
+}
+
+export function updateOrganizationPolicy(
+  organizationId: string,
+  body: Partial<OrganizationPolicyDto>,
+) {
+  return apiFetch<OrganizationPolicyDto>(`/organizations/${organizationId}/policy`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+// ---- Notifications ----
+
+export function listNotifications(params?: ListParams & { unreadOnly?: boolean }) {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.unreadOnly) query.set('unreadOnly', 'true');
+  const qs = query.toString();
+  return apiFetch<PaginatedDto<NotificationDto>>(`/me/notifications${qs ? `?${qs}` : ''}`);
+}
+
+export function getUnreadNotificationCount() {
+  return apiFetch<UnreadNotificationCountDto>('/me/notifications/unread-count');
+}
+
+export function markNotificationRead(notificationId: string) {
+  return apiFetch<{ success: true }>(`/me/notifications/${notificationId}/read`, {
+    method: 'POST',
+  });
+}
+
+export function markAllNotificationsRead() {
+  return apiFetch<{ success: true }>('/me/notifications/read-all', { method: 'POST' });
+}
+
+export function getNotificationPreferences() {
+  return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences');
+}
+
+export function updateNotificationPreferences(body: Partial<NotificationPreferencesDto>) {
+  return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences', {
+    method: 'PATCH',
+    body,
+  });
 }

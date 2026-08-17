@@ -7,7 +7,7 @@ import type { GateDto, GuardMembershipDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import { usePaginatedList } from '@/lib/use-paginated-list';
 import { listGates, listGuards, provisionGuard } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/error-messages';
 import { DataTable } from '@/components/DataTable';
 import { Pagination } from '@/components/Pagination';
 import { SearchInput } from '@/components/SearchInput';
@@ -163,7 +163,7 @@ function AddGuardModal({
       });
       onCreated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Error');
+      setError(getErrorMessage(err, dictionary));
     } finally {
       setSubmitting(false);
     }

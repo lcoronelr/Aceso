@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   confirmEntrySchema,
@@ -9,6 +9,7 @@ import {
   type ScanGateRequest,
 } from '@acceso/validation';
 import type {
+  CurrentVisitorDto,
   EntryConfirmationResultDto,
   ExitConfirmationResultDto,
   ScanResultDto,
@@ -33,6 +34,14 @@ import { SecurityService } from './security.service.js';
 @Controller('security/gates')
 export class SecurityController {
   constructor(private readonly securityService: SecurityService) {}
+
+  @Get(':gateId/current-visitors')
+  async currentVisitors(
+    @CurrentUser() user: AuthContext,
+    @Param('gateId') gateId: string,
+  ): Promise<CurrentVisitorDto[]> {
+    return this.securityService.currentVisitors(user.userId, gateId);
+  }
 
   @Post(':gateId/scan')
   @UseGuards(RateLimitGuard)

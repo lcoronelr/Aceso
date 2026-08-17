@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { redactSensitiveData } from '@acceso/security';
+import type { ListAuditEventsQuery } from '@acceso/validation';
+import type { AuditEventDto, PaginatedDto } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { buildPaginationMeta, paginationSkip } from '../common/pagination.util.js';
 
 export interface AuditEventInput {
   organizationId?: string | null;
@@ -50,5 +53,45 @@ export class AuditService {
         `Failed to record audit event "${input.action}": ${(error as Error).message}`,
       );
     }
+  }
+
+  /**
+   * Organization-admin-facing view — tenant-scoped by construction
+   * (`organizationId` is always in the WHERE clause, never optional),
+   * so this can never return another organization's events or the
+   * platform-wide events that carry `organizationId: null` (platform
+   * super-admin actions, cross-tenant provisioning). Metadata was
+   * already redacted at write time by `record()`; this is read-only.
+   */
+  async list(
+    organizationId: string,
+    query: ListAuditEventsQuery,
+  ): Promise<PaginatedDto<AuditEventDto>> {
+    const where = { organizationId, ...(query.action ? { action: query.action } : {}) };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.auditEvent.findMany({
+        where,
+        include: { actor: true },
+        orderBy: { createdAt: 'desc' },
+        skip: paginationSkip(query.page, query.limit),
+        take: query.limit,
+      }),
+      this.prisma.auditEvent.count({ where }),
+    ]);
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        actorType: row.actorType as 'USER' | 'SYSTEM',
+        actorName: row.actor?.fullName ?? null,
+        action: row.action,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        metadata: row.metadata as Record<string, unknown> | null,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      pagination: buildPaginationMeta(query.page, query.limit, total),
+    };
   }
 }

@@ -176,7 +176,17 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
     .click();
   await expect(page).toHaveURL(/\/resident\/invitations\/new$/);
 
-  const visitorName = `Playwright Gate Visitor ${Date.now()}`;
+  // A unique document number per run matters here, not just the visitor
+  // name: VisitorRegistrationService.findOrCreateVisitor reuses an
+  // existing Visitor by documentLookupHash, and the "currently inside"
+  // view joins the visitor's *current* fullName live — a hardcoded,
+  // reused document number would let a stuck-inside AccessPass from an
+  // unrelated earlier run (this run's own Visitor row, reused) show up
+  // mislabeled with this run's name, making the later "no longer
+  // current" assertion flaky against a long-lived dev database.
+  const runId = Date.now();
+  const visitorName = `Playwright Gate Visitor ${runId}`;
+  const documentNumber = `001-${String(runId).slice(-6)}-0009Y`;
   await page.locator('#visitorName').fill(visitorName);
 
   // Immediately active window, so the guard can confirm entry right away.
@@ -196,7 +206,7 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await expect(visitorPage.locator('#fullName')).toBeVisible();
   await visitorPage.locator('#fullName').fill(visitorName);
   await visitorPage.locator('#documentType').selectOption('CEDULA');
-  await visitorPage.locator('#documentNumber').fill('001-080395-0009Y');
+  await visitorPage.locator('#documentNumber').fill(documentNumber);
   await visitorPage.locator('input[type="checkbox"]').check();
   await visitorPage
     .getByRole('button', { name: /completar registro|complete registration/i })
@@ -231,6 +241,15 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await page.getByText(visitorName).click();
   await expect(page.getByText(/entrada registrada|entry recorded/i).first()).toBeVisible();
 
+  // Resident sees the in-app entry notification (Phase 7).
+  await page.goto('/resident/notifications');
+  await expect(page.getByText(visitorName).first()).toBeVisible();
+
+  // Back to the invitation detail page — the exit assertion below reloads
+  // this same page, so `page` must be pointed at it again first.
+  await page.goto('/resident/invitations');
+  await page.getByText(visitorName).click();
+
   // Admin sees it on the tenant access log and current-visitors list.
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
@@ -256,6 +275,57 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await page.reload();
   await expect(page.getByText(/salida registrada|exit recorded/i).first()).toBeVisible();
 
+  // Resident sees the in-app exit notification (Phase 7).
+  await page.goto('/resident/notifications');
+  const notificationRows = page.getByText(visitorName);
+  await expect(notificationRows.first()).toBeVisible();
+  await expect(await notificationRows.count()).toBeGreaterThanOrEqual(2);
+
+  // Admin no longer sees the visitor as "currently inside" after exit.
+  await adminPage.reload();
+  await expect(
+    adminPage.getByText(/visitantes actualmente dentro|visitors currently inside/i),
+  ).toBeVisible();
+  const currentVisitorsRows = adminPage
+    .locator('section', { hasText: /visitantes actualmente dentro|visitors currently inside/i })
+    .locator('li');
+  await expect(currentVisitorsRows.filter({ hasText: visitorName })).toHaveCount(0);
+
   await guardContext.close();
   await adminContext.close();
+});
+
+/**
+ * Phase 7 critical path: an org admin loads /admin/settings, changes a
+ * safe policy field, confirms it persisted, then restores the original
+ * value — proving the settings UI round-trips correctly against the real
+ * API without needing a fresh fixture per assertion.
+ */
+test('admin loads settings, changes a safe policy value, and restores it', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('input[type="email"]').fill(ADMIN_EMAIL);
+  await page.locator('input[type="password"]').fill(DEMO_PASSWORD);
+  await page.getByRole('button', { name: /entrar|sign in/i }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+
+  await page.getByRole('link', { name: /configuración|settings/i }).click();
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+
+  await page.getByRole('button', { name: /invitaciones|invitations/i }).click();
+  const durationInput = page.locator('#max-invitation-duration');
+  await expect(durationInput).toBeVisible();
+  const originalValue = await durationInput.inputValue();
+
+  await durationInput.fill('48');
+  await durationInput.blur();
+  await expect(page.getByText(/cambios guardados|changes saved/i)).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: /invitaciones|invitations/i }).click();
+  await expect(page.locator('#max-invitation-duration')).toHaveValue('48');
+
+  // Restore the original value so this test is safe to run repeatedly.
+  await page.locator('#max-invitation-duration').fill(originalValue);
+  await page.locator('#max-invitation-duration').blur();
+  await expect(page.getByText(/cambios guardados|changes saved/i)).toBeVisible();
 });

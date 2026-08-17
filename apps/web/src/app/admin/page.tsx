@@ -1,56 +1,64 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import type { AdminDashboardSummaryDto } from '@acceso/types';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import { getDictionary } from '@/i18n/get-dictionary';
-import { listGates, listGuards, listResidents, listUnits } from '@/lib/resources';
+import { getAdminDashboardSummary } from '@/lib/resources';
+import { LoadingState, ErrorState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
-
-interface Counts {
-  units: number;
-  residents: number;
-  gates: number;
-  guards: number;
-}
 
 export default function AdminDashboardPage() {
   const { user } = useAuth();
   const organizationId = useAdminOrganizationId();
-  const [counts, setCounts] = useState<Counts | null>(null);
+  const [summary, setSummary] = useState<AdminDashboardSummaryDto | null>(null);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      listUnits(organizationId, { limit: 1 }),
-      listResidents(organizationId, { limit: 1 }),
-      listGates(organizationId, { limit: 1 }),
-      listGuards(organizationId, { limit: 1 }),
-    ]).then(([units, residents, gates, guards]) => {
-      if (cancelled) return;
-      setCounts({
-        units: units.pagination.total,
-        residents: residents.pagination.total,
-        gates: gates.pagination.total,
-        guards: guards.pagination.total,
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
+  const load = useCallback(() => {
+    setError(false);
+    setSummary(null);
+    getAdminDashboardSummary(organizationId)
+      .then(setSummary)
+      .catch(() => setError(true));
   }, [organizationId]);
 
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
   const cards = [
-    { href: '/admin/units', label: dictionary.admin.dashboard.unitsCard, value: counts?.units },
+    { href: '/admin/units', label: dictionary.admin.dashboard.unitsCard, value: summary?.units },
     {
       href: '/admin/residents',
       label: dictionary.admin.dashboard.residentsCard,
-      value: counts?.residents,
+      value: summary?.residents,
     },
-    { href: '/admin/gates', label: dictionary.admin.dashboard.gatesCard, value: counts?.gates },
-    { href: '/admin/guards', label: dictionary.admin.dashboard.guardsCard, value: counts?.guards },
+    { href: '/admin/gates', label: dictionary.admin.dashboard.gatesCard, value: summary?.gates },
+    { href: '/admin/guards', label: dictionary.admin.dashboard.guardsCard, value: summary?.guards },
+    {
+      href: '/resident/invitations',
+      label: dictionary.admin.dashboard.activeInvitationsCard,
+      value: summary?.activeInvitations,
+    },
+    {
+      href: '/admin/access',
+      label: dictionary.admin.dashboard.visitorsCurrentlyInsideCard,
+      value: summary?.visitorsCurrentlyInside,
+    },
+    {
+      href: '/admin/access',
+      label: dictionary.admin.dashboard.entriesTodayCard,
+      value: summary?.entriesToday,
+    },
+    {
+      href: '/admin/access',
+      label: dictionary.admin.dashboard.deniedEntriesTodayCard,
+      value: summary?.deniedEntriesToday,
+    },
   ];
 
   return (
@@ -60,18 +68,29 @@ export default function AdminDashboardPage() {
         {dictionary.admin.dashboard.welcome}, {user?.fullName}
       </p>
 
-      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {cards.map((card) => (
-          <Link
-            key={card.href}
-            href={card.href}
-            className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
-          >
-            <p className="text-sm font-medium text-slate-500">{card.label}</p>
-            <p className="mt-2 text-3xl font-bold text-slate-900">{card.value ?? '—'}</p>
-          </Link>
-        ))}
-      </div>
+      {error && (
+        <ErrorState
+          title={dictionary.admin.common.errorTitle}
+          retryLabel={dictionary.admin.common.errorRetry}
+          onRetry={load}
+        />
+      )}
+      {!error && !summary && <LoadingState label={dictionary.admin.common.loading} />}
+
+      {!error && summary && (
+        <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {cards.map((card, index) => (
+            <Link
+              key={`${card.href}-${index}`}
+              href={card.href}
+              className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
+            >
+              <p className="text-sm font-medium text-slate-500">{card.label}</p>
+              <p className="mt-2 text-3xl font-bold text-slate-900">{card.value ?? '—'}</p>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

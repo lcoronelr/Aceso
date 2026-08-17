@@ -177,6 +177,36 @@ enum IdentityCheckResult {
   NOT_PRESENTED
 }
 
+/// Phase 7. Kept deliberately small — exactly the events the pilot
+/// product needs a resident to know about. INVITATION_EXPIRING is
+/// intentionally NOT included: it would require a scheduled job (none
+/// exists yet; MASTER_SPEC.md defers a background-job queue to a later
+/// phase), and the spec explicitly says not to add that complexity
+/// "unless clean." See docs/product.md "Notifications."
+enum NotificationType {
+  VISITOR_REGISTERED
+  VISITOR_ENTERED
+  VISITOR_EXITED
+  ACCESS_PASS_REVOKED
+}
+
+/// WHATSAPP exists in the enum so the architecture doesn't need a
+/// migration when a real WhatsApp Business API integration lands, but no
+/// code path ever creates a WHATSAPP Notification row today — see
+/// docs/product.md "Notifications" for why automated WhatsApp sending
+/// is architected-only in Phase 7.
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 /// Represents any authenticated human: platform admin, org admin, resident,
 /// or guard. Visitors are not User rows (Phase 4/5) — they interact only
 /// through invitation/pass tokens.
@@ -204,6 +234,8 @@ model User {
   invitationsRevoked      Invitation[]             @relation("InvitationRevokedBy")
   accessPassesRevoked     AccessPass[]             @relation("AccessPassRevokedBy")
   accessEventsAsGuard     AccessEvent[]            @relation("AccessEventGuard")
+  notifications           Notification[]
+  notificationPreference  NotificationPreference?
 
   @@map("users")
 }
@@ -218,6 +250,15 @@ model Organization {
   /// docs/security.md "Time handling." Nicaragua-launch default, not a
   /// hard-coded assumption: every organization can be a different zone.
   timezone  String   @default("America/Managua")
+  /// Phase 7 general settings — all optional, admin-editable via
+  /// /admin/settings. Never used for authorization or tenant identity;
+  /// purely display/contact metadata. logoUrl is a plain URL, not an
+  /// upload: object-storage-backed logo upload is future work (see
+  /// MASTER_SPEC.md object storage section), not required for the
+  /// Nicaragua pilot.
+  contactEmail String?
+  contactPhone String?
+  logoUrl      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -234,6 +275,7 @@ model Organization {
   consentRecords          ConsentRecord[]
   accessPasses            AccessPass[]
   accessEvents            AccessEvent[]
+  notifications           Notification[]
 
   @@map("organizations")
 }
@@ -583,6 +625,11 @@ model AccessEvent {
   @@index([unitId])
   @@index([eventType])
   @@index([occurredAt])
+  /// Phase 7: supports AccessService.currentVisitors' `DISTINCT ON
+  /// ("accessPassId")` query — scans this index to find each pass's most
+  /// recent ENTRY/EXIT in one index-only pass instead of a bounded
+  /// application-code window. See docs/database.md "Current visitors."
+  @@index([organizationId, accessPassId, occurredAt])
   @@map("access_events")
 }
 
@@ -812,6 +859,84 @@ model AuditEvent {
   @@index([actorId])
   @@index([targetType, targetId])
   @@map("audit_events")
+}
+
+/// Outbox-pattern notification record (Phase 7). Written AFTER the
+/// triggering business transaction commits — same non-transactional,
+/// best-effort-but-never-request-failing posture as AuditEvent (see
+/// AuditService.record's doc comment: "losing a row is bad; a 500 on a
+/// successful action because a side-effect write hiccuped is worse").
+/// `status` moves PENDING -> SENT/FAILED in a second step
+/// (NotificationDispatchService), decoupled from creation so a slow or
+/// failing provider can never affect the request that triggered the
+/// notification. See docs/security.md "Notification reliability."
+///
+/// recipientVisitorId is declared (per MASTER_SPEC.md's suggested
+/// model) but never populated in Phase 7 — visitors have no
+/// authenticated session/portal to read notifications in. It exists so
+/// a future visitor-facing notification (e.g. "your registration was
+/// received") doesn't require a schema migration.
+model Notification {
+  id                 String               @id @default(cuid())
+  organizationId     String
+  recipientUserId    String?
+  recipientVisitorId String?
+  type               NotificationType
+  channel            NotificationChannel
+  status             NotificationStatus   @default(PENDING)
+  /// Identifies which message template renders `payload` into text —
+  /// deliberately not pre-rendered final text, so the same row can be
+  /// localized (es-NI/en-US) at read time instead of being frozen into
+  /// whatever language was active when the event happened. See
+  /// docs/product.md "Notifications."
+  templateKey        String
+  /// Small, structured, non-sensitive values the template needs (visitor
+  /// first name, gate name, timestamp, unit label) — never a raw token,
+  /// never a full document number. Same discipline as AccessEvent.metadata.
+  payload            Json
+  scheduledAt        DateTime?
+  sentAt             DateTime?
+  failedAt           DateTime?
+  failureCode        String?
+  attemptCount       Int                  @default(0)
+  /// Null = unread. Set by POST /me/notifications/:id/read or /read-all.
+  readAt             DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipientUser User?        @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([recipientUserId, readAt])
+  @@index([recipientUserId, status])
+  @@map("notifications")
+}
+
+/// One row per user (not per organization-membership): a resident who
+/// somehow belongs to more than one organization gets one shared set of
+/// toggles rather than per-org duplicates — deliberately simple per the
+/// Phase 7 spec's "do not build an enormous preference engine." A
+/// missing row means "use the defaults below," same convention as a
+/// missing OrganizationPolicy row.
+///
+/// emailEnabled defaults false: no real email provider is configured
+/// for the pilot (see EmailNotificationProvider), so defaulting it on
+/// would silently promise delivery that only a development log backs.
+model NotificationPreference {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  inAppEnabled      Boolean  @default(true)
+  emailEnabled      Boolean  @default(false)
+  visitorRegistered Boolean  @default(true)
+  visitorEntered    Boolean  @default(true)
+  visitorExited     Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
 
 /// No product meaning. Exists solely so /health/ready can prove a real

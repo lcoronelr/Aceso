@@ -10,6 +10,8 @@ export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.session.deleteMany();
   await prisma.activationToken.deleteMany();
   await prisma.auditEvent.deleteMany();
+  await prisma.notification.deleteMany();
+  await prisma.notificationPreference.deleteMany();
   await prisma.accessEvent.deleteMany();
   await prisma.consentRecord.deleteMany();
   await prisma.accessPass.deleteMany();

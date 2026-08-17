@@ -1,28 +1,65 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { AuthenticatedUserDto } from '@acceso/types';
+import type { AuthenticatedUserDto, MembershipSummaryDto } from '@acceso/types';
 import { bootstrapSession } from './api';
 import { getMe, login as loginRequest, logout as logoutRequest } from './resources';
+
+const SELECTED_MEMBERSHIP_KEY = 'acceso:selectedMembership';
 
 interface AuthState {
   user: AuthenticatedUserDto | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthenticatedUserDto>;
   logout: () => Promise<void>;
-  /** First organization where the user is an ORGANIZATION_ADMIN, if any. */
+  /** The organization where the user is acting as ORGANIZATION_ADMIN, if any. */
   adminOrganizationId: string | null;
-  /** Whether the user has a RESIDENT membership in at least one organization. */
+  /** Whether the user is currently acting as a RESIDENT. */
   isResident: boolean;
-  /** Whether the user has a SECURITY_GUARD membership in at least one organization. */
+  /** Whether the user is currently acting as a SECURITY_GUARD. */
   isGuard: boolean;
+  /**
+   * More than one (role, organization) combination exists for this user —
+   * routing cannot pick one automatically without silently guessing. See
+   * /select-role and docs/security.md "First-run role routing."
+   */
+  hasAmbiguousContext: boolean;
+  /** Distinct (role, organization) combinations the user could act as. */
+  availableContexts: MembershipSummaryDto[];
+  /** Persists which (role, organization) the user chose at /select-role. */
+  selectContext: (membership: MembershipSummaryDto) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
+function readStoredSelection(): MembershipSummaryDto | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.sessionStorage.getItem(SELECTED_MEMBERSHIP_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as MembershipSummaryDto;
+  } catch {
+    return null;
+  }
+}
+
+export function distinctContexts(memberships: MembershipSummaryDto[]): MembershipSummaryDto[] {
+  const seen = new Set<string>();
+  const result: MembershipSummaryDto[] = [];
+  for (const membership of memberships) {
+    const key = `${membership.role}:${membership.organizationId}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(membership);
+    }
+  }
+  return result;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthenticatedUserDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<MembershipSummaryDto | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +69,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (restored) {
         try {
           const me = await getMe();
-          if (!cancelled) setUser(me);
+          if (!cancelled) {
+            setUser(me);
+            setSelected(readStoredSelection());
+          }
         } catch {
           if (!cancelled) setUser(null);
         }
@@ -46,24 +86,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function login(email: string, password: string): Promise<AuthenticatedUserDto> {
+    window.sessionStorage.removeItem(SELECTED_MEMBERSHIP_KEY);
+    setSelected(null);
     const result = await loginRequest(email, password);
     setUser(result.user);
     return result.user;
   }
 
   async function logout(): Promise<void> {
+    window.sessionStorage.removeItem(SELECTED_MEMBERSHIP_KEY);
+    setSelected(null);
     await logoutRequest();
     setUser(null);
   }
 
-  const adminOrganizationId =
-    user?.memberships.find((m) => m.role === 'ORGANIZATION_ADMIN')?.organizationId ?? null;
-  const isResident = user?.memberships.some((m) => m.role === 'RESIDENT') ?? false;
-  const isGuard = user?.memberships.some((m) => m.role === 'SECURITY_GUARD') ?? false;
+  function selectContext(membership: MembershipSummaryDto): void {
+    window.sessionStorage.setItem(SELECTED_MEMBERSHIP_KEY, JSON.stringify(membership));
+    setSelected(membership);
+  }
+
+  const availableContexts = distinctContexts(user?.memberships ?? []);
+  const hasAmbiguousContext = availableContexts.length > 1;
+
+  // A stored selection only applies if it still names a real, current
+  // membership — a stale selection from a previous login (different
+  // user, or a since-removed membership) is ignored rather than trusted.
+  const activeSelection =
+    selected &&
+    availableContexts.some(
+      (m) => m.role === selected.role && m.organizationId === selected.organizationId,
+    )
+      ? selected
+      : null;
+
+  // With no ambiguity, natural detection is unambiguous by definition —
+  // used directly so the common single-role case never depends on
+  // sessionStorage being populated. With ambiguity, only an explicit
+  // activeSelection may resolve which role/organization is "current";
+  // never silently fall back to "first membership found."
+  const effectiveRole =
+    activeSelection?.role ?? (hasAmbiguousContext ? null : (user?.memberships[0]?.role ?? null));
+  const effectiveOrgId =
+    activeSelection?.organizationId ??
+    (hasAmbiguousContext ? null : (user?.memberships[0]?.organizationId ?? null));
+
+  const adminOrganizationId = effectiveRole === 'ORGANIZATION_ADMIN' ? effectiveOrgId : null;
+  const isResident = effectiveRole === 'RESIDENT';
+  const isGuard = effectiveRole === 'SECURITY_GUARD';
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout, adminOrganizationId, isResident, isGuard }}
+      value={{
+        user,
+        loading,
+        login,
+        logout,
+        adminOrganizationId,
+        isResident,
+        isGuard,
+        hasAmbiguousContext,
+        availableContexts,
+        selectContext,
+      }}
     >
       {children}
     </AuthContext.Provider>

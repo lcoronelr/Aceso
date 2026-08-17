@@ -33,6 +33,17 @@ export function CameraQrScanner({
   const [state, setState] = useState<CameraState>('starting');
   const [attempt, setAttempt] = useState(0);
 
+  // Holds the latest onDecode without being a dependency of the setup
+  // effect below. The parent (security/page.tsx) passes a fresh inline
+  // closure on every render; if that closure were in the effect's
+  // dependency array, the camera would stop and restart on every parent
+  // re-render while actively scanning (a real bug this ref fixes — see
+  // docs/security.md "Scanner hardening").
+  const onDecodeRef = useRef(onDecode);
+  useEffect(() => {
+    onDecodeRef.current = onDecode;
+  }, [onDecode]);
+
   useEffect(() => {
     let cancelled = false;
     let scanner: import('qr-scanner').default | null = null;
@@ -56,7 +67,7 @@ export function CameraQrScanner({
         videoRef.current,
         (result) => {
           scanner?.stop();
-          onDecode(result.data);
+          onDecodeRef.current(result.data);
         },
         {
           preferredCamera: 'environment',
@@ -79,7 +90,8 @@ export function CameraQrScanner({
       scanner?.stop();
       scanner?.destroy();
     };
-  }, [onDecode, attempt]);
+    // Deliberately NOT depending on `onDecode` — see onDecodeRef above.
+  }, [attempt]);
 
   if (state === 'unavailable') {
     return <p className="py-8 text-center text-sm text-slate-600">{cameraNotAvailableLabel}</p>;

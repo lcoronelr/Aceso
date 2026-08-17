@@ -5,5 +5,6 @@ import { AccessService } from './access.service.js';
 @Module({
   controllers: [AccessController],
   providers: [AccessService],
+  exports: [AccessService],
 })
 export class AccessModule {}

@@ -18,7 +18,9 @@ import { AccessPassesModule } from './access-passes/access-passes.module.js';
 import { VisitorRegistrationModule } from './visitor-registration/visitor-registration.module.js';
 import { SecurityModule } from './security/security.module.js';
 import { AccessModule } from './access/access.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
+import { RequestLoggingMiddleware } from './common/logging/request-logging.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.guard.js';
@@ -43,6 +45,7 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     VisitorRegistrationModule,
     SecurityModule,
     AccessModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
@@ -55,6 +58,8 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware).forRoutes('*');
+    // Nest runs middleware in .apply() argument order per route, so req.id
+    // is always set before RequestLoggingMiddleware reads it.
+    consumer.apply(RequestIdMiddleware, RequestLoggingMiddleware).forRoutes('*');
   }
 }

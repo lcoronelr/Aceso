@@ -6,3 +6,6 @@ export * from './residential.js';
 export * from './invitations.js';
 export * from './access-pass.js';
 export * from './security.js';
+export * from './organization.js';
+export * from './notifications.js';
+export * from './audit.js';
