@@ -215,17 +215,23 @@ jobs:
       - name: Generate Prisma client
         run: pnpm --filter @acceso/database db:generate
 
+      # `pnpm --filter <pkg> build` runs only that package's own build
+      # script, with no awareness of workspace dependencies - unlike
+      # `pnpm build` (= `turbo run build`), which follows turbo.json's
+      # `dependsOn: ["^build"]` and builds @acceso/security etc. first.
+      # `db:seed` runs via tsx, which resolves workspace deps at runtime
+      # through their compiled dist/ (package.json "main"), not source -
+      # so seeding before this step fails with a missing-module error the
+      # moment the seed script imports @acceso/security. Must run before
+      # migrate/seed, not after.
+      - name: Build API and web (and their workspace dependencies)
+        run: pnpm build
+
       - name: Run database migrations
         run: pnpm db:migrate
 
       - name: Seed demo data
         run: pnpm db:seed
-
-      - name: Build API
-        run: pnpm --filter @acceso/api build
-
-      - name: Build web
-        run: pnpm --filter @acceso/web build
 
       # `output: 'standalone'` traces only the files server.js actually
       # imports - static assets and public/ are deliberately excluded and
@@ -268,7 +274,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: test-results/
