@@ -16,7 +16,8 @@ export const metadata: Metadata = {
     title: 'Acceso',
   },
   icons: {
-    apple: '/icons/icon-192.png',
+    icon: '/favicon.png',
+    apple: '/icons/apple-touch-icon.png',
   },
 };
 

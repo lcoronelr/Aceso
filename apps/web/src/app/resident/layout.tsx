@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { getUnreadNotificationCount } from '@/lib/resources';
 import { InstallAppButton } from '@/components/InstallAppButton';
+import { BrandMark } from '@/components/BrandMark';
 
 const dictionary = getDictionary();
 
@@ -61,7 +62,8 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="border-b border-slate-200 bg-white md:w-56 md:border-b-0 md:border-r">
-        <div className="px-4 py-4">
+        <div className="flex items-center gap-2 px-4 py-4">
+          <BrandMark size={28} />
           <span className="text-lg font-bold text-slate-900">Acceso</span>
         </div>
         <nav className="scroll-shadow-x flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible md:bg-none md:pb-4">

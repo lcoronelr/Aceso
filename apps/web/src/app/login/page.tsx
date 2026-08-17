@@ -6,6 +6,7 @@ import { Button } from '@acceso/ui';
 import type { MembershipSummaryDto } from '@acceso/types';
 import { distinctContexts, useAuth } from '@/lib/auth-context';
 import { FormField, inputClassName } from '@/components/FormField';
+import { BrandMark } from '@/components/BrandMark';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
@@ -23,6 +24,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -53,9 +55,12 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center px-4">
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
       >
-        <h1 className="text-xl font-bold text-slate-900">{dictionary.auth.loginTitle}</h1>
+        <div className="flex flex-col items-center text-center">
+          <BrandMark size={48} />
+          <h1 className="mt-4 text-xl font-bold text-slate-900">{dictionary.auth.loginTitle}</h1>
+        </div>
 
         <div className="mt-6 flex flex-col gap-4">
           <FormField label={dictionary.auth.email} htmlFor="email">
@@ -64,6 +69,7 @@ export default function LoginPage() {
               type="email"
               required
               autoComplete="email"
+              inputMode="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               className={inputClassName}
@@ -71,15 +77,28 @@ export default function LoginPage() {
           </FormField>
 
           <FormField label={dictionary.auth.password} htmlFor="password">
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className={inputClassName}
-            />
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className={`${inputClassName} w-full pr-14`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((value) => !value)}
+                aria-label={
+                  showPassword ? dictionary.auth.hidePassword : dictionary.auth.showPassword
+                }
+                aria-pressed={showPassword}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-xs font-medium text-slate-500 hover:text-slate-900"
+              >
+                {showPassword ? dictionary.auth.hide : dictionary.auth.show}
+              </button>
+            </div>
           </FormField>
 
           {error && (
@@ -89,7 +108,7 @@ export default function LoginPage() {
           )}
 
           <Button type="submit" disabled={submitting}>
-            {dictionary.auth.loginButton}
+            {submitting ? dictionary.auth.loginButtonLoading : dictionary.auth.loginButton}
           </Button>
         </div>
       </form>

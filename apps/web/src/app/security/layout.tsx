@@ -6,6 +6,7 @@ import { Button } from '@acceso/ui';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { InstallAppButton } from '@/components/InstallAppButton';
+import { BrandMark } from '@/components/BrandMark';
 
 const dictionary = getDictionary();
 
@@ -35,7 +36,10 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
   return (
     <div className="flex min-h-screen flex-col bg-slate-950">
       <header className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-3 sm:px-4">
-        <span className="shrink-0 text-lg font-bold text-white">Acceso</span>
+        <span className="flex shrink-0 items-center gap-2 text-lg font-bold text-white">
+          <BrandMark size={26} />
+          Acceso
+        </span>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <span className="hidden items-center gap-1.5 text-xs font-medium text-emerald-400 sm:flex">
             <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
