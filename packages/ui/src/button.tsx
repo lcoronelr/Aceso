@@ -20,7 +20,10 @@ const VARIANT_CLASSES: Record<NonNullable<ButtonProps['variant']>, string> = {
  */
 export function Button({ variant = 'primary', className, children, ...props }: ButtonProps) {
   const classes = [
-    'inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium',
+    // min-h-11 (44px) meets the standard mobile touch-target minimum
+    // (WCAG 2.5.5 / iOS HIG / Material) even where padding + text-sm's
+    // line-height alone would fall short.
+    'inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 text-sm font-medium',
     'transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
     'disabled:cursor-not-allowed disabled:opacity-50',
     VARIANT_CLASSES[variant],
