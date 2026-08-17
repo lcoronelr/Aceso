@@ -13,6 +13,13 @@ const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4
  * doesn't have yet — documented as a Phase 8+ hardening candidate in
  * docs/security.md "Security headers," not silently accepted.
  *
+ * 'unsafe-eval' is added to script-src ONLY outside production: Next.js
+ * dev mode uses eval() for React Fast Refresh and reconstructing
+ * component stacks in the dev overlay — blocking it doesn't break the
+ * app, but throws a console error on every page in `pnpm dev`. React
+ * itself never calls eval() in a production build, so the compiled
+ * output this header actually protects never needs it.
+ *
  * worker-src 'self' is required for the qr-scanner Web Worker
  * (/qr-scanner-worker.min.js, same-origin static asset — see
  * scripts/copy-qr-scanner-worker.mjs); connect-src includes the API
@@ -21,9 +28,10 @@ const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4
  * reason for existing) while still denying it to any embedded
  * cross-origin frame.
  */
+const isProduction = process.env.NODE_ENV === 'production';
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  `script-src 'self' 'unsafe-inline'${isProduction ? '' : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",

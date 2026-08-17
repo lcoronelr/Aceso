@@ -2,8 +2,8 @@
   "home": {
     "title": "Acceso",
     "tagline": "Digital visitor access management for condominiums and residential communities.",
-    "statusLabel": "Project foundation status",
-    "statusDescription": "Visitor management and QR scanning are not implemented yet. This screen confirms the monorepo foundation (Next.js, NestJS, PostgreSQL, and Redis) is working.",
+    "statusLabel": "System status",
+    "statusDescription": "The platform is up and running: resident invitations, visitor registration, QR access passes, gate scanning, and the admin dashboard are all implemented and operational.",
     "apiHealthy": "API connected and healthy",
     "apiUnhealthy": "Could not connect to the API",
     "goToLogin": "Log in"

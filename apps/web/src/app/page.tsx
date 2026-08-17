@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { StatusBadge } from '@acceso/ui';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -35,6 +36,13 @@ export default async function HomePage() {
           />
         </div>
       </div>
+
+      <Link
+        href="/login"
+        className="inline-flex w-fit items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800"
+      >
+        {dictionary.home.goToLogin}
+      </Link>
     </main>
   );
 }
