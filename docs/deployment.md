@@ -174,7 +174,10 @@ Localhost development remains `http://` and unaffected, since
 No specific cloud provider has been selected yet — this section documents
 what any target must provide, not a specific one, per
 docs/architecture.md's "deployment portability" constraint (no
-Vercel/AWS/single-vendor lock-in in application code).
+Vercel/AWS/single-vendor lock-in in application code). For a concrete,
+recommended provider with exact numbered steps (account creation,
+service configuration, environment variables) rather than requirements
+only, see [staging-setup.md](./staging-setup.md).
 
 Required infrastructure for a staging (and later production) deployment:
 
