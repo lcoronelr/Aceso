@@ -13,9 +13,12 @@ function mockContext(headers: Record<string, string | undefined>): ExecutionCont
   } as unknown as ExecutionContext;
 }
 
-function guardWith(required: boolean) {
+function guardWith(required: boolean, additionalCorsOrigins?: string) {
   const reflector = { getAllAndOverride: () => required } as unknown as Reflector;
-  const env = { APP_URL: 'https://app.acceso.example' } as never;
+  const env = {
+    APP_URL: 'https://app.acceso.example',
+    ADDITIONAL_CORS_ORIGINS: additionalCorsOrigins,
+  } as never;
   return new OriginCheckGuard(reflector, env);
 }
 
@@ -38,6 +41,12 @@ describe('OriginCheckGuard', () => {
     expect(
       guard.canActivate(mockContext({ referer: 'https://app.acceso.example/some/page' })),
     ).toBe(true);
+  });
+
+  it('allows an Origin listed in ADDITIONAL_CORS_ORIGINS (e.g. a second dev/LAN origin)', () => {
+    const guard = guardWith(true, 'https://second.acceso.example, https://third.acceso.example');
+
+    expect(guard.canActivate(mockContext({ origin: 'https://third.acceso.example' }))).toBe(true);
   });
 
   it('rejects a mismatched Origin', () => {

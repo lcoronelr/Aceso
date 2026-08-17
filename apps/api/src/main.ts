@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { loadEnv } from '@acceso/config';
 import { AppModule } from './app.module.js';
 import { JsonLogger } from './common/logging/json-logger.js';
+import { getAllowedOrigins } from './common/allowed-origins.js';
 
 async function bootstrap(): Promise<void> {
   // Validated first, outside Nest's DI, so a misconfigured environment
@@ -36,12 +37,7 @@ async function bootstrap(): Promise<void> {
   // APP_URL is always allowed; ADDITIONAL_CORS_ORIGINS covers extra
   // deployments (e.g. a staging preview domain) sharing one API. See
   // docs/security.md "CORS."
-  const additionalOrigins = (env.ADDITIONAL_CORS_ORIGINS ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
-  const allowedOrigins = [env.APP_URL, ...additionalOrigins];
-  app.enableCors({ origin: allowedOrigins, credentials: true });
+  app.enableCors({ origin: getAllowedOrigins(env), credentials: true });
 
   await app.listen(env.API_PORT);
 }

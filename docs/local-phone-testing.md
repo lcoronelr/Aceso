@@ -41,7 +41,7 @@ baked into the JS means "the phone itself," which has nothing listening there. I
 APP_URL=http://<mac-lan-ip>:3000
 API_URL=http://<mac-lan-ip>:4000
 NEXT_PUBLIC_API_URL=http://<mac-lan-ip>:4000
-ADDITIONAL_CORS_ORIGINS=http://localhost:3000   # keeps desktop testing working too
+ADDITIONAL_CORS_ORIGINS=http://localhost:3000
 ```
 
 Then restart both dev servers so they pick up the new values (Next.js/Nest read env at process
@@ -57,6 +57,18 @@ pnpm --filter @acceso/web dev
 protection — unless the requesting host is explicitly allowed). This is already wired to read from
 `APP_URL`, so no separate step is needed once the env var above is set.
 
+**Important limitation `ADDITIONAL_CORS_ORIGINS` does _not_ remove**: it keeps `localhost:3000`
+allowed at the CORS/CSRF-origin-check layer (so cross-origin _reads_ and the trusted-origin guard
+both accept it), but the session cookie itself won't carry over. Browsers scope `SameSite` cookies
+by hostname, not by port — `localhost` and a LAN IP like `192.168.1.81` are different hosts, so a
+cookie the API sets while the browser is on one host is invisible to the other, even though CORS
+allows the request. Concretely: while `NEXT_PUBLIC_API_URL` points at the LAN IP, **logging in
+only fully works (cookies persist) when the browser also loads the app from that same LAN IP** —
+`http://<mac-lan-ip>:3000`, not `http://localhost:3000`. If you want to keep testing from your Mac
+at the same time as your phone, use the LAN IP in both places rather than mixing `localhost` and
+the LAN IP. (The alternative — `SameSite=None; Secure` cookies — requires HTTPS, which plain LAN
+HTTP doesn't have; not something to weaken for dev convenience.)
+
 ## 3. Open it on the phone
 
 `http://<mac-lan-ip>:3000/login` in Safari (iPhone) or Chrome (Android). Log in with any of the
@@ -64,9 +76,7 @@ protection — unless the requesting host is explicitly allowed). This is alread
 
 ## 4. Undo when done
 
-Revert the four env values back to `localhost`, restart both dev servers. Leaving `APP_URL` set to
-your LAN IP is harmless on the same machine/network but has no benefit once you're done testing
-from a phone.
+Revert the four env values back to `localhost`, restart both dev servers.
 
 ## Camera testing without a staging deploy: ngrok
 

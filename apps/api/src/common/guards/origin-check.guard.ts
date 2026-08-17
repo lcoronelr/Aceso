@@ -5,14 +5,18 @@ import type { Env } from '@acceso/config';
 import { ENV } from '../../config/env.module.js';
 import { OriginMismatchException } from '../exceptions/app-exception.js';
 import { REQUIRE_TRUSTED_ORIGIN_KEY } from '../decorators/require-trusted-origin.decorator.js';
+import { getAllowedOrigins } from '../allowed-origins.js';
 
 /**
  * Lightweight CSRF defense for cookie-authenticated mutating routes:
- * rejects the request unless its Origin (falling back to Referer) matches
- * the configured APP_URL. Combined with the refresh cookie's
- * SameSite=Strict attribute, this is defense in depth — SameSite alone
- * already blocks the cookie from being sent cross-site in most browsers,
- * this guard covers the remainder and makes the intent explicit/testable.
+ * rejects the request unless its Origin (falling back to Referer) is one
+ * of the same origins main.ts's CORS config trusts (APP_URL plus
+ * ADDITIONAL_CORS_ORIGINS — e.g. a second dev origin for LAN/phone
+ * testing, see docs/local-phone-testing.md). Combined with the refresh
+ * cookie's SameSite=Strict attribute, this is defense in depth — SameSite
+ * alone already blocks the cookie from being sent cross-site in most
+ * browsers, this guard covers the remainder and makes the intent
+ * explicit/testable.
  */
 @Injectable()
 export class OriginCheckGuard implements CanActivate {
@@ -33,15 +37,15 @@ export class OriginCheckGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const origin = request.header('origin') ?? this.originFromReferer(request.header('referer'));
 
-    if (!origin || origin !== this.trustedOrigin()) {
+    if (!origin || !this.trustedOrigins().includes(origin)) {
       throw new OriginMismatchException();
     }
 
     return true;
   }
 
-  private trustedOrigin(): string {
-    return new URL(this.env.APP_URL).origin;
+  private trustedOrigins(): string[] {
+    return getAllowedOrigins(this.env).map((origin) => new URL(origin).origin);
   }
 
   private originFromReferer(referer: string | undefined): string | undefined {
