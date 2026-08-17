@@ -20,6 +20,12 @@ pnpm dev                    # starts apps/web (http://localhost:3000) and apps/a
 Open two browser windows (or one regular + one private/incognito) so you can be logged in as two
 people at once — e.g. resident in one, guard in the other.
 
+**Demoing on a real phone** (e.g. showing the visitor/guard experience on actual hardware, not
+just a resized browser window): see [local-phone-testing.md](./local-phone-testing.md) for pointing
+the app at your Mac's LAN IP so a phone on the same Wi-Fi can reach it. Camera scanning
+specifically still needs a real HTTPS origin (a tunnel or staging deploy — same doc, "Camera
+testing without a staging deploy") since plain LAN HTTP doesn't qualify as a secure context.
+
 ## Demo credentials (local development only)
 
 Seeded by `pnpm db:seed`, password `DevPassword123!` for all four accounts. Never used outside a
