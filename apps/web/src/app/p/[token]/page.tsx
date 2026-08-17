@@ -100,10 +100,7 @@ export default function AccessPassPage() {
               </div>
 
               <div className="mt-3 flex items-center gap-2">
-                <StatusBadge
-                  tone={STATUS_TONE[result.state]}
-                  label={copyFor(result.state).title}
-                />
+                <StatusBadge tone={STATUS_TONE[result.state]} label={copyFor(result.state).title} />
               </div>
               <p className="mt-1 text-center text-xs text-slate-500">{t.brightnessHint}</p>
               <button
