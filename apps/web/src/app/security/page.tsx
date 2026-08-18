@@ -29,6 +29,26 @@ const t = dictionary.security;
 
 type Mode = 'ENTRY' | 'EXIT';
 
+/**
+ * The QR on a visitor's pass page encodes the full pass URL
+ * (`{origin}/p/{token}`, see app/p/[token]/page.tsx), not the bare
+ * token, so a real camera scan decodes to that whole URL. Manual entry
+ * is documented as "paste just the part after /p/" but a guard may
+ * paste the full URL anyway (e.g. copied from an address bar) - this
+ * normalizes both to the bare token the API actually expects.
+ */
+function extractPassToken(rawScan: string): string {
+  const trimmed = rawScan.trim();
+  try {
+    const url = new URL(trimmed);
+    const segments = url.pathname.split('/').filter(Boolean);
+    const lastSegment = segments.at(-1);
+    return lastSegment || trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 /** The subset of the server's IdentityCheckResult a client may ever send — NOT_REQUIRED is server-computed only. */
 type ClientIdentityCheck = 'MATCHED' | 'MISMATCH' | 'NOT_PRESENTED';
 
@@ -100,7 +120,8 @@ export default function SecurityScannerPage() {
     setScreen({ type: 'scan' });
   }
 
-  async function handleDecode(token: string) {
+  async function handleDecode(rawScan: string) {
+    const token = extractPassToken(rawScan);
     if (!gateId || submitting) return;
     setError(null);
     setSubmitting(true);
