@@ -3,7 +3,17 @@ import { StatusBadge } from '@acceso/ui';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 async function checkApiHealth(): Promise<boolean> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+  // This runs server-side only (async Server Component), so unlike
+  // src/lib/api.ts's client-side calls, an empty/relative API_URL doesn't
+  // work here - Node's fetch() has no browser origin to resolve a relative
+  // path against and throws. Prefer API_INTERNAL_URL (the same
+  // private-network address the proxy in next.config.ts forwards to) since
+  // that's always an absolute URL when this runs behind the proxy; fall
+  // back to NEXT_PUBLIC_API_URL for local dev, where it's a real absolute
+  // URL too (only empty in the proxied-deployment case, where
+  // API_INTERNAL_URL is set instead).
+  const apiUrl =
+    process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
   try {
     const response = await fetch(`${apiUrl}/health`, { cache: 'no-store' });
