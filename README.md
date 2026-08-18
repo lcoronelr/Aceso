@@ -31,8 +31,9 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > server-authoritative AUTHORIZED/DENIED result, optionally completes a
 > physical identity check, and confirms entry inside an atomic,
 > idempotent, race-safe transaction — a single-use pass becomes unusable
-> after one entry, a day-pass supports repeated entry/exit within its
-> validity window, and the resulting activity is visible to the resident
+> after one entry, a day-pass supports repeated entry within its
+> validity window (entry-only by design — see Security Portal below),
+> and the resulting activity is visible to the resident
 > and to an organization admin (`apps/web/src/app/admin/access`). As of
 > Phase 7, an organization admin can configure their own community
 > (`apps/web/src/app/admin/settings` — general info, timezone, and every
@@ -85,32 +86,96 @@ No native application installation is required.
 
 ### Security Portal
 
-Security personnel can (implemented Phase 6, `apps/web/src/app/security`):
+Security personnel can (`apps/web/src/app/security`):
 
-- scan QR passes with the device camera (never consumes the pass)
+- scan QR passes with the device camera (never consumes the pass), or enter a code manually
 - see a server-authoritative authorization status
 - verify visitor information, complete a physical identity check
 - confirm or explicitly reject entry
-- record exits
+- view their own gate's entry log — "Hoy" (today) and full history
 
-Not yet implemented: manual visitor lookup/search, and offline/degraded
-operation (see [docs/threat-model.md](docs/threat-model.md#10-offline-scanner-abuse)).
+Entry-only by design: the product deliberately does not scan visitors on
+the way out (real pilot use showed guards never check this). Not yet
+implemented: offline/degraded operation (see
+[docs/threat-model.md](docs/threat-model.md#10-offline-scanner-abuse)).
 
 ### Administration Portal
 
-Administrators can manage:
+Administrators can manage, for their own organization only:
 
 - units
 - residents
 - security personnel
 - gates
 - visitors
-- access history (implemented Phase 6 — `/admin/access`: tenant-scoped log + currently-inside view)
+- access history (`/admin/access`: tenant-scoped log with gate/unit/event filters, "Entradas de hoy" panel)
 - policies
-- blocklists
 - devices
 - reports
 - audit records
+
+(Visitor blocklist _enforcement_ exists server-side — a blocked visitor
+is denied at the gate — but there is no admin screen yet to actually
+mark a visitor as blocked.)
+
+### Platform Portal
+
+The platform super admin gets a **read-only, cross-organization** board
+(`apps/web/src/app/platform`) — every condominium on the platform, its
+unit/resident/guard counts, and its access log, in one place. It does
+not manage an individual condo's day-to-day settings — that stays with
+that condo's own Administration Portal. Every access is audited
+(`PLATFORM_ADMIN_SENSITIVE_ACCESS`). Not yet implemented: creating a new
+organization (today this only happens via `pnpm db:seed`) — see
+[Current Development Roadmap](#current-development-roadmap).
+
+### How the four portals fit together
+
+Three concerns, in order: how an account gets created for each role, the
+day-to-day resident→visitor→guard loop, and who ends up seeing the
+result. Every screen in the app refreshes on load/navigation plus a
+~20s poll (there's no push/real-time infrastructure) — see
+[docs/architecture.md](docs/architecture.md#current-status) — so "who
+sees it" below happens within that window, not instantly.
+
+```mermaid
+flowchart TD
+    subgraph Provisioning["1. Account creation"]
+        direction TB
+        Seed["Today: pnpm db:seed (dev only)<br/>Planned: Platform Super Admin creates the org"] --> OrgExists["Organization exists"]
+        OrgExists --> OrgAdminActivate["Org's first Admin activates<br/>(one-time link, sets own password)"]
+        OrgAdminActivate --> AddUnit["Admin creates a Unit / house"]
+        OrgAdminActivate --> AddResident["Admin adds a Resident<br/>(name + email only, no password)"]
+        OrgAdminActivate --> AddGuard["Admin adds a Guard<br/>(name + email only, no password)"]
+        AddResident --> ResLink["One-time activation link<br/>shown to the admin"]
+        AddGuard --> GuardLink["One-time activation link<br/>shown to the admin"]
+        ResLink --> ResActivate["Admin shares the link (WhatsApp, etc.)<br/>Resident opens it, sets own password"]
+        GuardLink --> GuardActivate["Admin shares the link<br/>Guard opens it, sets own password"]
+    end
+
+    subgraph Operation["2. Day-to-day flow"]
+        direction TB
+        ResActivate --> ResPortal["Resident Portal"]
+        ResPortal --> Invite["Resident creates a visitor invitation"]
+        Invite --> VisitorLink["Secure invitation link"]
+        VisitorLink --> VisitorPortal["Visitor Portal — no account needed"]
+        VisitorPortal --> Pass["Visitor registers — QR Access Pass issued"]
+        Pass -.->|visitor arrives| GuardActivate
+        GuardActivate --> GuardPortal["Security Portal"]
+        GuardPortal --> Scan["Guard scans the QR (or enters the code manually)"]
+        Scan --> Validate{"Server validates<br/>pass + visitor status"}
+        Validate -->|AUTHORIZED| ConfirmEntry["Guard confirms entry"]
+        Validate -->|DENIED| Denied["Access denied, reason shown"]
+        ConfirmEntry --> AccessEvent["AccessEvent recorded"]
+    end
+
+    subgraph Visibility["3. Who sees it"]
+        direction TB
+        AccessEvent --> ResSees["Resident: notification + dashboard"]
+        AccessEvent --> AdminSees["Org Admin: dashboard, access log,<br/>unit's recent-activity panel"]
+        AccessEvent --> PlatformSees["Platform Super Admin:<br/>cross-org board (read-only)"]
+    end
+```
 
 ---
 
@@ -615,9 +680,11 @@ password: DevPassword123!
 Log in as `admin@demo.acceso.local` at `/login` to reach the admin UI
 (`/admin/units`, `/admin/residents`, `/admin/gates`, `/admin/guards`,
 `/admin/access`), as `resident@demo.acceso.local` to reach the resident
-UI (`/resident`, `/resident/invitations`), or as
+UI (`/resident`, `/resident/invitations`), as
 `guard@demo.acceso.local` to land directly on the security scanner
-(`/security`) — already assigned to Entrada Principal. The seed script
+(`/security`) — already assigned to Entrada Principal — or as
+`superadmin@acceso.local` to land on the cross-organization platform
+board (`/platform`). The seed script
 also creates a demo `ENTRY` `AccessEvent` for the demo guard/gate/pass,
 so `/admin/access` has something real to show immediately. It prints
 the demo invitation's public resolve URL
