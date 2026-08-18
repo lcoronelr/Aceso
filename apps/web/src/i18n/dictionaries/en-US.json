@@ -48,7 +48,7 @@
       "gatesCard": "Gates",
       "guardsCard": "Security",
       "activeInvitationsCard": "Active invitations",
-      "visitorsCurrentlyInsideCard": "Visitors inside",
+      "visitorsCurrentlyInsideCard": "Visitors logged today",
       "entriesTodayCard": "Entries today",
       "deniedEntriesTodayCard": "Denied today"
     },
@@ -157,8 +157,8 @@
     },
     "access": {
       "title": "Access log",
-      "currentVisitorsTitle": "Visitors currently inside",
-      "currentVisitorsEmpty": "No visitors are currently inside.",
+      "currentVisitorsTitle": "Today's entries",
+      "currentVisitorsEmpty": "No entries recorded yet today.",
       "timestamp": "Date & time",
       "visitor": "Visitor",
       "unit": "Destination",
@@ -401,13 +401,8 @@
     },
     "header": {
       "onlineStatus": "Online",
-      "modeEntry": "Entry",
-      "modeExit": "Exit",
-      "modeBannerEntry": "Mode: recording ENTRIES",
-      "modeBannerExit": "Mode: recording EXITS",
-      "modeTagEntry": "Entry",
-      "modeTagExit": "Exit",
-      "currentVisitorsButton": "Currently inside"
+      "entryTag": "Entry",
+      "historyButton": "Entry log"
     },
     "scanner": {
       "title": "Scan code",
@@ -459,23 +454,25 @@
       "reasonGuardDenied": "Rejected by guard",
       "reasonOther": "Access denied",
       "reasonInvalidToken": "This code doesn't exist or isn't valid",
-      "reasonWrongOrganization": "This code belongs to a different community",
-      "reasonNotInside": "This visitor isn't recorded as currently inside"
+      "reasonWrongOrganization": "This code belongs to a different community"
     },
     "entrySuccess": {
       "title": "ENTRY RECORDED",
       "timestampLabel": "Time",
       "scanNextButton": "SCAN NEXT"
     },
-    "exitSuccess": {
-      "title": "EXIT RECORDED",
-      "scanNextButton": "SCAN NEXT"
-    },
-    "currentVisitors": {
-      "title": "Currently inside",
-      "empty": "No visitors are currently inside.",
+    "history": {
+      "title": "Entry log",
+      "todayTab": "Today",
+      "allTab": "History",
+      "emptyToday": "No entries recorded yet today.",
+      "empty": "No entries recorded.",
       "backButton": "Back to scanner",
-      "enteredAt": "Entered at"
+      "enteredAt": "Entered at",
+      "page": "Page",
+      "of": "of",
+      "previous": "Previous",
+      "next": "Next"
     }
   },
   "selectRole": {

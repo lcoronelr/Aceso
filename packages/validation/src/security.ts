@@ -40,13 +40,6 @@ export const confirmEntrySchema = z.object({
 
 export type ConfirmEntryRequest = z.infer<typeof confirmEntrySchema>;
 
-export const confirmExitSchema = z.object({
-  token: z.string().trim().min(1).max(500),
-  idempotencyKey: idempotencyKeySchema,
-});
-
-export type ConfirmExitRequest = z.infer<typeof confirmExitSchema>;
-
 export const listAccessEventsQuerySchema = paginationQuerySchema.extend({
   gateId: z.string().trim().min(1).optional(),
   eventType: z.enum(['ENTRY', 'EXIT', 'DENIED', 'MANUAL_ENTRY', 'MANUAL_EXIT']).optional(),

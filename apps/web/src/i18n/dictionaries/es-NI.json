@@ -48,7 +48,7 @@
       "gatesCard": "Entradas",
       "guardsCard": "Seguridad",
       "activeInvitationsCard": "Invitaciones activas",
-      "visitorsCurrentlyInsideCard": "Visitantes dentro",
+      "visitorsCurrentlyInsideCard": "Visitantes registrados hoy",
       "entriesTodayCard": "Entradas hoy",
       "deniedEntriesTodayCard": "Denegados hoy"
     },
@@ -157,8 +157,8 @@
     },
     "access": {
       "title": "Historial de acceso",
-      "currentVisitorsTitle": "Visitantes actualmente dentro",
-      "currentVisitorsEmpty": "No hay visitantes dentro en este momento.",
+      "currentVisitorsTitle": "Entradas de hoy",
+      "currentVisitorsEmpty": "Todavía no hay entradas registradas hoy.",
       "timestamp": "Fecha y hora",
       "visitor": "Visitante",
       "unit": "Destino",
@@ -401,13 +401,8 @@
     },
     "header": {
       "onlineStatus": "En línea",
-      "modeEntry": "Entrada",
-      "modeExit": "Salida",
-      "modeBannerEntry": "Modo: registrando ENTRADAS",
-      "modeBannerExit": "Modo: registrando SALIDAS",
-      "modeTagEntry": "Entrada",
-      "modeTagExit": "Salida",
-      "currentVisitorsButton": "Actualmente dentro"
+      "entryTag": "Entrada",
+      "historyButton": "Registro de entradas"
     },
     "scanner": {
       "title": "Escanear código",
@@ -459,23 +454,25 @@
       "reasonGuardDenied": "Rechazado por el guardia",
       "reasonOther": "Acceso denegado",
       "reasonInvalidToken": "Este código no existe o no es válido",
-      "reasonWrongOrganization": "Este código pertenece a otra comunidad",
-      "reasonNotInside": "El visitante no está registrado como presente"
+      "reasonWrongOrganization": "Este código pertenece a otra comunidad"
     },
     "entrySuccess": {
       "title": "ENTRADA REGISTRADA",
       "timestampLabel": "Hora",
       "scanNextButton": "ESCANEAR SIGUIENTE"
     },
-    "exitSuccess": {
-      "title": "SALIDA REGISTRADA",
-      "scanNextButton": "ESCANEAR SIGUIENTE"
-    },
-    "currentVisitors": {
-      "title": "Actualmente dentro",
-      "empty": "No hay visitantes dentro en este momento.",
+    "history": {
+      "title": "Registro de entradas",
+      "todayTab": "Hoy",
+      "allTab": "Historial",
+      "emptyToday": "Todavía no hay entradas registradas hoy.",
+      "empty": "No hay entradas registradas.",
       "backButton": "Volver al escáner",
-      "enteredAt": "Entró a las"
+      "enteredAt": "Entró a las",
+      "page": "Página",
+      "of": "de",
+      "previous": "Anterior",
+      "next": "Siguiente"
     }
   },
   "selectRole": {

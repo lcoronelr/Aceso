@@ -7,7 +7,6 @@ import type {
   CreateInvitationResponseDto,
   CurrentVisitorDto,
   EntryConfirmationResultDto,
-  ExitConfirmationResultDto,
   GateDetailDto,
   GateDto,
   GuardMembershipDto,
@@ -346,11 +345,22 @@ export function confirmGateEntry(
   });
 }
 
-export function confirmGateExit(gateId: string, token: string, idempotencyKey: string) {
-  return apiFetch<ExitConfirmationResultDto>(`/security/gates/${gateId}/exits`, {
-    method: 'POST',
-    body: { token, idempotencyKey },
-  });
+export interface GateEventsParams extends ListParams {
+  from?: string;
+  to?: string;
+}
+
+/** Guard-facing entry log — server always forces gateId (this gate only) and eventType=ENTRY. */
+export function listGateEvents(gateId: string, params?: GateEventsParams) {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.from) query.set('from', params.from);
+  if (params?.to) query.set('to', params.to);
+  const qs = query.toString();
+  return apiFetch<PaginatedDto<AccessEventDto>>(
+    `/security/gates/${gateId}/events${qs ? `?${qs}` : ''}`,
+  );
 }
 
 // ---- Admin access log ----
@@ -381,10 +391,6 @@ export function listAccessEvents(organizationId: string, params?: AccessLogParam
 
 export function getCurrentVisitors(organizationId: string) {
   return apiFetch<CurrentVisitorDto[]>(`/organizations/${organizationId}/access/current`);
-}
-
-export function getGateCurrentVisitors(gateId: string) {
-  return apiFetch<CurrentVisitorDto[]>(`/security/gates/${gateId}/current-visitors`);
 }
 
 // ---- Admin audit log ----

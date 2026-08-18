@@ -43,13 +43,6 @@ describe('Notifications (e2e)', () => {
       .send({ token: passToken, identityCheck: 'MATCHED', idempotencyKey: randomUUID() });
   }
 
-  async function confirmExit(guardToken: string, gateId: string, passToken: string) {
-    return request(app.getHttpServer())
-      .post(`/api/v1/security/gates/${gateId}/exits`)
-      .set('Authorization', `Bearer ${guardToken}`)
-      .send({ token: passToken, idempotencyKey: randomUUID() });
-  }
-
   describe('event -> notification wiring', () => {
     it('creates a VISITOR_REGISTERED notification for the resident who created the invitation', async () => {
       const { organization, unit, user } = await createResidentWithUnit(prisma);
@@ -90,22 +83,6 @@ describe('Notifications (e2e)', () => {
         .set('Authorization', `Bearer ${residentToken}`);
       expect(list.body.data).toHaveLength(1);
       expect(list.body.data[0].type).toBe('VISITOR_ENTERED');
-    });
-
-    it('creates a VISITOR_EXITED notification when a guard confirms exit', async () => {
-      const { resident, gate, rawToken, guardUser } = await setupGateAndPass(prisma);
-      const residentToken = await accessTokenFor(app, resident.email);
-      const guardToken = await accessTokenFor(app, guardUser.email);
-
-      await confirmEntry(guardToken, gate.id, rawToken);
-      const exit = await confirmExit(guardToken, gate.id, rawToken);
-      expect(exit.status).toBe(201);
-
-      const list = await request(app.getHttpServer())
-        .get('/api/v1/me/notifications')
-        .set('Authorization', `Bearer ${residentToken}`);
-      const types = list.body.data.map((n: { type: string }) => n.type);
-      expect(types).toContain('VISITOR_EXITED');
     });
 
     it('creates an ACCESS_PASS_REVOKED notification when a resident revokes their own pass', async () => {

@@ -60,18 +60,6 @@ describe('Security scanner (e2e)', () => {
       .send({ token: passToken, identityCheck, idempotencyKey });
   }
 
-  async function confirmExit(
-    token: string,
-    gateId: string,
-    passToken: string,
-    idempotencyKey: string,
-  ) {
-    return request(app.getHttpServer())
-      .post(`/api/v1/security/gates/${gateId}/exits`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ token: passToken, idempotencyKey });
-  }
-
   async function rejectEntry(
     token: string,
     gateId: string,
@@ -423,7 +411,7 @@ describe('Security scanner (e2e)', () => {
   });
 
   describe('DAY_PASS semantics', () => {
-    it('supports entry, exit, and re-entry during the valid window without max-use exhaustion', async () => {
+    it('supports repeated entry during the valid window without max-use exhaustion', async () => {
       const { rawToken, gate, guardUser, accessPass } = await setupGateAndPass(prisma, {
         maxUses: null,
         validFrom: minutesFromNow(-60),
@@ -434,14 +422,8 @@ describe('Security scanner (e2e)', () => {
       const entry1 = await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
       expect(entry1.body.decision).toBe('AUTHORIZED');
 
-      const exit1 = await confirmExit(token, gate.id, rawToken, randomUUID());
-      expect(exit1.body.decision).toBe('CONFIRMED');
-
       const entry2 = await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
       expect(entry2.body.decision).toBe('AUTHORIZED');
-
-      const exit2 = await confirmExit(token, gate.id, rawToken, randomUUID());
-      expect(exit2.body.decision).toBe('CONFIRMED');
 
       const pass = await prisma.accessPass.findUniqueOrThrow({ where: { id: accessPass.id } });
       expect(pass.status).toBe('ACTIVE');
@@ -459,72 +441,6 @@ describe('Security scanner (e2e)', () => {
       const response = await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
       expect(response.body.decision).toBe('DENIED');
       expect(response.body.reason).toBe('PASS_EXPIRED');
-    });
-  });
-
-  describe('exit', () => {
-    it('rejects exit for a visitor who never entered', async () => {
-      const { rawToken, gate, guardUser } = await setupGateAndPass(prisma, {
-        maxUses: null,
-        validFrom: minutesFromNow(-60),
-        validUntil: minutesFromNow(600),
-      });
-      const token = await accessTokenFor(app, guardUser.email);
-
-      const response = await confirmExit(token, gate.id, rawToken, randomUUID());
-      expect(response.body.decision).toBe('NOT_INSIDE');
-    });
-
-    it('a double-exit with a fresh idempotency key is rejected as NOT_INSIDE (not a phantom second exit)', async () => {
-      const { rawToken, gate, guardUser } = await setupGateAndPass(prisma, {
-        maxUses: null,
-        validFrom: minutesFromNow(-60),
-        validUntil: minutesFromNow(600),
-      });
-      const token = await accessTokenFor(app, guardUser.email);
-
-      await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
-      await confirmExit(token, gate.id, rawToken, randomUUID());
-      const secondExit = await confirmExit(token, gate.id, rawToken, randomUUID());
-
-      expect(secondExit.body.decision).toBe('NOT_INSIDE');
-    });
-
-    it('a retried exit with the same idempotency key is idempotent (returns the same success)', async () => {
-      const { rawToken, gate, guardUser, accessPass } = await setupGateAndPass(prisma, {
-        maxUses: null,
-        validFrom: minutesFromNow(-60),
-        validUntil: minutesFromNow(600),
-      });
-      const token = await accessTokenFor(app, guardUser.email);
-      const exitKey = randomUUID();
-
-      await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
-      const first = await confirmExit(token, gate.id, rawToken, exitKey);
-      const retry = await confirmExit(token, gate.id, rawToken, exitKey);
-
-      expect(first.body.decision).toBe('CONFIRMED');
-      expect(retry.body.decision).toBe('CONFIRMED');
-      expect(retry.body.event.id).toBe(first.body.event.id);
-
-      const exitEvents = await prisma.accessEvent.findMany({
-        where: { accessPassId: accessPass.id, eventType: 'EXIT' },
-      });
-      expect(exitEvents).toHaveLength(1);
-    });
-
-    it('does not increment useCount, and a SINGLE_USE pass remains USED after exit', async () => {
-      const { rawToken, gate, guardUser, accessPass } = await setupGateAndPass(prisma, {
-        maxUses: 1,
-      });
-      const token = await accessTokenFor(app, guardUser.email);
-
-      await confirmEntry(token, gate.id, rawToken, 'MATCHED', randomUUID());
-      await confirmExit(token, gate.id, rawToken, randomUUID());
-
-      const pass = await prisma.accessPass.findUniqueOrThrow({ where: { id: accessPass.id } });
-      expect(pass.useCount).toBe(1);
-      expect(pass.status).toBe('USED');
     });
   });
 

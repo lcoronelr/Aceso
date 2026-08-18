@@ -183,16 +183,21 @@ const ADMIN_EMAIL = 'admin@demo.acceso.local';
 const DEMO_PASSWORD = 'DevPassword123!';
 
 /**
- * Phase 6 critical path: resident creates an invitation -> visitor
- * registers and gets a QR pass -> guard logs in (redirected straight to
- * /security), looks up the pass (manual code entry — camera hardware
- * isn't emulated in CI, per docs/architecture.md "Camera QR scanner"),
- * completes the identity check, and confirms entry -> resident sees the
- * entry recorded on their invitation detail -> admin sees it on the
- * tenant access log and current-visitors list -> guard confirms exit ->
- * resident sees the exit recorded too.
+ * Phase 6 critical path, updated for the entry-only guard portal: resident
+ * creates an invitation -> visitor registers and gets a QR pass -> guard
+ * logs in (redirected straight to /security), looks up the pass (manual
+ * code entry — camera hardware isn't emulated in CI, per
+ * docs/architecture.md "Camera QR scanner"), completes the identity
+ * check, and confirms entry -> the entry is visible on the guard's own
+ * "Registro de entradas" (today) screen -> resident sees the entry
+ * recorded on their invitation detail -> admin sees it on the tenant
+ * access log and "Entradas de hoy" panel. Exit scanning was removed from
+ * the product entirely (guards never check visitors on the way out), so
+ * there is no exit half to this flow anymore — see
+ * apps/api/src/access/access.service.ts::currentVisitors's doc comment
+ * for why "currently inside" became "entered today."
  */
-test('guard scans a visitor pass, confirms entry and exit, and both are visible to the resident and admin', async ({
+test('guard scans a visitor pass, confirms entry, and it is visible to the guard, resident, and admin', async ({
   page,
   browser,
 }) => {
@@ -270,6 +275,13 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await guardPage.getByRole('button', { name: /confirmar entrada|confirm entry/i }).click();
   await expect(guardPage.getByText(/entrada registrada|entry recorded/i).first()).toBeVisible();
 
+  // The guard's own "Registro de entradas" (today) screen shows this entry.
+  await guardPage.getByRole('button', { name: /escanear siguiente|scan next/i }).click();
+  await guardPage.getByRole('button', { name: /registro de entradas|entry log/i }).click();
+  await expect(guardPage.getByText(/^hoy$|^today$/i)).toBeVisible();
+  await expect(guardPage.getByText(visitorName)).toBeVisible();
+  await guardPage.getByRole('button', { name: /volver al escáner|back to scanner/i }).click();
+
   // Resident sees the entry.
   await page.goto('/resident/invitations');
   await page.getByText(visitorName).click();
@@ -284,7 +296,9 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await page.goto('/resident/invitations');
   await page.getByText(visitorName).click();
 
-  // Admin sees it on the tenant access log and current-visitors list.
+  // Admin sees it on the tenant access log and the "Entradas de hoy" panel
+  // (AccessService.currentVisitors, now "entered today" rather than
+  // "currently inside" — see its doc comment).
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
   await adminPage.goto('/login');
@@ -296,35 +310,11 @@ test('guard scans a visitor pass, confirms entry and exit, and both are visible 
   await adminPage.getByRole('link', { name: /historial de acceso|access log/i }).click();
   await expect(adminPage).toHaveURL(/\/admin\/access$/);
   await expect(adminPage.getByText(visitorName).first()).toBeVisible();
-
-  // Guard confirms exit; resident sees it too.
-  await guardPage.getByRole('button', { name: /escanear siguiente|scan next/i }).click();
-  await guardPage.getByRole('button', { name: /^salida$|^exit$/i }).click();
-  await guardPage
-    .getByRole('button', { name: /ingresar código manualmente|enter code manually/i })
-    .click();
-  await guardPage.getByLabel(/código del pase|pass code/i).fill(passToken);
-  await guardPage.getByRole('button', { name: /^buscar$|^look up$/i }).click();
-  await expect(guardPage.getByText(/salida registrada|exit recorded/i).first()).toBeVisible();
-
-  await page.reload();
-  await expect(page.getByText(/salida registrada|exit recorded/i).first()).toBeVisible();
-
-  // Resident sees the in-app exit notification (Phase 7).
-  await page.goto('/resident/notifications');
-  const notificationRows = page.getByText(visitorName);
-  await expect(notificationRows.first()).toBeVisible();
-  await expect(await notificationRows.count()).toBeGreaterThanOrEqual(2);
-
-  // Admin no longer sees the visitor as "currently inside" after exit.
-  await adminPage.reload();
-  await expect(
-    adminPage.getByText(/visitantes actualmente dentro|visitors currently inside/i),
-  ).toBeVisible();
-  const currentVisitorsRows = adminPage
-    .locator('section', { hasText: /visitantes actualmente dentro|visitors currently inside/i })
+  await expect(adminPage.getByText(/entradas de hoy|today's entries/i)).toBeVisible();
+  const todaysEntriesRows = adminPage
+    .locator('section', { hasText: /entradas de hoy|today's entries/i })
     .locator('li');
-  await expect(currentVisitorsRows.filter({ hasText: visitorName })).toHaveCount(0);
+  await expect(todaysEntriesRows.filter({ hasText: visitorName })).toHaveCount(1);
 
   await guardContext.close();
   await adminContext.close();

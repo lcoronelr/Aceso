@@ -531,7 +531,7 @@ describe('Invitations (e2e)', () => {
       expect(response.body.data[0].status).toBe('EXPIRED');
     });
 
-    it("shows the resident their visitor's entry/exit activity (Phase 6)", async () => {
+    it("shows the resident their visitor's entry activity (Phase 6)", async () => {
       const { invitation, rawToken, gate, guardUser, resident } = await setupGateAndPass(prisma, {
         maxUses: null,
       });
@@ -543,21 +543,14 @@ describe('Invitations (e2e)', () => {
         .send({ token: rawToken, identityCheck: 'MATCHED', idempotencyKey: randomUUID() });
 
       const residentToken = await accessTokenFor(app, resident.email);
-      const before = await request(app.getHttpServer())
-        .get(`/api/v1/me/invitations/${invitation.id}`)
-        .set('Authorization', `Bearer ${residentToken}`);
-      expect(before.body.accessPass.lastEntryAt).toBeTruthy();
-      expect(before.body.accessPass.lastExitAt).toBeNull();
-
-      await request(app.getHttpServer())
-        .post(`/api/v1/security/gates/${gate.id}/exits`)
-        .set('Authorization', `Bearer ${guardToken}`)
-        .send({ token: rawToken, idempotencyKey: randomUUID() });
-
       const after = await request(app.getHttpServer())
         .get(`/api/v1/me/invitations/${invitation.id}`)
         .set('Authorization', `Bearer ${residentToken}`);
-      expect(after.body.accessPass.lastExitAt).toBeTruthy();
+      expect(after.body.accessPass.lastEntryAt).toBeTruthy();
+      // Guard-facing EXIT scanning was removed from the product entirely
+      // (see apps/api/src/access/access.service.ts::currentVisitors's doc
+      // comment) — lastExitAt can never be set again, it stays null.
+      expect(after.body.accessPass.lastExitAt).toBeNull();
 
       // Never leaks the guard's identity to the resident.
       const body = JSON.stringify(after.body);

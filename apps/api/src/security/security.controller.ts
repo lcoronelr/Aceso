@@ -1,17 +1,17 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Body, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   confirmEntrySchema,
-  confirmExitSchema,
+  listAccessEventsQuerySchema,
   scanGateSchema,
   type ConfirmEntryRequest,
-  type ConfirmExitRequest,
+  type ListAccessEventsQuery,
   type ScanGateRequest,
 } from '@acceso/validation';
 import type {
-  CurrentVisitorDto,
+  AccessEventDto,
   EntryConfirmationResultDto,
-  ExitConfirmationResultDto,
+  PaginatedDto,
   ScanResultDto,
 } from '@acceso/types';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -35,12 +35,13 @@ import { SecurityService } from './security.service.js';
 export class SecurityController {
   constructor(private readonly securityService: SecurityService) {}
 
-  @Get(':gateId/current-visitors')
-  async currentVisitors(
+  @Get(':gateId/events')
+  async events(
     @CurrentUser() user: AuthContext,
     @Param('gateId') gateId: string,
-  ): Promise<CurrentVisitorDto[]> {
-    return this.securityService.currentVisitors(user.userId, gateId);
+    @Query(new ZodValidationPipe(listAccessEventsQuerySchema)) query: ListAccessEventsQuery,
+  ): Promise<PaginatedDto<AccessEventDto>> {
+    return this.securityService.events(user.userId, gateId, query);
   }
 
   @Post(':gateId/scan')
@@ -64,21 +65,6 @@ export class SecurityController {
     @Req() req: Request,
   ): Promise<EntryConfirmationResultDto> {
     return this.securityService.confirmEntry(user.userId, gateId, body, {
-      ipAddress: req.ip,
-      requestId: req.id,
-    });
-  }
-
-  @Post(':gateId/exits')
-  @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'security-exit', limit: 60, windowSeconds: 300 })
-  async confirmExit(
-    @CurrentUser() user: AuthContext,
-    @Param('gateId') gateId: string,
-    @Body(new ZodValidationPipe(confirmExitSchema)) body: ConfirmExitRequest,
-    @Req() req: Request,
-  ): Promise<ExitConfirmationResultDto> {
-    return this.securityService.confirmExit(user.userId, gateId, body, {
       ipAddress: req.ip,
       requestId: req.id,
     });

@@ -4,30 +4,23 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@acceso/ui';
 import type {
   AccessDecisionReason,
-  CurrentVisitorDto,
+  AccessEventDto,
   EntryConfirmationResultDto,
-  ExitConfirmationResultDto,
   MyGateDto,
+  PaginatedDto,
   ScanResultDto,
 } from '@acceso/types';
-import {
-  confirmGateEntry,
-  confirmGateExit,
-  getGateCurrentVisitors,
-  getMyGates,
-  scanGate,
-} from '@/lib/resources';
+import { confirmGateEntry, getMyGates, listGateEvents, scanGate } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
 import { generateIdempotencyKey } from '@/lib/idempotency-key';
 import { formatInTimeZone } from '@/lib/timezone';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
 import { LoadingState } from '@/components/PageStates';
+import { Pagination } from '@/components/Pagination';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
 const t = dictionary.security;
-
-type Mode = 'ENTRY' | 'EXIT';
 
 /**
  * The QR on a visitor's pass page encodes the full pass URL
@@ -61,8 +54,7 @@ type Screen =
       idempotencyKey: string;
     }
   | { type: 'entryResult'; result: EntryConfirmationResultDto }
-  | { type: 'exitResult'; result: ExitConfirmationResultDto }
-  | { type: 'currentVisitors' };
+  | { type: 'history' };
 
 function reasonLabel(reason: AccessDecisionReason | undefined): string {
   switch (reason) {
@@ -93,10 +85,16 @@ function passTypeLabel(type: 'SINGLE_USE' | 'DAY_PASS'): string {
     : dictionary.resident.newInvitation.typeDayPass;
 }
 
+/** Midnight in the browser's own local timezone — see EntryHistoryCard for why this (not the org's timezone) is good enough for a guard's own quick "today" filter. */
+function startOfLocalDayIso(): string {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  return date.toISOString();
+}
+
 export default function SecurityScannerPage() {
   const [gates, setGates] = useState<MyGateDto[] | null>(null);
   const [gateId, setGateId] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>('ENTRY');
   const [screen, setScreen] = useState<Screen>({ type: 'scan' });
   const [manualMode, setManualMode] = useState(false);
   const [manualToken, setManualToken] = useState('');
@@ -126,18 +124,13 @@ export default function SecurityScannerPage() {
     setError(null);
     setSubmitting(true);
     try {
-      if (mode === 'ENTRY') {
-        const result = await scanGate(gateId, token);
-        setScreen({
-          type: 'scanResult',
-          result,
-          rawToken: token,
-          idempotencyKey: generateIdempotencyKey(),
-        });
-      } else {
-        const result = await confirmGateExit(gateId, token, generateIdempotencyKey());
-        setScreen({ type: 'exitResult', result });
-      }
+      const result = await scanGate(gateId, token);
+      setScreen({
+        type: 'scanResult',
+        result,
+        rawToken: token,
+        idempotencyKey: generateIdempotencyKey(),
+      });
     } catch (err) {
       setError(getErrorMessage(err, dictionary));
       setScreen({ type: 'scan' });
@@ -208,53 +201,10 @@ export default function SecurityScannerPage() {
 
       {screen.type === 'scan' && (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('ENTRY')}
-              aria-pressed={mode === 'ENTRY'}
-              className={`flex items-center justify-center gap-2 rounded-md border-2 py-3 text-base font-bold uppercase tracking-wide transition-colors ${
-                mode === 'ENTRY'
-                  ? 'border-emerald-400 bg-emerald-500 text-slate-950'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span aria-hidden="true">↓</span>
-              {t.header.modeEntry}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('EXIT')}
-              aria-pressed={mode === 'EXIT'}
-              className={`flex items-center justify-center gap-2 rounded-md border-2 py-3 text-base font-bold uppercase tracking-wide transition-colors ${
-                mode === 'EXIT'
-                  ? 'border-amber-400 bg-amber-500 text-slate-950'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span aria-hidden="true">↑</span>
-              {t.header.modeExit}
-            </button>
-          </div>
-
-          <div
-            className={`rounded-md border px-3 py-2 text-center text-sm font-semibold uppercase tracking-wide ${
-              mode === 'ENTRY'
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-            }`}
-          >
-            {mode === 'ENTRY' ? t.header.modeBannerEntry : t.header.modeBannerExit}
-          </div>
-
           <h1 className="text-center text-lg font-bold text-white">{t.scanner.title}</h1>
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setScreen({ type: 'currentVisitors' })}
-          >
-            {t.header.currentVisitorsButton}
+          <Button type="button" variant="secondary" onClick={() => setScreen({ type: 'history' })}>
+            {t.header.historyButton}
           </Button>
 
           {error && (
@@ -320,86 +270,131 @@ export default function SecurityScannerPage() {
         <EntryOutcomeCard result={screen.result} onScanAnother={reset} />
       )}
 
-      {screen.type === 'exitResult' && (
-        <ExitOutcomeCard result={screen.result} onScanAnother={reset} />
-      )}
-
-      {screen.type === 'currentVisitors' && gateId && (
-        <CurrentVisitorsCard gateId={gateId} onBack={reset} />
-      )}
+      {screen.type === 'history' && gateId && <EntryHistoryCard gateId={gateId} onBack={reset} />}
     </div>
   );
 }
 
-function CurrentVisitorsCard({ gateId, onBack }: { gateId: string; onBack: () => void }) {
-  const [visitors, setVisitors] = useState<CurrentVisitorDto[] | null>(null);
+/**
+ * "Hoy" uses the browser's own local midnight, not the organization's
+ * IANA timezone — unlike AccessService.currentVisitors (which must be
+ * exactly right for a resident/admin dashboard viewed from anywhere), a
+ * guard is physically standing at the gate they're scanning for, so
+ * their phone's local timezone already matches the community's real
+ * local time. A simple client-side quick filter is the right tradeoff
+ * here over plumbing the org's timezone to the client before any event
+ * has loaded.
+ */
+function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => void }) {
+  const [view, setView] = useState<'today' | 'all'>('today');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<PaginatedDto<AccessEventDto> | null>(null);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPage(1);
+  }, [view]);
 
   useEffect(() => {
     let cancelled = false;
-    getGateCurrentVisitors(gateId)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setData(null);
+    setLoadError(false);
+    listGateEvents(gateId, {
+      page,
+      from: view === 'today' ? startOfLocalDayIso() : undefined,
+    })
       .then((result) => {
-        if (!cancelled) setVisitors(result);
+        if (!cancelled) setData(result);
       })
       .catch(() => {
-        if (!cancelled) setVisitors([]);
+        if (!cancelled) setLoadError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [gateId]);
+  }, [gateId, page, view]);
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4">
-      <h2 className="text-center text-lg font-bold text-white">{t.currentVisitors.title}</h2>
+      <h2 className="text-center text-lg font-bold text-white">{t.history.title}</h2>
 
-      {visitors === null && <LoadingState label={t.common.loading} />}
-      {visitors !== null && visitors.length === 0 && (
-        <p className="text-center text-sm text-slate-400">{t.currentVisitors.empty}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => setView('today')}
+          aria-pressed={view === 'today'}
+          className={`rounded-md border-2 py-2 text-sm font-semibold uppercase tracking-wide transition-colors ${
+            view === 'today'
+              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+              : 'border-slate-700 bg-slate-900 text-slate-400'
+          }`}
+        >
+          {t.history.todayTab}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('all')}
+          aria-pressed={view === 'all'}
+          className={`rounded-md border-2 py-2 text-sm font-semibold uppercase tracking-wide transition-colors ${
+            view === 'all'
+              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+              : 'border-slate-700 bg-slate-900 text-slate-400'
+          }`}
+        >
+          {t.history.allTab}
+        </button>
+      </div>
+
+      {data === null && !loadError && <LoadingState label={t.common.loading} />}
+      {loadError && <p className="text-center text-sm text-red-300">{t.common.errorTitle}</p>}
+      {data !== null && data.data.length === 0 && (
+        <p className="text-center text-sm text-slate-400">
+          {view === 'today' ? t.history.emptyToday : t.history.empty}
+        </p>
       )}
-      {visitors !== null && visitors.length > 0 && (
-        <ul className="flex flex-col gap-2 text-sm">
-          {visitors.map((visitor) => (
-            <li
-              key={`${visitor.visitorId}-${visitor.enteredAt}`}
-              className="rounded-md bg-slate-800 p-3"
-            >
-              <p className="font-medium text-white">{visitor.visitorName}</p>
-              <p className="text-slate-400">
-                {visitor.unitLabel} · {t.currentVisitors.enteredAt}{' '}
-                {formatInTimeZone(visitor.enteredAt, visitor.organizationTimezone)}
-              </p>
-            </li>
-          ))}
-        </ul>
+      {data !== null && data.data.length > 0 && (
+        <>
+          <ul className="flex flex-col gap-2 text-sm">
+            {data.data.map((event) => (
+              <li key={event.id} className="rounded-md bg-slate-800 p-3">
+                <p className="font-medium text-white">{event.visitorName}</p>
+                <p className="text-slate-400">
+                  {event.unitLabel} · {t.history.enteredAt}{' '}
+                  {formatInTimeZone(event.occurredAt, event.organizationTimezone)}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <Pagination
+            pagination={data.pagination}
+            onPageChange={setPage}
+            pageLabel={t.history.page}
+            ofLabel={t.history.of}
+            previousLabel={t.history.previous}
+            nextLabel={t.history.next}
+          />
+        </>
       )}
 
       <Button type="button" variant="secondary" onClick={onBack}>
-        {t.currentVisitors.backButton}
+        {t.history.backButton}
       </Button>
     </div>
   );
 }
 
 /**
- * Every result screen (authorized/entry-confirmed/exit-confirmed/denied)
- * carries this so a guard glancing at it after the fact - not just while
- * choosing the mode beforehand - still knows unambiguously which action
- * it represents. Entry is always emerald, exit is always amber,
- * everywhere in the app; denial stays red regardless (color still means
- * "stop"), with the tag clarifying which action was attempted.
+ * Every result screen (authorized/entry-confirmed/denied) carries this
+ * so a guard glancing at it after the fact still knows unambiguously
+ * this was an entry, not just a generic decision.
  */
-function ModeTag({ mode }: { mode: Mode }) {
-  const isEntry = mode === 'ENTRY';
+function EntryTag() {
   return (
-    <span
-      className={`inline-flex items-center gap-1 self-center rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wide ${
-        isEntry
-          ? 'border-emerald-400 bg-emerald-500/15 text-emerald-300'
-          : 'border-amber-400 bg-amber-500/15 text-amber-300'
-      }`}
-    >
-      <span aria-hidden="true">{isEntry ? '↓' : '↑'}</span>
-      {isEntry ? t.header.modeTagEntry : t.header.modeTagExit}
+    <span className="inline-flex items-center gap-1 self-center rounded-full border border-emerald-400 bg-emerald-500/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-300">
+      <span aria-hidden="true">↓</span>
+      {t.header.entryTag}
     </span>
   );
 }
@@ -439,7 +434,6 @@ function EntryScanResultCard({
   if (result.decision !== 'AUTHORIZED') {
     return (
       <DenialCard
-        mode="ENTRY"
         title={result.decision === 'INVALID' ? t.result.invalidTitle : t.result.deniedTitle}
         reasonText={
           result.decision === 'WRONG_ORGANIZATION'
@@ -457,7 +451,7 @@ function EntryScanResultCard({
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
-      <ModeTag mode="ENTRY" />
+      <EntryTag />
       <p className="text-center text-3xl font-extrabold text-emerald-400">
         ✓ {t.result.authorizedTitle}
       </p>
@@ -581,7 +575,6 @@ function EntryOutcomeCard({
   if (result.decision !== 'AUTHORIZED') {
     return (
       <DenialCard
-        mode="ENTRY"
         title={result.decision === 'INVALID' ? t.result.invalidTitle : t.result.deniedTitle}
         reasonText={
           result.decision === 'WRONG_ORGANIZATION'
@@ -597,7 +590,7 @@ function EntryOutcomeCard({
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
-      <ModeTag mode="ENTRY" />
+      <EntryTag />
       <p className="text-center text-3xl font-extrabold text-emerald-400">
         ✓ {t.entrySuccess.title}
       </p>
@@ -629,65 +622,18 @@ function EntryOutcomeCard({
   );
 }
 
-function ExitOutcomeCard({
-  result,
-  onScanAnother,
-}: {
-  result: ExitConfirmationResultDto;
-  onScanAnother: () => void;
-}) {
-  if (result.decision !== 'CONFIRMED') {
-    const reasonText =
-      result.decision === 'NOT_INSIDE'
-        ? t.result.reasonNotInside
-        : result.decision === 'WRONG_ORGANIZATION'
-          ? t.result.reasonWrongOrganization
-          : t.result.reasonInvalidToken;
-    return (
-      <DenialCard
-        mode="EXIT"
-        title={t.result.deniedTitle}
-        reasonText={reasonText}
-        onScanAnother={onScanAnother}
-      />
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4 rounded-lg border-4 border-amber-500 bg-amber-950 p-4">
-      <ModeTag mode="EXIT" />
-      <p className="text-center text-3xl font-extrabold text-amber-400">✓ {t.exitSuccess.title}</p>
-      <dl className="flex flex-col gap-2 text-sm">
-        <div className="flex justify-between">
-          <dt className="text-slate-400">{t.result.visitorLabel}</dt>
-          <dd className="font-medium text-white">{result.visitor?.name}</dd>
-        </div>
-        <div className="flex justify-between">
-          <dt className="text-slate-400">{t.result.destinationLabel}</dt>
-          <dd className="font-medium text-white">{result.destination?.label}</dd>
-        </div>
-      </dl>
-      <Button type="button" onClick={onScanAnother}>
-        {t.exitSuccess.scanNextButton}
-      </Button>
-    </div>
-  );
-}
-
 function DenialCard({
-  mode,
   title,
   reasonText,
   onScanAnother,
 }: {
-  mode: Mode;
   title: string;
   reasonText: string;
   onScanAnother: () => void;
 }) {
   return (
     <div className="flex flex-col gap-4 rounded-lg border-4 border-red-600 bg-red-950 p-4">
-      <ModeTag mode={mode} />
+      <EntryTag />
       <p className="text-center text-3xl font-extrabold text-red-400">✕ {title}</p>
       <p className="text-center text-lg text-red-200">{reasonText}</p>
       <Button type="button" onClick={onScanAnother}>

@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { hashToken } from '@acceso/security';
 import { Prisma } from '@acceso/database';
-import type { ConfirmEntryRequest, ConfirmExitRequest } from '@acceso/validation';
+import type { ConfirmEntryRequest, ListAccessEventsQuery } from '@acceso/validation';
 import type {
   AccessDecisionReason,
+  AccessEventDto,
   AccessEventSummaryDto,
-  CurrentVisitorDto,
   EntryConfirmationResultDto,
-  ExitConfirmationResultDto,
   IdentityCheckResult as IdentityCheckResultDto,
+  PaginatedDto,
   ScanPassDto,
   ScanResultDto,
   ScanVisitorDto,
@@ -53,16 +53,25 @@ export class SecurityService {
   ) {}
 
   /**
-   * Lightweight "who's inside" view for the guard portal — same
-   * underlying correct-at-any-scale query as the admin access log (see
-   * AccessService.currentVisitors), but reached only through a proven
-   * GuardGateAssignment, and returning only what a guard needs at the
-   * gate (never the full admin access-log/audit capability). See Phase 7
-   * spec section 16.
+   * Guard-facing entry log — same underlying query/pagination as the
+   * admin access log (AccessService.list), but reached only through a
+   * proven GuardGateAssignment and force-scoped to this gate and to
+   * ENTRY events only: a guard portal that no longer scans exits has no
+   * use for the admin log's DENIED/EXIT rows or other gates' events.
+   * `query.gateId`/`query.eventType` are ignored even if a client sends
+   * them — always overridden by the server-resolved gate.
    */
-  async currentVisitors(userId: string, gateId: string): Promise<CurrentVisitorDto[]> {
+  async events(
+    userId: string,
+    gateId: string,
+    query: ListAccessEventsQuery,
+  ): Promise<PaginatedDto<AccessEventDto>> {
     const context = await this.guardGateAccess.resolve(userId, gateId);
-    return this.accessService.currentVisitors(context.organizationId);
+    return this.accessService.list(context.organizationId, {
+      ...query,
+      gateId: context.gateId,
+      eventType: 'ENTRY',
+    });
   }
 
   /**
@@ -275,97 +284,6 @@ export class SecurityService {
     return this.buildEntryResult(pass, { decision: 'AUTHORIZED' }, redemption.event);
   }
 
-  /**
-   * Does not touch AccessPass.useCount/status at all — a credential's
-   * redemption state and a visitor's physical presence are different
-   * concepts (see docs/security.md "Entry/exit state"). INSIDE/OUTSIDE
-   * is derived from AccessEvent history, never a stored boolean.
-   * Double-exit is idempotent (returns the prior exit); exiting without
-   * ever having entered is rejected as NOT_INSIDE — see
-   * docs/security.md "Exit rules" for why those two cases are handled
-   * differently.
-   */
-  async confirmExit(
-    userId: string,
-    gateId: string,
-    body: ConfirmExitRequest,
-    actor: ActorContext,
-  ): Promise<ExitConfirmationResultDto> {
-    const context = await this.guardGateAccess.resolve(userId, gateId);
-    const pass = await this.findPassByToken(body.token);
-
-    if (!pass) {
-      return { decision: 'INVALID' };
-    }
-    if (pass.organizationId !== context.organizationId) {
-      return { decision: 'WRONG_ORGANIZATION' };
-    }
-
-    const existingExit = await this.findIdempotentEvent(pass.id, 'EXIT', body.idempotencyKey);
-    if (existingExit) {
-      return this.buildExitResult(pass, 'CONFIRMED', existingExit);
-    }
-
-    const lastMovement = await this.prisma.accessEvent.findFirst({
-      where: { accessPassId: pass.id, eventType: { in: ['ENTRY', 'EXIT'] } },
-      orderBy: { occurredAt: 'desc' },
-    });
-
-    if (!lastMovement || lastMovement.eventType !== 'ENTRY') {
-      // Never entered, or already exited (double-exit without a fresh
-      // idempotency key) — not the same visitor state as a genuine
-      // idempotent retry, so this is a real rejection, not a
-      // reconstructed success.
-      return this.buildExitResult(pass, 'NOT_INSIDE');
-    }
-
-    const event = await this.prisma.accessEvent.create({
-      data: {
-        organizationId: context.organizationId,
-        visitorId: pass.visitorId,
-        accessPassId: pass.id,
-        invitationId: pass.invitationId,
-        unitId: pass.unitId,
-        gateId: context.gateId,
-        guardUserId: context.userId,
-        guardMembershipId: context.membershipId,
-        eventType: 'EXIT',
-        vehiclePlate: pass.vehiclePlate,
-        idempotencyKey: body.idempotencyKey,
-      },
-    });
-
-    await this.audit.record({
-      organizationId: context.organizationId,
-      actorType: 'USER',
-      actorId: userId,
-      action: 'EXIT_CONFIRMED',
-      targetType: 'AccessEvent',
-      targetId: event.id,
-      metadata: {
-        accessPassId: pass.id,
-        visitorId: pass.visitorId,
-        gateId: context.gateId,
-        unitId: pass.unitId,
-      },
-      ipAddress: actor.ipAddress,
-      requestId: actor.requestId,
-    });
-
-    await this.notifications.queueAndDispatch({
-      organizationId: context.organizationId,
-      recipientUserId: pass.invitation.createdByUserId,
-      type: 'VISITOR_EXITED',
-      payload: {
-        visitorName: pass.visitor.fullName,
-        gateName: context.gateName,
-        occurredAt: event.occurredAt.toISOString(),
-      },
-    });
-
-    return this.buildExitResult(pass, 'CONFIRMED', event);
-  }
-
   private async findPassByToken(rawToken: string): Promise<PassWithRelations | null> {
     return this.prisma.accessPass.findUnique({
       where: { tokenHash: hashToken(rawToken) },
@@ -380,7 +298,7 @@ export class SecurityService {
 
   private async findIdempotentEvent(
     accessPassId: string,
-    eventType: 'ENTRY' | 'EXIT',
+    eventType: 'ENTRY',
     idempotencyKey: string,
     client: PrismaService | Prisma.TransactionClient = this.prisma,
   ) {
@@ -474,20 +392,6 @@ export class SecurityService {
       destination: { label: pass.unit.displayName },
       pass: this.toScanPass(pass),
       event: summary,
-    };
-  }
-
-  private buildExitResult(
-    pass: PassWithRelations,
-    decision: 'CONFIRMED' | 'NOT_INSIDE',
-    event?: { id: string; occurredAt: Date },
-  ): ExitConfirmationResultDto {
-    return {
-      decision,
-      organizationTimezone: pass.organization.timezone,
-      visitor: this.toScanVisitor(pass),
-      destination: { label: pass.unit.displayName },
-      event: event ? { id: event.id, occurredAt: event.occurredAt.toISOString() } : undefined,
     };
   }
 }

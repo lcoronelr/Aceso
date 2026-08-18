@@ -95,17 +95,6 @@ export interface EntryConfirmationResultDto {
   event?: AccessEventSummaryDto;
 }
 
-export type ExitDecision = 'CONFIRMED' | 'NOT_INSIDE' | 'WRONG_ORGANIZATION' | 'INVALID';
-
-/** Response for POST /security/gates/:gateId/exits. */
-export interface ExitConfirmationResultDto {
-  decision: ExitDecision;
-  organizationTimezone?: string;
-  visitor?: ScanVisitorDto;
-  destination?: { label: string };
-  event?: AccessEventSummaryDto;
-}
-
 /** A row in the tenant-scoped, paginated admin access log (GET /organizations/:organizationId/access). */
 export interface AccessEventDto {
   id: string;

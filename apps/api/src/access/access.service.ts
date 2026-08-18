@@ -9,26 +9,11 @@ import type {
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { buildPaginationMeta, paginationSkip } from '../common/pagination.util.js';
+import { startOfTodayUtc } from '../common/timezone.util.js';
 
 type AccessEventRow = Prisma.AccessEventGetPayload<{
   include: { visitor: true; unit: true; gate: true; invitation: true; guardUser: true };
 }>;
-
-/**
- * Row shape returned by the raw `DISTINCT ON` query in currentVisitors().
- * Deliberately narrow — only what CurrentVisitorDto needs — so the raw
- * SQL doesn't have to reason about relation includes.
- */
-interface LatestMovementRow {
-  visitorId: string;
-  visitorFullName: string;
-  unitDisplayName: string;
-  gateName: string;
-  occurredAt: Date;
-  eventType: 'ENTRY' | 'EXIT';
-  passType: InvitationTypeDto | null;
-  vehiclePlate: string | null;
-}
 
 @Injectable()
 export class AccessService {
@@ -82,24 +67,19 @@ export class AccessService {
   }
 
   /**
-   * "Currently inside" derived entirely from AccessEvent history — never
-   * a stored, independently-mutable boolean (see docs/database.md
+   * "Who entered today," derived entirely from AccessEvent history —
+   * never a stored, independently-mutable boolean (see docs/database.md
    * "AccessEvent" / docs/security.md "Entry/exit state").
    *
-   * Phase 7: replaces the Phase 6 bounded-500-event application-code
-   * window (which silently lost track of a visitor whose last movement
-   * predated the window) with a `DISTINCT ON ("accessPassId")` query —
-   * for every pass that has ever moved through this organization, take
-   * only its single most recent ENTRY/EXIT row, then keep the ones whose
-   * latest movement was an ENTRY. This is correct regardless of how many
-   * historical AccessEvents the organization has accumulated: Postgres
-   * satisfies `DISTINCT ON` + a matching `ORDER BY` from the
-   * `[organizationId, accessPassId, occurredAt]` index (see schema.prisma)
-   * with an index skip-scan, not a full-table scan, so cost tracks the
-   * number of *distinct passes* that have ever moved, not total event
-   * volume. Narrowly-scoped, fully-parameterized raw SQL — same
-   * justification as SecurityService's atomic redemption UPDATE: Prisma's
-   * query builder has no `DISTINCT ON` equivalent.
+   * Previously "currently inside" (latest movement per pass is ENTRY,
+   * i.e. entered and not yet exited). That stopped being meaningful once
+   * guard-facing EXIT scanning was removed from the product: with no
+   * code path left that ever creates an EXIT AccessEvent, the old query
+   * would keep returning every visitor who has ever entered, forever, an
+   * unbounded and increasingly wrong list. "Entered today" (the
+   * organization's own calendar day, via startOfTodayUtc — never the
+   * server's or UTC's) is the meaningful equivalent under an entry-only
+   * model.
    */
   async currentVisitors(organizationId: string): Promise<CurrentVisitorDto[]> {
     const organization = await this.prisma.organization.findUniqueOrThrow({
@@ -107,40 +87,27 @@ export class AccessService {
       select: { timezone: true },
     });
 
-    const rows = await this.prisma.$queryRaw<LatestMovementRow[]>(Prisma.sql`
-      SELECT DISTINCT ON (ae."accessPassId")
-        ae."visitorId"          AS "visitorId",
-        v."fullName"            AS "visitorFullName",
-        u."displayName"         AS "unitDisplayName",
-        g."name"                AS "gateName",
-        ae."occurredAt"         AS "occurredAt",
-        ae."eventType"          AS "eventType",
-        i."type"                AS "passType",
-        ap."vehiclePlate"       AS "vehiclePlate"
-      FROM "access_events" ae
-      JOIN "visitors" v ON v."id" = ae."visitorId"
-      JOIN "units" u ON u."id" = ae."unitId"
-      JOIN "gates" g ON g."id" = ae."gateId"
-      LEFT JOIN "invitations" i ON i."id" = ae."invitationId"
-      LEFT JOIN "access_passes" ap ON ap."id" = ae."accessPassId"
-      WHERE ae."organizationId" = ${organizationId}
-        AND ae."accessPassId" IS NOT NULL
-        AND ae."eventType" IN ('ENTRY', 'EXIT')
-      ORDER BY ae."accessPassId", ae."occurredAt" DESC
-    `);
+    const rows = await this.prisma.accessEvent.findMany({
+      where: {
+        organizationId,
+        eventType: { in: ['ENTRY', 'MANUAL_ENTRY'] },
+        occurredAt: { gte: startOfTodayUtc(organization.timezone) },
+      },
+      include: { visitor: true, unit: true, gate: true, invitation: true },
+      orderBy: { occurredAt: 'desc' },
+    });
 
-    return rows
-      .filter((row) => row.eventType === 'ENTRY')
-      .map((row) => ({
-        visitorId: row.visitorId,
-        visitorName: row.visitorFullName,
-        organizationTimezone: organization.timezone,
-        unitLabel: row.unitDisplayName,
-        gateName: row.gateName,
-        enteredAt: row.occurredAt.toISOString(),
-        passType: (row.passType ?? 'SINGLE_USE') as InvitationTypeDto,
-        vehiclePlate: row.vehiclePlate,
-      }));
+    return rows.map((row) => ({
+      visitorId: row.visitorId,
+      visitorName: row.visitor.fullName,
+      organizationTimezone: organization.timezone,
+      unitLabel: row.unit.displayName,
+      gateName: row.gate.name,
+      enteredAt: row.occurredAt.toISOString(),
+      passType: ((row.invitation?.type as InvitationTypeDto | undefined) ??
+        'SINGLE_USE') as InvitationTypeDto,
+      vehiclePlate: row.vehiclePlate,
+    }));
   }
 
   private toDto(row: AccessEventRow, organizationTimezone: string): AccessEventDto {
