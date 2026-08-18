@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@acceso/database';
 import type { ListGuardsQuery, ProvisionGuardRequest } from '@acceso/validation';
 import type {
+  ActivationInfoDto,
   GateAssignmentSummaryDto,
   GuardMembershipDto,
   PaginatedDto,
@@ -106,6 +107,7 @@ export class GuardsService {
         email: result.user.email,
         fullName: result.user.fullName,
         status: result.membership.status,
+        accountActivated: result.user.passwordHash !== null,
         gates,
         createdAt: result.membership.createdAt.toISOString(),
       },
@@ -230,6 +232,27 @@ export class GuardsService {
     });
   }
 
+  async resendActivation(
+    organizationId: string,
+    membershipId: string,
+    actor: ActorContext,
+  ): Promise<ActivationInfoDto> {
+    const membership = await this.prisma.organizationMembership.findFirst({
+      where: { id: membershipId, organizationId, role: 'SECURITY_GUARD' },
+    });
+    if (!membership) {
+      throw new NotFoundException('Guard not found.');
+    }
+
+    const activation = await this.provisioning.regenerateActivation(membership.userId, {
+      organizationId,
+      actorUserId: actor.userId,
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+    return this.provisioning.toActivationInfoDto(activation);
+  }
+
   private async gateLinksForMemberships(membershipIds: string[]): Promise<GateLink[]> {
     if (membershipIds.length === 0) {
       return [];
@@ -247,6 +270,7 @@ export class GuardsService {
       email: membership.user.email,
       fullName: membership.user.fullName,
       status: membership.status,
+      accountActivated: membership.user.passwordHash !== null,
       gates: gateLinks.map((link) => ({
         gateId: link.gateId,
         code: link.gate.code,

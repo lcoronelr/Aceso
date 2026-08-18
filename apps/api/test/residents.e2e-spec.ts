@@ -293,4 +293,78 @@ describe('Residents (e2e)', () => {
       ),
     ).toBe(false);
   });
+
+  /**
+   * Regression coverage for a real bug found live on staging: the
+   * activation URL used to be stripped from the response whenever
+   * NODE_ENV=production, with no fallback delivery mechanism at all —
+   * leaving provisioning completely non-functional there. This suite's
+   * NODE_ENV is not 'production', so it could never have caught that
+   * specific regression by itself; these tests instead lock in the
+   * *replacement* behavior (resend/regenerate) that exists regardless
+   * of environment.
+   */
+  describe('resend activation', () => {
+    it("issues a fresh activation link, invalidating the resident's previous one", async () => {
+      const { user: admin, organization } = await createUserWithMembership(
+        prisma,
+        'ORGANIZATION_ADMIN',
+      );
+      const provision = await request(app.getHttpServer())
+        .post(`/api/v1/organizations/${organization.id}/residents`)
+        .set('Authorization', `Bearer ${await accessTokenFor(app, admin.email)}`)
+        .send({ email: 'resend-test@test.acceso.local', fullName: 'Resend Test' });
+      const membershipId = provision.body.membership.membershipId;
+      const originalUrl: string = provision.body.activation.activationUrl;
+
+      const resend = await request(app.getHttpServer())
+        .post(
+          `/api/v1/organizations/${organization.id}/residents/${membershipId}/resend-activation`,
+        )
+        .set('Authorization', `Bearer ${await accessTokenFor(app, admin.email)}`);
+
+      expect(resend.status).toBe(201);
+      expect(resend.body.required).toBe(true);
+      expect(resend.body.activationUrl).toMatch(/\/activate\?token=/);
+      expect(resend.body.activationUrl).not.toBe(originalUrl);
+
+      const dbUser = await prisma.user.findUniqueOrThrow({
+        where: { email: 'resend-test@test.acceso.local' },
+      });
+      const tokens = await prisma.activationToken.findMany({ where: { userId: dbUser.id } });
+      expect(tokens).toHaveLength(1);
+    });
+
+    it('rejects resending activation for an already-activated account', async () => {
+      // createUserWithMembership's fixture user already has a real
+      // password (TEST_PASSWORD) — i.e. already activated.
+      const { organization, membership } = await createUserWithMembership(prisma, 'RESIDENT');
+      const { user: admin } = await createUserWithMembership(
+        prisma,
+        'ORGANIZATION_ADMIN',
+        organization.id,
+      );
+
+      const response = await request(app.getHttpServer())
+        .post(
+          `/api/v1/organizations/${organization.id}/residents/${membership.id}/resend-activation`,
+        )
+        .set('Authorization', `Bearer ${await accessTokenFor(app, admin.email)}`);
+
+      expect(response.status).toBe(409);
+    });
+
+    it('rejects resend-activation from a non-admin', async () => {
+      const { user, organization, membership } = await createUserWithMembership(prisma, 'RESIDENT');
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post(
+          `/api/v1/organizations/${organization.id}/residents/${membership.id}/resend-activation`,
+        )
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(response.status).toBe(403);
+    });
+  });
 });

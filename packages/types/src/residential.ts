@@ -67,6 +67,8 @@ export interface ResidentMembershipDto {
   email: string;
   fullName: string;
   status: 'ACTIVE' | 'DISABLED';
+  /** Whether this person has ever set their own password — false means they still need the activation link. */
+  accountActivated: boolean;
   units: UnitAssignmentSummaryDto[];
   createdAt: string;
 }
@@ -83,6 +85,8 @@ export interface GuardMembershipDto {
   email: string;
   fullName: string;
   status: 'ACTIVE' | 'DISABLED';
+  /** Whether this person has ever set their own password — false means they still need the activation link. */
+  accountActivated: boolean;
   gates: GateAssignmentSummaryDto[];
   createdAt: string;
 }
@@ -90,7 +94,7 @@ export interface GuardMembershipDto {
 export interface ActivationInfoDto {
   required: boolean;
   expiresAt?: string;
-  /** Only present outside production — see docs/security.md. */
+  /** Present whenever activation is required — see ProvisioningService.toActivationInfoDto. */
   activationUrl?: string;
 }
 

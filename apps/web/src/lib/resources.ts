@@ -1,6 +1,7 @@
 import type {
   AccessEventDto,
   AccessPassSummaryDto,
+  ActivationInfoDto,
   AdminDashboardSummaryDto,
   AuditEventDto,
   AuthenticatedUserDto,
@@ -207,6 +208,13 @@ export function updateResidentStatus(
   );
 }
 
+export function resendResidentActivation(organizationId: string, membershipId: string) {
+  return apiFetch<ActivationInfoDto>(
+    `/organizations/${organizationId}/residents/${membershipId}/resend-activation`,
+    { method: 'POST' },
+  );
+}
+
 // ---- Guards ----
 
 export function listGuards(organizationId: string, params?: ListParams) {
@@ -238,6 +246,13 @@ export function updateGuardStatus(
     method: 'PATCH',
     body: { status },
   });
+}
+
+export function resendGuardActivation(organizationId: string, membershipId: string) {
+  return apiFetch<ActivationInfoDto>(
+    `/organizations/${organizationId}/guards/${membershipId}/resend-activation`,
+    { method: 'POST' },
+  );
 }
 
 // ---- Me ----

@@ -6,7 +6,12 @@ import Link from 'next/link';
 import { Button, StatusBadge } from '@acceso/ui';
 import type { GuardMembershipDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
-import { getGuard, removeGuardFromGate, updateGuardStatus } from '@/lib/resources';
+import {
+  getGuard,
+  removeGuardFromGate,
+  resendGuardActivation,
+  updateGuardStatus,
+} from '@/lib/resources';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -21,6 +26,8 @@ export default function GuardDetailPage() {
   const [error, setError] = useState(false);
   const [removeGateId, setRemoveGateId] = useState<string | null>(null);
   const [statusConfirmOpen, setStatusConfirmOpen] = useState(false);
+  const [activationUrl, setActivationUrl] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   async function load() {
     setError(false);
@@ -76,6 +83,39 @@ export default function GuardDetailPage() {
           </Button>
         </div>
       </div>
+
+      {!guard.accountActivated && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm text-amber-900">{t.residents.notActivatedYet}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-2"
+            disabled={resending}
+            onClick={async () => {
+              setResending(true);
+              try {
+                const response = await resendGuardActivation(organizationId, guard.membershipId);
+                setActivationUrl(response.activationUrl ?? null);
+              } finally {
+                setResending(false);
+              }
+            }}
+          >
+            {t.residents.resendActivationButton}
+          </Button>
+          {activationUrl && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-slate-500">
+                {t.residents.activationLinkLabel}
+              </p>
+              <p className="mt-1 break-all rounded bg-slate-100 p-2 text-xs text-slate-700">
+                {activationUrl}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       <h2 className="mt-6 text-lg font-semibold text-slate-900">{t.guards.detailGatesTitle}</h2>
       {guard.gates.length === 0 ? (

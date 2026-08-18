@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { generateSecureToken, hashToken } from '@acceso/security';
 import type { ActivationInfoDto } from '@acceso/types';
 import type { Env } from '@acceso/config';
@@ -6,6 +6,13 @@ import type { OrganizationMembership, OrganizationRole, User } from '@acceso/dat
 import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+
+interface RegenerateActivationActor {
+  organizationId: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+  requestId?: string | null;
+}
 
 const ACTIVATION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -103,11 +110,65 @@ export class ProvisioningService {
   }
 
   /**
+   * Re-issues an activation link for a user who was provisioned but has
+   * never set a password — the only way to recover from "the admin
+   * navigated away before copying the link" or "the resident says they
+   * never got it," since the raw token is never stored anywhere (only
+   * its hash) and is otherwise shown exactly once, at creation time.
+   * Any previously-issued, still-unused tokens for this user are deleted
+   * first so there is never more than one live activation link at once
+   * — same one-time-use mental model as the original grant, not a
+   * parallel set of valid links.
+   */
+  async regenerateActivation(
+    userId: string,
+    actor: RegenerateActivationActor,
+  ): Promise<ProvisionMembershipResult['activation']> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('User not found.');
+    }
+    if (user.passwordHash) {
+      throw new ConflictException('This account has already been activated.');
+    }
+
+    await this.prisma.activationToken.deleteMany({ where: { userId, usedAt: null } });
+
+    const rawToken = generateSecureToken();
+    const expiresAt = new Date(Date.now() + ACTIVATION_TOKEN_TTL_MS);
+    await this.prisma.activationToken.create({
+      data: { userId, tokenHash: hashToken(rawToken), expiresAt },
+    });
+
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorType: 'USER',
+      actorId: actor.actorUserId,
+      action: 'USER_ACTIVATION_CREATED',
+      targetType: 'User',
+      targetId: userId,
+      metadata: { regenerated: true },
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+
+    return { required: true, rawToken, expiresAt };
+  }
+
+  /**
    * Shapes the activation info for an API response. The raw activation
-   * URL/token is included only outside production — in production there is
-   * no safe channel to hand it back through an API response at all, since
-   * no email provider exists yet (Phase 7); a platform operator would need
-   * a separate, explicitly-audited out-of-band mechanism, not this one.
+   * URL is always included: no email/SMS provider exists yet to deliver
+   * it any other way, so withholding it in production left provisioning
+   * completely non-functional there (confirmed live on staging — an
+   * admin who provisions a resident had literally no way to get them an
+   * activation link at all). The response is only ever visible to the
+   * authenticated ORGANIZATION_ADMIN who just performed the provisioning
+   * — the same trust boundary that already lets them see and edit
+   * everything else about their own org's residents/guards — so this
+   * isn't a materially different exposure than the dev case, just the
+   * only channel that currently exists. Revisit once a real email/SMS
+   * provider is wired up and the admin UI stops needing to display this
+   * directly.
    */
   toActivationInfoDto(activation: ProvisionMembershipResult['activation']): ActivationInfoDto {
     if (!activation.required) {
@@ -119,7 +180,7 @@ export class ProvisioningService {
       expiresAt: activation.expiresAt?.toISOString(),
     };
 
-    if (this.env.NODE_ENV !== 'production' && activation.rawToken) {
+    if (activation.rawToken) {
       dto.activationUrl = `${this.env.APP_URL}/activate?token=${activation.rawToken}`;
     }
 

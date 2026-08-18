@@ -115,13 +115,15 @@
       "fullName": "Full name",
       "assignUnitOptional": "Assign to a unit (optional)",
       "activationCreated": "An activation link was generated for this resident.",
-      "activationLinkLabel": "Activation link (visible in development only)",
+      "activationLinkLabel": "Activation link — copy and send it to them (WhatsApp, email, etc.)",
       "alreadyActiveUser": "This person already had an account and was just added to this organization.",
       "detailUnitsTitle": "Assigned units",
       "detailEmptyUnits": "No units assigned.",
       "backToList": "Back to residents",
       "disableButton": "Disable",
-      "enableButton": "Enable"
+      "enableButton": "Enable",
+      "notActivatedYet": "This person hasn't activated their account or set a password yet.",
+      "resendActivationButton": "Generate a new activation link"
     },
     "gates": {
       "title": "Gates",

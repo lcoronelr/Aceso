@@ -8,7 +8,12 @@ import {
   type ProvisionGuardRequest,
   type UpdateGuardMembershipRequest,
 } from '@acceso/validation';
-import type { GuardMembershipDto, PaginatedDto, ProvisionGuardResponseDto } from '@acceso/types';
+import type {
+  ActivationInfoDto,
+  GuardMembershipDto,
+  PaginatedDto,
+  ProvisionGuardResponseDto,
+} from '@acceso/types';
 import { OrganizationRolesGuard } from '../common/guards/organization-roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -61,6 +66,20 @@ export class GuardsController {
     @Req() req: Request,
   ): Promise<GuardMembershipDto> {
     return this.guardsService.updateStatus(organizationId, membershipId, body.status, {
+      userId: user.userId,
+      ipAddress: req.ip,
+      requestId: req.id,
+    });
+  }
+
+  @Post(':membershipId/resend-activation')
+  async resendActivation(
+    @Param('organizationId') organizationId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+  ): Promise<ActivationInfoDto> {
+    return this.guardsService.resendActivation(organizationId, membershipId, {
       userId: user.userId,
       ipAddress: req.ip,
       requestId: req.id,

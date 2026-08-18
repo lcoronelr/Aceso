@@ -9,6 +9,7 @@ import {
   type UpdateResidentMembershipRequest,
 } from '@acceso/validation';
 import type {
+  ActivationInfoDto,
   PaginatedDto,
   ProvisionResidentResponseDto,
   ResidentMembershipDto,
@@ -66,6 +67,20 @@ export class ResidentsController {
     @Req() req: Request,
   ): Promise<ResidentMembershipDto> {
     return this.residentsService.updateStatus(organizationId, membershipId, body.status, {
+      userId: user.userId,
+      ipAddress: req.ip,
+      requestId: req.id,
+    });
+  }
+
+  @Post(':membershipId/resend-activation')
+  async resendActivation(
+    @Param('organizationId') organizationId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+  ): Promise<ActivationInfoDto> {
+    return this.residentsService.resendActivation(organizationId, membershipId, {
       userId: user.userId,
       ipAddress: req.ip,
       requestId: req.id,

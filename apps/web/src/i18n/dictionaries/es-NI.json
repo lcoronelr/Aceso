@@ -115,13 +115,15 @@
       "fullName": "Nombre completo",
       "assignUnitOptional": "Asignar a una vivienda (opcional)",
       "activationCreated": "Se generó un enlace de activación para este residente.",
-      "activationLinkLabel": "Enlace de activación (solo visible en desarrollo)",
+      "activationLinkLabel": "Enlace de activación — copiá y enviaselo a la persona (WhatsApp, correo, etc.)",
       "alreadyActiveUser": "Esta persona ya tenía una cuenta y solo se le agregó a esta organización.",
       "detailUnitsTitle": "Viviendas asignadas",
       "detailEmptyUnits": "Sin viviendas asignadas.",
       "backToList": "Volver a residentes",
       "disableButton": "Deshabilitar",
-      "enableButton": "Habilitar"
+      "enableButton": "Habilitar",
+      "notActivatedYet": "Esta persona todavía no ha activado su cuenta ni definido su contraseña.",
+      "resendActivationButton": "Generar nuevo enlace de activación"
     },
     "gates": {
       "title": "Entradas",

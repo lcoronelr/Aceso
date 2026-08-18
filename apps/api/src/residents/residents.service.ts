@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, ResidentRelationshipType } from '@acceso/database';
 import type { ListResidentsQuery, ProvisionResidentRequest } from '@acceso/validation';
 import type {
+  ActivationInfoDto,
   PaginatedDto,
   ProvisionResidentResponseDto,
   ResidentMembershipDto,
@@ -111,6 +112,7 @@ export class ResidentsService {
         email: result.user.email,
         fullName: result.user.fullName,
         status: result.membership.status,
+        accountActivated: result.user.passwordHash !== null,
         units,
         createdAt: result.membership.createdAt.toISOString(),
       },
@@ -255,6 +257,27 @@ export class ResidentsService {
     });
   }
 
+  async resendActivation(
+    organizationId: string,
+    membershipId: string,
+    actor: ActorContext,
+  ): Promise<ActivationInfoDto> {
+    const membership = await this.prisma.organizationMembership.findFirst({
+      where: { id: membershipId, organizationId, role: 'RESIDENT' },
+    });
+    if (!membership) {
+      throw new NotFoundException('Resident not found.');
+    }
+
+    const activation = await this.provisioning.regenerateActivation(membership.userId, {
+      organizationId,
+      actorUserId: actor.userId,
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+    return this.provisioning.toActivationInfoDto(activation);
+  }
+
   private toDto(membership: MembershipWithUser, unitLinks: UnitLink[]): ResidentMembershipDto {
     return {
       membershipId: membership.id,
@@ -262,6 +285,7 @@ export class ResidentsService {
       email: membership.user.email,
       fullName: membership.user.fullName,
       status: membership.status,
+      accountActivated: membership.user.passwordHash !== null,
       units: unitLinks.map((link) => ({
         unitId: link.unitId,
         code: link.unit.code,
