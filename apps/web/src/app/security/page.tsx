@@ -14,6 +14,7 @@ import { confirmGateEntry, getMyGates, listGateEvents, scanGate } from '@/lib/re
 import { getErrorMessage } from '@/lib/error-messages';
 import { generateIdempotencyKey } from '@/lib/idempotency-key';
 import { formatInTimeZone } from '@/lib/timezone';
+import { usePolling } from '@/lib/use-polling';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
 import { LoadingState } from '@/components/PageStates';
 import { Pagination } from '@/components/Pagination';
@@ -290,6 +291,7 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PaginatedDto<AccessEventDto> | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -314,7 +316,14 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
     return () => {
       cancelled = true;
     };
-  }, [gateId, page, view]);
+  }, [gateId, page, view, reloadKey]);
+
+  // Only re-polls the default "Hoy, page 1" view — a guard who paged into
+  // history or is mid-review of an older page never has it yanked out
+  // from under them, same principle as the admin access log.
+  usePolling(() => {
+    if (view === 'today' && page === 1) setReloadKey((key) => key + 1);
+  });
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4">

@@ -4,16 +4,19 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@acceso/ui';
-import type { UnitDetailDto } from '@acceso/types';
+import type { AccessEventDto, AccessEventType, UnitDetailDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import {
   assignResidentToUnit,
   getUnit,
+  listAccessEvents,
   listResidents,
   removeResidentFromUnit,
   updateUnit,
 } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
+import { formatInTimeZone } from '@/lib/timezone';
+import { usePolling } from '@/lib/use-polling';
 import { Modal } from '@/components/Modal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FormField, inputClassName } from '@/components/FormField';
@@ -22,6 +25,19 @@ import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
 const t = dictionary.admin;
+
+function eventTypeLabel(eventType: AccessEventType): string {
+  switch (eventType) {
+    case 'ENTRY':
+    case 'MANUAL_ENTRY':
+      return t.access.eventTypeEntry;
+    case 'EXIT':
+    case 'MANUAL_EXIT':
+      return t.access.eventTypeExit;
+    case 'DENIED':
+      return t.access.eventTypeDenied;
+  }
+}
 
 const RELATIONSHIP_TYPES = ['OWNER', 'TENANT', 'FAMILY_MEMBER', 'AUTHORIZED_OCCUPANT', 'OTHER'];
 
@@ -33,6 +49,7 @@ export default function UnitDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
+  const [recentActivity, setRecentActivity] = useState<AccessEventDto[] | null>(null);
 
   async function load() {
     setError(false);
@@ -43,14 +60,22 @@ export default function UnitDetailPage() {
     }
   }
 
+  function loadRecentActivity() {
+    listAccessEvents(organizationId, { unitId: params.unitId, limit: 5 })
+      .then((result) => setRecentActivity(result.data))
+      .catch(() => setRecentActivity([]));
+  }
+
   useEffect(() => {
     // load() sets state asynchronously (after an await, inside its own try/
     // catch), not synchronously in this effect body — this is the standard
     // fetch-on-mount/param-change pattern, not a derived-state sync.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    loadRecentActivity();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.unitId]);
+  usePolling(loadRecentActivity);
 
   if (error) {
     return (
@@ -110,6 +135,31 @@ export default function UnitDetailPage() {
           ))}
         </ul>
       )}
+
+      <div className="mt-6">
+        <h2 className="text-lg font-semibold text-slate-900">{t.units.recentActivityTitle}</h2>
+        {recentActivity === null && <LoadingState label={t.common.loading} />}
+        {recentActivity !== null && recentActivity.length === 0 && (
+          <p className="mt-2 text-sm text-slate-500">{t.units.recentActivityEmpty}</p>
+        )}
+        {recentActivity !== null && recentActivity.length > 0 && (
+          <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+            {recentActivity.map((event) => (
+              <li key={event.id} className="flex items-center justify-between px-4 py-3 text-sm">
+                <div>
+                  <p className="font-medium text-slate-900">{event.visitorName}</p>
+                  <p className="text-xs text-slate-500">
+                    {eventTypeLabel(event.eventType)} · {event.gateName}
+                  </p>
+                </div>
+                <span className="text-xs text-slate-500">
+                  {formatInTimeZone(event.occurredAt, event.organizationTimezone)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {editOpen && (
         <EditUnitModal

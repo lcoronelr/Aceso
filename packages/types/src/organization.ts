@@ -29,3 +29,14 @@ export interface AdminDashboardSummaryDto {
   entriesToday: number;
   deniedEntriesToday: number;
 }
+
+/** One row per organization in the platform super admin's cross-tenant board (GET /platform/organizations). */
+export interface PlatformOrganizationSummaryDto {
+  id: string;
+  name: string;
+  timezone: string;
+  unitsCount: number;
+  residentsCount: number;
+  guardsCount: number;
+  entriesToday: number;
+}

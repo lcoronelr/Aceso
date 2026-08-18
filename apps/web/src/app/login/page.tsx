@@ -35,11 +35,17 @@ export default function LoginPage() {
       // Multiple (role, organization) combinations are never resolved by
       // guessing (e.g. "admin wins") — see docs/security.md "First-run
       // role routing." Exactly one combination routes straight there;
-      // more than one goes to an explicit choice.
+      // more than one goes to an explicit choice. Platform super admin is
+      // one more possible option here, independent of memberships (see
+      // auth-context.tsx's isPlatformSuperAdmin doc comment) — a user with
+      // both a membership and platform access still gets the explicit
+      // /select-role choice, never a silent "platform wins" guess.
       const contexts = distinctContexts(user.memberships);
-      if (contexts.length === 1) {
-        router.push(ROLE_HOME[contexts[0]!.role]);
-      } else if (contexts.length > 1) {
+      const isPlatformSuperAdmin = user.platformRole === 'PLATFORM_SUPER_ADMIN';
+      const totalOptions = contexts.length + (isPlatformSuperAdmin ? 1 : 0);
+      if (totalOptions === 1) {
+        router.push(isPlatformSuperAdmin ? '/platform' : ROLE_HOME[contexts[0]!.role]);
+      } else if (totalOptions > 1) {
         router.push('/select-role');
       } else {
         router.push('/login');

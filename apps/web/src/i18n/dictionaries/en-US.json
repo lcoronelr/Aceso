@@ -99,7 +99,9 @@
       "assignResident": "Assign resident",
       "relationshipType": "Relationship",
       "isPrimary": "Primary",
-      "backToList": "Back to units"
+      "backToList": "Back to units",
+      "recentActivityTitle": "Recent activity",
+      "recentActivityEmpty": "No entries recorded for this unit yet."
     },
     "residents": {
       "title": "Residents",
@@ -172,8 +174,10 @@
       "eventTypeExit": "Exit",
       "eventTypeDenied": "Denied",
       "filterGate": "Gate",
+      "filterUnit": "Unit",
       "filterEventType": "Event",
       "allGates": "All gates",
+      "allUnits": "All units",
       "enteredAt": "Entered at",
       "vehiclePlate": "Plate",
       "timeInside": "Time inside"
@@ -475,12 +479,40 @@
       "next": "Next"
     }
   },
+  "platform": {
+    "nav": {
+      "organizations": "Organizations"
+    },
+    "common": {
+      "loading": "Loading...",
+      "errorTitle": "Something went wrong",
+      "errorRetry": "Try again",
+      "logout": "Log out"
+    },
+    "board": {
+      "title": "Organizations",
+      "empty": "No organizations registered yet.",
+      "name": "Organization",
+      "units": "Units",
+      "residents": "Residents",
+      "guards": "Guards",
+      "entriesToday": "Entries today"
+    },
+    "orgDashboard": {
+      "backButton": "Back to organizations",
+      "accessLogLink": "View access log"
+    },
+    "orgAccess": {
+      "backButton": "Back to dashboard"
+    }
+  },
   "selectRole": {
     "title": "Choose how to continue",
     "body": "Your account has more than one role or community. Choose which one to continue as.",
     "roleOrganizationAdmin": "Administrator",
     "roleResident": "Resident",
     "roleSecurityGuard": "Security guard",
+    "rolePlatformSuperAdmin": "Platform board",
     "continueButton": "Continue"
   },
   "errors": {

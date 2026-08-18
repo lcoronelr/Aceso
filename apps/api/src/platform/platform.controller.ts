@@ -1,0 +1,81 @@
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  listAccessEventsQuerySchema,
+  listUnitsQuerySchema,
+  type ListAccessEventsQuery,
+  type ListUnitsQuery,
+} from '@acceso/validation';
+import type {
+  AccessEventDto,
+  AdminDashboardSummaryDto,
+  CurrentVisitorDto,
+  PaginatedDto,
+  PlatformOrganizationSummaryDto,
+  UnitDto,
+} from '@acceso/types';
+import { PlatformSuperAdminGuard } from '../common/guards/platform-super-admin.guard.js';
+import { RequirePlatformSuperAdmin } from '../common/decorators/platform-super-admin.decorator.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { OrganizationSettingsService } from '../organizations/organization-settings.service.js';
+import { UnitsService } from '../units/units.service.js';
+import { AccessService } from '../access/access.service.js';
+import { PlatformService } from './platform.service.js';
+
+/**
+ * Read-only, cross-tenant oversight for the platform super admin — every
+ * organization, every house, every person, across the whole platform.
+ * Deliberately a SEPARATE route family from `/organizations/:organizationId/...`
+ * rather than a bypass injected into OrganizationRolesGuard: see
+ * RequirePlatformSuperAdmin's doc comment and
+ * phase3-authorization.e2e-spec.ts's "does not silently bypass tenant/role
+ * checks" test, which this route family is designed to coexist with, not
+ * weaken. Every method here is a thin delegation to an existing,
+ * already-tenant-scoped service — no duplicated business logic, no write
+ * endpoints (this board is for seeing, not managing individual condos).
+ */
+@Controller('platform/organizations')
+@UseGuards(PlatformSuperAdminGuard)
+@RequirePlatformSuperAdmin()
+export class PlatformController {
+  constructor(
+    private readonly platformService: PlatformService,
+    private readonly organizationSettingsService: OrganizationSettingsService,
+    private readonly unitsService: UnitsService,
+    private readonly accessService: AccessService,
+  ) {}
+
+  @Get()
+  async listOrganizations(): Promise<PlatformOrganizationSummaryDto[]> {
+    return this.platformService.listOrganizations();
+  }
+
+  @Get(':organizationId/dashboard')
+  async dashboard(
+    @Param('organizationId') organizationId: string,
+  ): Promise<AdminDashboardSummaryDto> {
+    return this.organizationSettingsService.getDashboardSummary(organizationId);
+  }
+
+  @Get(':organizationId/units')
+  async units(
+    @Param('organizationId') organizationId: string,
+    @Query(new ZodValidationPipe(listUnitsQuerySchema)) query: ListUnitsQuery,
+  ): Promise<PaginatedDto<UnitDto>> {
+    return this.unitsService.list(organizationId, query);
+  }
+
+  @Get(':organizationId/access')
+  async access(
+    @Param('organizationId') organizationId: string,
+    @Query(new ZodValidationPipe(listAccessEventsQuerySchema)) query: ListAccessEventsQuery,
+  ): Promise<PaginatedDto<AccessEventDto>> {
+    return this.accessService.list(organizationId, query);
+  }
+
+  @Get(':organizationId/access/current')
+  async currentVisitors(
+    @Param('organizationId') organizationId: string,
+  ): Promise<CurrentVisitorDto[]> {
+    return this.accessService.currentVisitors(organizationId);
+  }
+}

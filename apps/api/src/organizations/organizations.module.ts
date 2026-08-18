@@ -9,5 +9,6 @@ import { OrganizationSettingsService } from './organization-settings.service.js'
   imports: [AccessModule],
   controllers: [MembersController, OrganizationSettingsController],
   providers: [MembersService, OrganizationSettingsService],
+  exports: [OrganizationSettingsService],
 })
 export class OrganizationsModule {}

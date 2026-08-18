@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { getMyUnits, listInvitations } from '@/lib/resources';
+import { usePolling } from '@/lib/use-polling';
 
 const dictionary = getDictionary();
 
@@ -17,7 +18,7 @@ export default function ResidentHomePage() {
   const { user } = useAuth();
   const [counts, setCounts] = useState<Counts | null>(null);
 
-  useEffect(() => {
+  function load() {
     let cancelled = false;
     Promise.all([listInvitations({ limit: 1, status: 'PENDING_REGISTRATION' }), getMyUnits()]).then(
       ([invitations, units]) => {
@@ -28,7 +29,10 @@ export default function ResidentHomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }
+
+  useEffect(load, []);
+  usePolling(load);
 
   return (
     <div>

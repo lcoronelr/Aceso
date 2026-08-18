@@ -29,7 +29,7 @@ const ROLE_HOME: Record<MembershipSummaryDto['role'], string> = {
  * membership found. See docs/security.md "First-run role routing."
  */
 export default function SelectRolePage() {
-  const { user, loading, availableContexts, selectContext } = useAuth();
+  const { user, loading, availableContexts, selectContext, isPlatformSuperAdmin } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -54,6 +54,16 @@ export default function SelectRolePage() {
         <p className="mt-2 text-sm text-slate-600">{t.body}</p>
 
         <div className="mt-6 flex flex-col gap-2">
+          {isPlatformSuperAdmin && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="justify-between"
+              onClick={() => router.push('/platform')}
+            >
+              <span>{t.rolePlatformSuperAdmin}</span>
+            </Button>
+          )}
           {availableContexts.map((membership) => (
             <Button
               key={`${membership.role}:${membership.organizationId}`}

@@ -20,6 +20,7 @@ import type {
   OrganizationSettingsDto,
   PaginatedDto,
   PassResolveResponseDto,
+  PlatformOrganizationSummaryDto,
   ProvisionGuardResponseDto,
   ProvisionResidentResponseDto,
   RegisterVisitorResponseDto,
@@ -480,4 +481,40 @@ export function updateNotificationPreferences(body: Partial<NotificationPreferen
     method: 'PATCH',
     body,
   });
+}
+
+// ---- Platform super admin (cross-organization, read-only) ----
+
+export function listPlatformOrganizations() {
+  return apiFetch<PlatformOrganizationSummaryDto[]>('/platform/organizations');
+}
+
+export function getPlatformOrganizationDashboard(organizationId: string) {
+  return apiFetch<AdminDashboardSummaryDto>(`/platform/organizations/${organizationId}/dashboard`);
+}
+
+export function listPlatformOrganizationUnits(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<UnitDto>>(
+    `/platform/organizations/${organizationId}/units${toQuery(params)}`,
+  );
+}
+
+export function listPlatformOrganizationAccess(organizationId: string, params?: AccessLogParams) {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.search) query.set('search', params.search);
+  if (params?.gateId) query.set('gateId', params.gateId);
+  if (params?.eventType) query.set('eventType', params.eventType);
+  if (params?.unitId) query.set('unitId', params.unitId);
+  if (params?.from) query.set('from', params.from);
+  if (params?.to) query.set('to', params.to);
+  const qs = query.toString();
+  return apiFetch<PaginatedDto<AccessEventDto>>(
+    `/platform/organizations/${organizationId}/access${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export function getPlatformOrganizationCurrentVisitors(organizationId: string) {
+  return apiFetch<CurrentVisitorDto[]>(`/platform/organizations/${organizationId}/access/current`);
 }

@@ -19,6 +19,7 @@ import { VisitorRegistrationModule } from './visitor-registration/visitor-regist
 import { SecurityModule } from './security/security.module.js';
 import { AccessModule } from './access/access.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { PlatformModule } from './platform/platform.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { RequestLoggingMiddleware } from './common/logging/request-logging.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -46,6 +47,7 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     SecurityModule,
     AccessModule,
     NotificationsModule,
+    PlatformModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

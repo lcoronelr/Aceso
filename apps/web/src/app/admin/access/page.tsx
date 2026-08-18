@@ -7,10 +7,12 @@ import type {
   CurrentVisitorDto,
   GateDto,
   InvitationType,
+  UnitDto,
 } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
-import { getCurrentVisitors, listAccessEvents, listGates } from '@/lib/resources';
+import { getCurrentVisitors, listAccessEvents, listGates, listUnits } from '@/lib/resources';
 import { formatInTimeZone } from '@/lib/timezone';
+import { usePolling } from '@/lib/use-polling';
 import { DataTable } from '@/components/DataTable';
 import { Pagination } from '@/components/Pagination';
 import { SearchInput } from '@/components/SearchInput';
@@ -45,11 +47,13 @@ export default function AdminAccessLogPage() {
   const organizationId = useAdminOrganizationId();
 
   const [gates, setGates] = useState<GateDto[]>([]);
+  const [units, setUnits] = useState<UnitDto[]>([]);
   const [currentVisitors, setCurrentVisitors] = useState<CurrentVisitorDto[] | null>(null);
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [gateId, setGateId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [eventType, setEventType] = useState('');
   const [data, setData] = useState<{
     data: AccessEventDto[];
@@ -58,17 +62,27 @@ export default function AdminAccessLogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  useEffect(() => {
-    void listGates(organizationId, { limit: 100 }).then((result) => setGates(result.data));
-    void getCurrentVisitors(organizationId)
+  function loadCurrentVisitors() {
+    getCurrentVisitors(organizationId)
       .then(setCurrentVisitors)
       .catch(() => setCurrentVisitors([]));
+  }
+
+  useEffect(() => {
+    void listGates(organizationId, { limit: 100 }).then((result) => setGates(result.data));
+    void listUnits(organizationId, { limit: 100 }).then((result) => setUnits(result.data));
+    loadCurrentVisitors();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organizationId]);
+  // "Entradas de hoy" is the one panel on this page worth polling — the
+  // filtered/paginated table below it is left alone so an admin mid-review
+  // never has their scroll position or page yanked out from under them.
+  usePolling(loadCurrentVisitors);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPage(1);
-  }, [search, gateId, eventType]);
+  }, [search, gateId, unitId, eventType]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,6 +93,7 @@ export default function AdminAccessLogPage() {
       page,
       search: search || undefined,
       gateId: gateId || undefined,
+      unitId: unitId || undefined,
       eventType: eventType || undefined,
     })
       .then((result) => {
@@ -93,7 +108,7 @@ export default function AdminAccessLogPage() {
     return () => {
       cancelled = true;
     };
-  }, [organizationId, page, search, gateId, eventType]);
+  }, [organizationId, page, search, gateId, unitId, eventType]);
 
   return (
     <div>
@@ -136,6 +151,19 @@ export default function AdminAccessLogPage() {
           {gates.map((gate) => (
             <option key={gate.id} value={gate.id}>
               {gate.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={unitId}
+          onChange={(event) => setUnitId(event.target.value)}
+          aria-label={ta.filterUnit}
+          className={inputClassName}
+        >
+          <option value="">{ta.allUnits}</option>
+          {units.map((unit) => (
+            <option key={unit.id} value={unit.id}>
+              {unit.displayName}
             </option>
           ))}
         </select>

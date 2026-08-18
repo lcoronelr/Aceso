@@ -19,8 +19,11 @@
 > optionally completes a physical identity check, and confirms entry in
 > an atomic, race-safe, idempotent transaction — the pass becomes
 > unusable once a single-use pass is redeemed, a day-pass supports
-> repeated entry/exit within its window, and the resident/admin can see
-> the resulting activity. **Offline/degraded scanning, gate hardware
+> repeated entry within its window, and the resident/admin can see the
+> resulting activity. The guard portal is entry-only by design — the
+> product deliberately doesn't scan visitors on the way out (see
+> [architecture.md](./architecture.md#current-status)'s "Entry-only
+> guard portal" note). **Offline/degraded scanning, gate hardware
 > integration, and automatic gate opening remain out of scope** — see
 > [architecture.md](./architecture.md#current-status) for exactly what's
 > built.
@@ -42,13 +45,13 @@ visitors, and guards alike.
 
 ## Users
 
-| User                     | Summary                                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Platform Super Admin** | Internal Acceso staff. Creates/disables organizations, manages subscription status, has no casual access to resident/visitor personal data (access is audited when it happens). |
-| **Organization Admin**   | Condominium administrator. Manages units, residents, guards, gates, policies, blocklists, vehicles, reports, and audit records for their organization only.                     |
-| **Resident**             | Invites visitors, manages their own recurring access and vehicles, sees their own visitor history and arrival notifications. Cannot see other residents' data.                  |
-| **Security Guard**       | Scans QR passes at assigned gates, performs manual lookup, confirms/denies entry, records exits. Sees only what is required to do gate duty.                                    |
-| **Visitor**              | No permanent account required. Interacts only through a secure, single-purpose invitation URL.                                                                                  |
+| User                     | Summary                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Platform Super Admin** | Internal Acceso staff. Read-only cross-organization board (`/platform`) — every condominium, its houses, and its activity, at a glance. Every access is audited (`PLATFORM_ADMIN_SENSITIVE_ACCESS`); does not manage an individual condo's day-to-day settings, that stays with its own Organization Admin. |
+| **Organization Admin**   | Condominium administrator. Manages units, residents, guards, gates, policies, blocklists, vehicles, reports, and audit records for their organization only.                                                                                                                                                 |
+| **Resident**             | Invites visitors, manages their own recurring access and vehicles, sees their own visitor history and arrival notifications. Cannot see other residents' data.                                                                                                                                              |
+| **Security Guard**       | Scans QR passes at assigned gates, performs manual lookup, confirms/denies entry. Entry-only — the product deliberately doesn't track exits (see docs/architecture.md). Sees only what is required to do gate duty.                                                                                         |
+| **Visitor**              | No permanent account required. Interacts only through a secure, single-purpose invitation URL.                                                                                                                                                                                                              |
 
 ## Core workflow (MVP)
 
@@ -93,10 +96,19 @@ white-labeling, and native mobile apps.
 
 A resident receives an in-app notification (`/resident/notifications`,
 with an unread-count badge in the nav) for: a visitor registering for
-their invitation, that visitor entering, that visitor exiting, and their
-own access pass being revoked. Each resident controls which of these
-they get and through which channel (in-app / email) via preferences on
-the same page.
+their invitation, that visitor entering, and their own access pass being
+revoked. Each resident controls which of these they get and through
+which channel (in-app / email) via preferences on the same page. (A
+`VISITOR_EXITED` preference still exists in the UI but the product has
+no exit-tracking code path left to ever trigger it — see
+docs/architecture.md's guard-portal note — so it's inert, not deleted,
+pending a small follow-up cleanup.)
+
+There is no push delivery: an in-app notification, like every other
+screen in this app, is only fetched on load/navigation plus a ~20s
+polling timer (see docs/architecture.md "Live-ish data" — the app has no
+websocket/SSE infrastructure). A resident sees a new notification within
+that window, not instantly.
 
 **In-app is fully implemented.** Email is architected behind a
 provider-interface abstraction but has no real vendor configured for the

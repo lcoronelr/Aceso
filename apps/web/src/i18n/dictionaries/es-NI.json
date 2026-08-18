@@ -99,7 +99,9 @@
       "assignResident": "Asignar residente",
       "relationshipType": "Relación",
       "isPrimary": "Principal",
-      "backToList": "Volver a viviendas"
+      "backToList": "Volver a viviendas",
+      "recentActivityTitle": "Actividad reciente",
+      "recentActivityEmpty": "Todavía no hay entradas registradas para esta vivienda."
     },
     "residents": {
       "title": "Residentes",
@@ -172,8 +174,10 @@
       "eventTypeExit": "Salida",
       "eventTypeDenied": "Denegado",
       "filterGate": "Puerta",
+      "filterUnit": "Vivienda",
       "filterEventType": "Evento",
       "allGates": "Todas las puertas",
+      "allUnits": "Todas las viviendas",
       "enteredAt": "Entró a las",
       "vehiclePlate": "Placa",
       "timeInside": "Tiempo dentro"
@@ -475,12 +479,40 @@
       "next": "Siguiente"
     }
   },
+  "platform": {
+    "nav": {
+      "organizations": "Organizaciones"
+    },
+    "common": {
+      "loading": "Cargando...",
+      "errorTitle": "Ocurrió un error",
+      "errorRetry": "Intentar de nuevo",
+      "logout": "Cerrar sesión"
+    },
+    "board": {
+      "title": "Organizaciones",
+      "empty": "Todavía no hay organizaciones registradas.",
+      "name": "Organización",
+      "units": "Viviendas",
+      "residents": "Residentes",
+      "guards": "Seguridad",
+      "entriesToday": "Entradas hoy"
+    },
+    "orgDashboard": {
+      "backButton": "Volver a organizaciones",
+      "accessLogLink": "Ver historial de acceso"
+    },
+    "orgAccess": {
+      "backButton": "Volver al panel"
+    }
+  },
   "selectRole": {
     "title": "Elegí cómo continuar",
     "body": "Tu cuenta tiene más de un rol o comunidad. Elegí con cuál querés continuar.",
     "roleOrganizationAdmin": "Administrador(a)",
     "roleResident": "Residente",
     "roleSecurityGuard": "Guardia de seguridad",
+    "rolePlatformSuperAdmin": "Panel de plataforma",
     "continueButton": "Continuar"
   },
   "errors": {

@@ -19,6 +19,16 @@ interface AuthState {
   /** Whether the user is currently acting as a SECURITY_GUARD. */
   isGuard: boolean;
   /**
+   * Platform-level, not org-scoped — deliberately independent of
+   * memberships/effectiveRole above (see User.platformRole's schema
+   * comment: never grantable through the org-provisioning path). A user
+   * can be this AND have org memberships at the same time; login/
+   * select-role treat "platform" as one more option alongside whatever
+   * memberships resolve to, rather than folding it into the
+   * membership-based ambiguity system.
+   */
+  isPlatformSuperAdmin: boolean;
+  /**
    * More than one (role, organization) combination exists for this user —
    * routing cannot pick one automatically without silently guessing. See
    * /select-role and docs/security.md "First-run role routing."
@@ -133,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const adminOrganizationId = effectiveRole === 'ORGANIZATION_ADMIN' ? effectiveOrgId : null;
   const isResident = effectiveRole === 'RESIDENT';
   const isGuard = effectiveRole === 'SECURITY_GUARD';
+  const isPlatformSuperAdmin = user?.platformRole === 'PLATFORM_SUPER_ADMIN';
 
   return (
     <AuthContext.Provider
@@ -144,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         adminOrganizationId,
         isResident,
         isGuard,
+        isPlatformSuperAdmin,
         hasAmbiguousContext,
         availableContexts,
         selectContext,

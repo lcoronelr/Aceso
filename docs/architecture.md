@@ -33,10 +33,11 @@ scanning never redeems the pass), sees a server-authoritative
 AUTHORIZED/DENIED decision, optionally completes a physical
 identity check, and confirms entry inside an atomic, idempotent,
 race-safe transaction that increments `AccessPass.useCount`, marks it
-`USED` when exhausted, and records an append-only `AccessEvent`. Exit
-processing, a tenant-scoped admin access log
-(`apps/web/src/app/admin/access`), and a "currently inside" view are
-also implemented. See
+`USED` when exhausted, and records an append-only `AccessEvent`. A
+tenant-scoped admin access log (`apps/web/src/app/admin/access`) is
+also implemented. (This phase originally paired entry confirmation with
+exit confirmation; exit scanning was later removed from the product —
+see "Entry-only guard portal" below.) See
 [Entry/exit transaction & concurrency](#entryexit-transaction--concurrency-phase-6)
 below. Offline scanning, gate hardware integration, and automatic gate
 opening remain explicitly out of scope — see
@@ -64,6 +65,59 @@ against a real, dedicated test database (see [database.md](./database.md)
 and [security.md](./security.md#time-handling)), not mocks. See
 [Development phases](#development-phases) below.
 
+**Entry-only guard portal (post-Phase-7).** Real staging use showed
+guards at a residential gate never check visitors on the way out — exit
+scanning was removed from `apps/web/src/app/security` entirely (no mode
+toggle, camera scan always confirms entry), and
+`POST /security/gates/:gateId/exits`/`SecurityService.confirmExit` were
+deleted outright rather than left dead. The guard portal instead gained
+a "Registro de entradas" (entry log) screen with Hoy/Historial views,
+backed by a new guard-scoped `GET /security/gates/:gateId/events` that
+reuses `AccessService.list` (the same infra the admin access log already
+used) rather than duplicating query logic. With no code path left that
+ever creates an `EXIT` `AccessEvent`, "currently inside" (`DISTINCT ON`,
+introduced in Phase 7 above) stopped being meaningful — it would grow
+unboundedly. `AccessService.currentVisitors` now means **"entered
+today"** (the organization's own calendar day, `startOfTodayUtc`) —
+same endpoint/DTO shape, corrected logic — which is what both the admin
+access page's "Entradas de hoy" panel and the guard's own log now show.
+
+**Platform super-admin board (post-Phase-7).** `PlatformRole` /
+`PLATFORM_SUPER_ADMIN` existed in the schema since Phase 2 but had no
+consuming route or UI — a super admin could authenticate but the
+frontend had nowhere to send them. `apps/api/src/platform/` is a new,
+deliberately separate route family (`/platform/organizations/...`,
+guarded by the already-existing `PlatformSuperAdminGuard`/
+`@RequirePlatformSuperAdmin()`, which audits every successful access)
+giving a **read-only** cross-organization board: every condominium, its
+unit/resident/guard counts, and its access log, in one place
+(`apps/web/src/app/platform`). It does not manage an individual
+organization's settings — that responsibility stays with that
+organization's own admin. Every method on `PlatformController` is a thin
+delegation to an already-tenant-scoped service
+(`OrganizationSettingsService.getDashboardSummary`, `UnitsService.list`,
+`AccessService.list`/`currentVisitors`) — no duplicated business logic,
+and the existing Phase 3 guarantee that a platform super admin never
+implicitly bypasses `/organizations/:organizationId/...` tenant checks
+is untouched (see `phase3-authorization.e2e-spec.ts` and
+`platform.e2e-spec.ts`).
+
+**Live-ish data, not real-time (post-Phase-7).** The app has no
+websocket/SSE/push infrastructure anywhere — every screen fetches once
+on mount/navigation, same as every phase before this one. So that a
+guard's entry confirmation shows up on the resident/admin/platform
+boards without a manual reload, the handful of activity-relevant screens
+(guard's entry log, admin dashboard + "Entradas de hoy" panel, resident
+dashboard + notification badge, platform board) now poll every ~20s via
+a small shared hook (`apps/web/src/lib/use-polling.ts`), paused while
+the tab is hidden. Paginated/filtered list views and screens where a
+guard is mid-transaction are deliberately left un-polled — refreshing
+those out from under an in-progress action or scroll position would be
+actively disruptive, not helpful. This is a pragmatic stand-in, not a
+long-term real-time architecture; see [Technology stack](#technology-stack)'s
+BullMQ row for the kind of infrastructure investment a genuine push
+model would need first.
+
 ## Guiding constraints
 
 - **Modular monolith, not microservices.** One deployable API organized by
@@ -84,11 +138,13 @@ flowchart LR
     Visitor[Visitor Web Portal]
     Guard[Security Scanner PWA]
     Admin[Admin Dashboard]
+    Platform[Platform Board - read-only, cross-org]
 
     Resident --> API
     Visitor --> API
     Guard --> API
     Admin --> API
+    Platform --> API
 
     API[Backend API - NestJS modular monolith]
 
@@ -110,7 +166,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph apps[apps/]
-        web[web - Next.js PWA<br/>Resident / Visitor / Guard / Admin UIs]
+        web[web - Next.js PWA<br/>Resident / Visitor / Guard / Admin / Platform UIs]
         api[api - NestJS<br/>domain modules, guards, interceptors]
     end
 
@@ -198,7 +254,11 @@ service, provider abstraction, dev email provider), `common/logging/`
 dashboard counts). `organizations/organization-settings.{service,
 controller}.ts` and `audit/audit.controller.ts` extend the existing
 `OrganizationsModule`/`AuditModule` rather than introducing new
-top-level modules.
+top-level modules. Post-Phase-7, `platform/` is a genuinely new
+top-level module (read-only cross-organization board — see above),
+thin by design: it imports `OrganizationsModule`, `UnitsModule`, and
+`AccessModule` and delegates to their existing services rather than
+duplicating any tenant-scoped query.
 
 This matches the structure suggested in the spec, with one intentional
 simplification carried from Phase 1: `infrastructure/deployment` and

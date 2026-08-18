@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { getAdminDashboardSummary } from '@/lib/resources';
+import { usePolling } from '@/lib/use-polling';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
@@ -29,6 +30,7 @@ export default function AdminDashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+  usePolling(load);
 
   const cards = [
     { href: '/admin/units', label: dictionary.admin.dashboard.unitsCard, value: summary?.units },

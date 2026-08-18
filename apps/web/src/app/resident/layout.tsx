@@ -7,6 +7,7 @@ import { Button } from '@acceso/ui';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { getUnreadNotificationCount } from '@/lib/resources';
+import { usePolling } from '@/lib/use-polling';
 import { InstallAppButton } from '@/components/InstallAppButton';
 import { BrandMark } from '@/components/BrandMark';
 
@@ -36,9 +37,18 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
     return () => {
       cancelled = true;
     };
-    // Re-checks whenever the resident navigates — cheap single-count
-    // fetch, no polling infrastructure needed for a pilot-scale app.
+    // Re-checks whenever the resident navigates — cheap single-count fetch.
   }, [user, isResident, pathname]);
+
+  // Plus a timer, independent of navigation — the app has no push/
+  // real-time infrastructure, so this is how a resident finds out about a
+  // guard's entry confirmation without reloading. See use-polling.ts.
+  usePolling(() => {
+    if (!user || !isResident) return;
+    getUnreadNotificationCount()
+      .then((result) => setUnreadCount(result.count))
+      .catch(() => undefined);
+  });
 
   useEffect(() => {
     if (loading || isResident) return;
