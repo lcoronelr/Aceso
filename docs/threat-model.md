@@ -256,12 +256,16 @@ introduced later; covered by security-focused code review.
 
 **Impact:** a malicious site triggers a state-changing request using an
 authenticated user's browser session.
-**Mitigation:** implemented since Phase 2 — `SameSite=Strict` (`Secure`
-in production) on the refresh cookie; `POST /auth/refresh` (the one
-endpoint authenticated via ambient cookie rather than an `Authorization`
-header, the classic CSRF shape) additionally requires
-`@RequireTrustedOrigin()` (`OriginCheckGuard`), rejecting the request
-unless its `Origin`/`Referer` matches the configured `APP_URL`; strict
+**Mitigation:** implemented since Phase 2 — the refresh cookie is
+`SameSite=Strict`/`Secure` locally, but `SameSite=None`/`Secure` in any
+real deployment (Phase 8's first real staging deploy proved the web app
+and API are genuinely cross-site there — see
+[security.md "Cookies"](./security.md#cookies-phase-7-review-samesite-revisited-during-phase-8-staging-deploy)),
+so `POST /auth/refresh` (the one endpoint authenticated via ambient
+cookie rather than an `Authorization` header, the classic CSRF shape)
+leans on `@RequireTrustedOrigin()` (`OriginCheckGuard`) as its real
+defense, not a backstop: it rejects the request unless its
+`Origin`/`Referer` matches an entry in `getAllowedOrigins()`; strict
 CORS configuration — **as of Phase 7**, `origin: [env.APP_URL,
 ...ADDITIONAL_CORS_ORIGINS]`, still never a wildcard even when a second
 origin is configured for a multi-domain deployment (see

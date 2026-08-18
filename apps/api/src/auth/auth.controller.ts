@@ -149,7 +149,7 @@ export class AuthController {
     res.cookie(REFRESH_COOKIE_NAME, tokens.refreshToken, {
       httpOnly: true,
       secure: this.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      sameSite: this.refreshCookieSameSite(),
       path: REFRESH_COOKIE_PATH,
       expires: tokens.refreshTokenExpiresAt,
     });
@@ -159,8 +159,27 @@ export class AuthController {
     res.clearCookie(REFRESH_COOKIE_NAME, {
       httpOnly: true,
       secure: this.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      sameSite: this.refreshCookieSameSite(),
       path: REFRESH_COOKIE_PATH,
     });
+  }
+
+  /**
+   * `strict` locally, where the web app and API are always the same site
+   * (same host, different port only - SameSite ignores port). In a real
+   * deployment the web app and API commonly live on different
+   * subdomains-of-a-shared-suffix that browsers still treat as different
+   * *sites* (confirmed against Railway's own `*.up.railway.app` — that
+   * suffix is registrable-domain-isolated, exactly to stop one customer's
+   * subdomain from reading another's cookies), which `strict` (and even
+   * `lax`) silently refuses to send on any cross-site request - the
+   * browser never stores the cookie in the first place. `none` requires
+   * `Secure`, which is already tied to the same NODE_ENV=production
+   * condition, so this never enables `none` without it. OriginCheckGuard
+   * (see its own docstring) is the actual CSRF defense either way - this
+   * cookie attribute is defense in depth, not the primary control.
+   */
+  private refreshCookieSameSite(): 'strict' | 'none' {
+    return this.env.NODE_ENV === 'production' ? 'none' : 'strict';
   }
 }

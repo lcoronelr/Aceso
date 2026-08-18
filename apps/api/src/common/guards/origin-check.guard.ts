@@ -8,15 +8,16 @@ import { REQUIRE_TRUSTED_ORIGIN_KEY } from '../decorators/require-trusted-origin
 import { getAllowedOrigins } from '../allowed-origins.js';
 
 /**
- * Lightweight CSRF defense for cookie-authenticated mutating routes:
- * rejects the request unless its Origin (falling back to Referer) is one
- * of the same origins main.ts's CORS config trusts (APP_URL plus
+ * CSRF defense for cookie-authenticated mutating routes: rejects the
+ * request unless its Origin (falling back to Referer) is one of the same
+ * origins main.ts's CORS config trusts (APP_URL plus
  * ADDITIONAL_CORS_ORIGINS — e.g. a second dev origin for LAN/phone
- * testing, see docs/local-phone-testing.md). Combined with the refresh
- * cookie's SameSite=Strict attribute, this is defense in depth — SameSite
- * alone already blocks the cookie from being sent cross-site in most
- * browsers, this guard covers the remainder and makes the intent
- * explicit/testable.
+ * testing, see docs/local-phone-testing.md). Originally designed as
+ * defense in depth alongside the refresh cookie's SameSite attribute —
+ * that cookie is SameSite=Strict locally but SameSite=None in any real
+ * deployment (see docs/security.md "Cookies"), since the web app and API
+ * are genuinely cross-site there. This guard is the *sole* practical CSRF
+ * defense in that topology, not a backstop — treat it accordingly.
  */
 @Injectable()
 export class OriginCheckGuard implements CanActivate {

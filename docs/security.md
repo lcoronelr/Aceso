@@ -999,23 +999,37 @@ nonce-based CSP would be strictly tighter and is a reasonable Phase 8+
 hardening candidate — noted here as a known, accepted gap, not silently
 missing.
 
-## Cookies (Phase 7 review)
+## Cookies (Phase 7 review; SameSite revisited during Phase 8 staging deploy)
 
-No change from Phase 2's original design — re-verified, not re-built.
 The refresh-token cookie (`apps/api/src/auth/auth.controller.ts`) is set
 `HttpOnly` (never readable by JavaScript, defeating XSS-based theft),
-`SameSite=Strict` (never attached to a cross-site request — the strongest
-CSRF mitigation available, safe here because the web app and API always
-operate in a same-site relationship for this cookie's purposes — see
-"CSRF" above for the additional Origin-check defense in depth), `Secure`
-whenever `NODE_ENV=production` (insecure — i.e. sent over plain HTTP — in
-local development only, where there is no HTTPS to require), and scoped
-to the narrow `REFRESH_COOKIE_PATH`, not site-wide. If a future deployment
-topology ever puts the web app and API on genuinely different sites (not
-just different subdomains/ports of the same registrable domain),
-`SameSite=Strict` would need to change — that has not happened and isn't
-planned; see docs/deployment.md "Staging deployment preparation" for the
-assumed topology.
+`Secure` whenever `NODE_ENV=production` (insecure — i.e. sent over plain
+HTTP — in local development only, where there is no HTTPS to require),
+and scoped to the narrow `REFRESH_COOKIE_PATH`, not site-wide.
+
+`SameSite` is environment-conditional (`refreshCookieSameSite()`):
+`Strict` locally, `None` whenever `NODE_ENV=production`. This changed
+from a Phase 7 assumption that turned out to be wrong in practice: the
+original design assumed the web app and API would always be same-site,
+and treated a genuinely-different-site topology as hypothetical/unplanned.
+The first real staging deploy (Railway, Phase 8) immediately proved that
+assumption false — Railway assigns each service its own
+`*.up.railway.app` subdomain, and that suffix is registrable-domain-
+isolated (deliberately, so one customer's subdomain can't read another's
+cookies), making the web app and API genuinely cross-site from a
+browser's perspective despite both being "ours." `SameSite=Strict` (and
+even `Lax`) silently refused to let the browser store the cookie at all
+under that topology — confirmed by logging in against the live staging
+URL and finding zero cookies were set, despite the login response itself
+succeeding. `SameSite=None` requires `Secure`, which is already gated on
+the identical `NODE_ENV=production` condition, so `None` never applies
+without it. This is a real reduction in the cookie attribute's own CSRF
+contribution — `OriginCheckGuard` (see "CSRF" above) is now the sole
+practical CSRF defense in a cross-site deployment, not defense in depth
+on top of `SameSite`. That guard was already designed and tested as a
+complete, independent control, so this doesn't leave a gap — it removes
+a redundant second layer that turned out to be geometrically impossible
+to keep in this topology, not a load-bearing one.
 
 ## Environment validation (Phase 7 hardening)
 
