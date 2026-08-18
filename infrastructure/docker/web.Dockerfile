@@ -43,7 +43,16 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 # behavior with zero change.
 ARG API_INTERNAL_URL
 ENV API_INTERNAL_URL=$API_INTERNAL_URL
-RUN pnpm turbo run build --filter=@acceso/web
+# The `echo` isn't debugging output - it's load-bearing. Confirmed live on
+# Railway: changing only a build-arg's *value* (not the Dockerfile itself)
+# did not bust this layer's cache - the build "completed" in under a
+# second and silently shipped the previous ARG values. Docker computes a
+# RUN layer's cache key from the instruction's literal, variable-expanded
+# text, so referencing both ARGs directly inside the RUN command ties the
+# cache key to their actual values, not just to whether the Dockerfile's
+# own text changed. Do not remove this echo as unnecessary cleanup.
+RUN echo "Building with NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL API_INTERNAL_URL=$API_INTERNAL_URL" \
+  && pnpm turbo run build --filter=@acceso/web
 
 FROM node:22-alpine AS runner
 WORKDIR /app
