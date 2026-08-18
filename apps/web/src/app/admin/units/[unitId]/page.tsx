@@ -301,7 +301,12 @@ function AssignResidentModal({
 
   useEffect(() => {
     if (!open) return;
-    listResidents(organizationId, { limit: 100 }).then((result) => {
+    // Only ACTIVE residents are assignable — a deactivated resident showing
+    // up as pickable here led to a confusing generic "not found" error on
+    // submit (assignToUnit's own lookup is intentionally ACTIVE-only, see
+    // ResidentsService.assignToUnit), never a clear "this resident is
+    // deactivated" message.
+    listResidents(organizationId, { limit: 100, status: 'ACTIVE' }).then((result) => {
       setOptions(
         result.data.map((resident) => ({
           membershipId: resident.membershipId,

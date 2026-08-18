@@ -244,7 +244,9 @@ function AssignGuardModal({
 
   useEffect(() => {
     if (!open) return;
-    listGuards(organizationId, { limit: 100 }).then((result) => {
+    // Only ACTIVE guards are assignable — see the matching fix/comment on
+    // AssignResidentModal in admin/units/[unitId]/page.tsx.
+    listGuards(organizationId, { limit: 100, status: 'ACTIVE' }).then((result) => {
       setOptions(
         result.data.map((guard) => ({
           membershipId: guard.membershipId,
