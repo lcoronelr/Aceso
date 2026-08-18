@@ -21,6 +21,11 @@ packages/database/generated/
 # generated at dev/build time by apps/web/scripts/copy-qr-scanner-worker.mjs
 apps/web/public/qr-scanner-worker.min.js
 
+# redis persistence snapshot - runtime data from a local dev Redis
+# instance, never source. Was accidentally committed once; see git log
+# for packages/database/dump.rdb before this line existed.
+*.rdb
+
 # logs
 *.log
 npm-debug.log*
