@@ -21,6 +21,16 @@ COPY --from=pruner /app/out/json/ .
 RUN pnpm install --frozen-lockfile
 COPY --from=pruner /app/out/full/ .
 ENV NEXT_TELEMETRY_DISABLED=1
+# NEXT_PUBLIC_ vars are baked into the client bundle at build time, not
+# read at runtime - a platform Variable alone (Railway, or any other
+# Docker-based host) never reaches this RUN step unless the Dockerfile
+# declares a matching ARG. Railway (and most build-arg-aware platforms)
+# then auto-passes the service Variable of the same name through as a
+# build arg. Defaults to localhost:4000 to preserve existing local/CI
+# behavior when no build arg is supplied (see .github/workflows/ci.yml's
+# docker-build job, which builds without one).
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm turbo run build --filter=@acceso/web
 
 FROM node:22-alpine AS runner

@@ -89,16 +89,26 @@ reach the same end state for a first pilot deploy.
 1. **+ New** → **GitHub Repo** → this repo again.
 2. **Settings → Build**: **Dockerfile Path**: `infrastructure/docker/web.Dockerfile`, root
    directory left as repo root.
-3. **Settings → Networking** → **Generate Domain**. Note this URL — it's the one you'll actually
-   open in a browser.
+3. **Settings → Networking** → **Generate Domain**. Railway will prompt for a target port — check
+   the service's **Deploy Logs** for the actual port Next.js reports listening on (e.g.
+   `- Local: http://...:8080`) and use that, **not** a guess. Railway injects its own `PORT`
+   environment variable into the container, which the standalone server correctly reads and
+   binds to — that's very likely _not_ 3000 (the Dockerfile's `EXPOSE`), and routing the domain
+   at the wrong port silently produces a 502 on every request. If it's already wrong, edit the
+   domain's target port under Networking rather than regenerating it.
 4. **Variables**:
    ```
    NODE_ENV=production
    NEXT_PUBLIC_API_URL=https://<the API service's domain from step 3.3>
    ```
-   `NEXT_PUBLIC_API_URL` is baked into the JS bundle **at build time** — set it before the first
-   deploy, not after. If you change it later, you must trigger a rebuild (not just a restart) for
-   the new value to take effect.
+   `NEXT_PUBLIC_API_URL` is baked into the JS bundle **at build time**, and reaches the Docker
+   build only because `web.Dockerfile` declares `ARG NEXT_PUBLIC_API_URL` — Railway (and most
+   build-arg-aware platforms) auto-passes a service Variable through as a build arg when the
+   Dockerfile declares a matching `ARG`. Without that `ARG` line, the platform variable is
+   invisible to the build and the app silently falls back to `localhost:4000` in the shipped
+   bundle — confirmed by inspecting the deployed CSP header (`connect-src` names the actual API
+   origin the bundle was built with). If you change the variable later, trigger a fresh **build**
+   (not just a restart) for the new value to take effect.
 5. Go back to the **API service's** `APP_URL` variable (step 3.4) and fill in this web service's
    real domain now that you have it, then redeploy the API service so its CORS/CSRF-trusted-origin
    config (`ADDITIONAL_CORS_ORIGINS`, `OriginCheckGuard` — see `docs/security.md`) matches reality.
