@@ -31,6 +31,18 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # docker-build job, which builds without one).
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Same build-arg threading as NEXT_PUBLIC_API_URL above, for a second
+# reason specific to this var: next.config.ts's rewrites() (the
+# same-origin API proxy — see its own comment for why it exists) is
+# evaluated once at build time and baked into .next/routes-manifest.json,
+# not re-read at server startup the way a typical runtime env var would
+# be. Deliberately no default value (unlike NEXT_PUBLIC_API_URL above) -
+# an empty ARG means rewrites() sees an empty string, which it already
+# treats as "no proxy configured," so builds that don't pass this build
+# arg (local, CI's docker-build validation) keep today's direct-call
+# behavior with zero change.
+ARG API_INTERNAL_URL
+ENV API_INTERNAL_URL=$API_INTERNAL_URL
 RUN pnpm turbo run build --filter=@acceso/web
 
 FROM node:22-alpine AS runner

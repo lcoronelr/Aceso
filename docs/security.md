@@ -1031,6 +1031,21 @@ complete, independent control, so this doesn't leave a gap — it removes
 a redundant second layer that turned out to be geometrically impossible
 to keep in this topology, not a load-bearing one.
 
+**Update, same day:** the cross-site topology this section describes
+turned out to have a second, more severe consequence than a weakened
+`SameSite` — Safari blocks third-party cookies outright, regardless of
+`SameSite=None`, so real login still didn't persist there even after the
+fix above (confirmed with WebKit specifically: zero cookies stored,
+immediately after login, not just after a reload). Fixed at the
+deployment-topology level instead of the cookie level: `apps/web`'s
+`next.config.ts` now proxies `/api/v1/*` to the API over Railway's
+private network (`API_INTERNAL_URL`, see `docs/staging-setup.md` "Why
+the browser never talks to the API's public domain directly"), so the
+browser only ever observes one origin. The recommended staging setup is
+therefore **not actually cross-site** in practice — `SameSite=None` in
+the code above is a safety net for a topology that isn't the recommended
+one, not the thing that made login work.
+
 ## Environment validation (Phase 7 hardening)
 
 Beyond Phase 2's "required variable, fails fast if missing" baseline

@@ -96,22 +96,59 @@ reach the same end state for a first pilot deploy.
    binds to — that's very likely _not_ 3000 (the Dockerfile's `EXPOSE`), and routing the domain
    at the wrong port silently produces a 502 on every request. If it's already wrong, edit the
    domain's target port under Networking rather than regenerating it.
-4. **Variables**:
+4. **Variables** — use the same-origin proxy setup below (`API_INTERNAL_URL`), **not** a direct
+   `NEXT_PUBLIC_API_URL=https://<api-domain>` pointing at the API's public domain. That direct
+   setup works in Chrome but silently breaks login persistence in Safari — see "Why the browser
+   never talks to the API's public domain directly" below before wondering why.
+
    ```
    NODE_ENV=production
-   NEXT_PUBLIC_API_URL=https://<the API service's domain from step 3.3>
+   NEXT_PUBLIC_API_URL=
+   API_INTERNAL_URL=http://<api-service-name>.railway.internal:4000
    ```
-   `NEXT_PUBLIC_API_URL` is baked into the JS bundle **at build time**, and reaches the Docker
-   build only because `web.Dockerfile` declares `ARG NEXT_PUBLIC_API_URL` — Railway (and most
-   build-arg-aware platforms) auto-passes a service Variable through as a build arg when the
-   Dockerfile declares a matching `ARG`. Without that `ARG` line, the platform variable is
-   invisible to the build and the app silently falls back to `localhost:4000` in the shipped
-   bundle — confirmed by inspecting the deployed CSP header (`connect-src` names the actual API
-   origin the bundle was built with). If you change the variable later, trigger a fresh **build**
-   (not just a restart) for the new value to take effect.
+
+   Find `<api-service-name>` under the **API service's** own Settings → Networking → Private
+   Networking section (a hostname like `accesoapi.railway.internal` is shown there directly —
+   don't guess it from the service's display name). Leave `NEXT_PUBLIC_API_URL` present but
+   empty — `apps/web/src/lib/api.ts` treats an explicit empty string (not just unset) as "call the
+   API via a relative same-origin path," which `next.config.ts`'s `rewrites()` then forwards
+   server-side to `API_INTERNAL_URL`.
+
+   Both `NEXT_PUBLIC_API_URL` and `API_INTERNAL_URL` are read **at build time** (the latter because
+   `rewrites()` is evaluated once and baked into `.next/routes-manifest.json`, not re-read at
+   server startup) — both reach the Docker build only because `web.Dockerfile` declares matching
+   `ARG` lines; Railway auto-passes a service Variable through as a build arg when the Dockerfile
+   declares one. If you change either variable later, trigger a fresh **build** (not just a
+   restart) for the new value to take effect.
+
 5. Go back to the **API service's** `APP_URL` variable (step 3.4) and fill in this web service's
-   real domain now that you have it, then redeploy the API service so its CORS/CSRF-trusted-origin
-   config (`ADDITIONAL_CORS_ORIGINS`, `OriginCheckGuard` — see `docs/security.md`) matches reality.
+   real public domain now that you have it (the same `https://accesoweb-....up.railway.app` from
+   step 3 above — not the private-networking hostname; the browser's `Origin` header still shows
+   the public domain even when the request is proxied server-side, since the rewrite forwards the
+   original request's headers, `Origin` included, on to the API), then redeploy the API service so
+   its CORS/CSRF-trusted-origin config (`ADDITIONAL_CORS_ORIGINS`, `OriginCheckGuard` — see
+   `docs/security.md`) matches reality.
+
+### Why the browser never talks to the API's public domain directly
+
+The natural design — web calls the API's own public HTTPS domain directly via
+`NEXT_PUBLIC_API_URL=https://<api-domain>` — technically works and is what earlier revisions of
+this guide recommended. It breaks real login persistence in **Safari specifically**: Safari blocks
+third-party cookies by default, full stop, regardless of the cookie's `SameSite` attribute. The
+web app and API sitting on two different Railway-assigned subdomains
+(`accesoweb-....up.railway.app` vs `accesoapi-....up.railway.app`) counts as third-party to Safari
+— `*.up.railway.app` is registrable-domain-isolated on the public suffix list, deliberately, so one
+Railway customer's subdomain can't read another's cookies. Confirmed directly: logging in against
+a live deployment using the direct-URL setup showed the login _response_ succeeding while zero
+cookies were actually stored by WebKit (Safari's engine) — not even the correct-looking network
+traffic saved it. Chrome doesn't have this restriction, which is why this only surfaces on an
+actual iPhone, not in most local testing.
+
+The proxy setup above sidesteps the whole problem: the browser only ever talks to
+`accesoweb-....up.railway.app`, and the Next.js server forwards `/api/v1/*` calls to the API over
+Railway's private network (`*.railway.internal`, never touching the public internet). From a
+cookie's perspective, everything is first-party — Safari has nothing to block. See
+`docs/security.md` "Cookies" for the full history of this finding.
 
 ### 5. Run the database migration once
 

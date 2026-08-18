@@ -3,7 +3,18 @@ import type { NextConfig } from 'next';
 // Evaluated when the Next.js server process starts (this is 'standalone'
 // output, not a static export), so this reads the real runtime API_URL,
 // not a build-time placeholder.
-const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').origin;
+//
+// NEXT_PUBLIC_API_URL is deliberately allowed to be an empty string (not
+// just unset) — that's the signal apps/web/src/lib/api.ts uses to mean
+// "call the API via a same-origin relative path instead of an absolute
+// cross-origin URL" (see the `rewrites()` proxy below for why: Safari
+// blocks third-party cookies outright regardless of SameSite, so a real
+// deployment needs the browser to see the API as the *same* origin as
+// the page, not a real cross-origin call at all — see docs/security.md
+// "Cookies"). `??` only falls back on null/undefined, so an explicit
+// empty string correctly skips the fallback here.
+const apiUrlEnv = process.env.NEXT_PUBLIC_API_URL;
+const apiOrigin = apiUrlEnv ? new URL(apiUrlEnv).origin : null;
 
 /**
  * Deliberately permits 'unsafe-inline' for script-src/style-src: Next.js
@@ -23,10 +34,12 @@ const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4
  * worker-src 'self' is required for the qr-scanner Web Worker
  * (/qr-scanner-worker.min.js, same-origin static asset — see
  * scripts/copy-qr-scanner-worker.mjs); connect-src includes the API
- * origin so fetch()/XHR calls to it aren't blocked. Permissions-Policy
- * explicitly ALLOWS camera for same-origin (the QR scanner's whole
- * reason for existing) while still denying it to any embedded
- * cross-origin frame.
+ * origin so fetch()/XHR calls to it aren't blocked — omitted entirely
+ * when the API is reached via the same-origin proxy below, since 'self'
+ * already covers that case and there is no separate origin to name.
+ * Permissions-Policy explicitly ALLOWS camera for same-origin (the QR
+ * scanner's whole reason for existing) while still denying it to any
+ * embedded cross-origin frame.
  */
 const isProduction = process.env.NODE_ENV === 'production';
 const CSP = [
@@ -35,7 +48,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiOrigin}`,
+  `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ''}`,
   "worker-src 'self' blob:",
   "media-src 'self'",
   "frame-ancestors 'none'",
@@ -57,6 +70,24 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
+  },
+  // Same-origin API proxy: when API_INTERNAL_URL is set (a server-only
+  // var, never exposed to the browser — Railway's private-network
+  // address for the API service, e.g. http://accesoapi.railway.internal:4000),
+  // the browser's own fetches never leave apps/web's origin at all
+  // (NEXT_PUBLIC_API_URL is set to "" alongside this, so
+  // apps/web/src/lib/api.ts calls relative paths like `/api/v1/...`,
+  // and this rewrite forwards them server-side). Solves Safari's default
+  // third-party-cookie blocking — Safari refuses to store a cookie set by
+  // a genuinely different origin than the page regardless of SameSite,
+  // which broke real login persistence the moment web and API landed on
+  // different Railway-assigned subdomains (see docs/security.md
+  // "Cookies"). A no-op when unset (local dev, where the browser talks
+  // directly cross-port to the API instead — same-site there already).
+  async rewrites() {
+    const internalApiUrl = process.env.API_INTERNAL_URL;
+    if (!internalApiUrl) return [];
+    return [{ source: '/api/v1/:path*', destination: `${internalApiUrl}/api/v1/:path*` }];
   },
   // `next dev`'s bundler refuses cross-origin requests for its own internal
   // assets (DNS-rebinding protection) unless the requesting host is
