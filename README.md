@@ -326,7 +326,7 @@ Clone the repository.
 
 ```bash
 git clone <repository-url>
-cd NCGate
+cd acceso
 ```
 
 Install dependencies.

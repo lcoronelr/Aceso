@@ -17,7 +17,7 @@ environments; test/staging data is fabricated (see seed scripts).
 
 ```bash
 git clone <repository-url>
-cd NCGate
+cd acceso
 cp .env.example .env
 pnpm install
 docker compose up -d
