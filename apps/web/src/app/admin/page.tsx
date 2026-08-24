@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Card } from '@acceso/ui';
 import type { AdminDashboardSummaryDto } from '@acceso/types';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
@@ -82,14 +83,10 @@ export default function AdminDashboardPage() {
       {!error && summary && (
         <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           {cards.map((card, index) => (
-            <Link
-              key={`${card.href}-${index}`}
-              href={card.href}
-              className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
-            >
+            <Card as={Link} key={`${card.href}-${index}`} href={card.href}>
               <p className="text-sm font-medium text-slate-500">{card.label}</p>
               <p className="mt-2 text-3xl font-bold text-slate-900">{card.value ?? '—'}</p>
-            </Link>
+            </Card>
           ))}
         </div>
       )}

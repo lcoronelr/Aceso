@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { Button } from '@acceso/ui';
 import type { AccessEventDto, AccessEventType, UnitDetailDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
@@ -92,8 +93,11 @@ export default function UnitDetailPage() {
 
   return (
     <div>
-      <Link href="/admin/units" className="text-sm text-slate-500 underline">
-        ← {t.units.backToList}
+      <Link
+        href="/admin/units"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 hover:underline"
+      >
+        <ArrowLeft size={16} /> {t.units.backToList}
       </Link>
 
       <div className="mt-2 flex items-center justify-between">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { Button, StatusBadge } from '@acceso/ui';
 import type { GuardMembershipDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
@@ -64,8 +65,11 @@ export default function GuardDetailPage() {
 
   return (
     <div>
-      <Link href="/admin/guards" className="text-sm text-slate-500 underline">
-        ← {t.guards.backToList}
+      <Link
+        href="/admin/guards"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 hover:underline"
+      >
+        <ArrowLeft size={16} /> {t.guards.backToList}
       </Link>
 
       <div className="mt-2 flex items-center justify-between">
@@ -85,8 +89,8 @@ export default function GuardDetailPage() {
       </div>
 
       {!guard.accountActivated && (
-        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm text-amber-900">{t.residents.notActivatedYet}</p>
+        <div className="mt-4 rounded-card border border-warning-200 bg-warning-50 p-4">
+          <p className="text-sm text-warning-900">{t.residents.notActivatedYet}</p>
           <Button
             type="button"
             variant="secondary"

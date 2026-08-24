@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import type { InvitationDto } from '@acceso/types';
 import { getInvitation } from '@/lib/resources';
 import { InvitationDetailCard } from '@/components/InvitationDetailCard';
@@ -47,8 +48,11 @@ export default function InvitationDetailPage() {
 
   return (
     <div>
-      <Link href="/resident/invitations" className="text-sm text-slate-500 underline">
-        ← {t.invitations.backToList}
+      <Link
+        href="/resident/invitations"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 hover:underline"
+      >
+        <ArrowLeft size={16} /> {t.invitations.backToList}
       </Link>
       <h1 className="mb-4 mt-2 text-2xl font-bold text-slate-900">{t.detail.title}</h1>
       <InvitationDetailCard

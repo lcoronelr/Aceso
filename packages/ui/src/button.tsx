@@ -9,7 +9,7 @@ const VARIANT_CLASSES: Record<NonNullable<ButtonProps['variant']>, string> = {
   primary: 'bg-slate-900 text-white hover:bg-slate-800 focus-visible:outline-slate-900',
   secondary:
     'bg-white text-slate-900 border border-slate-300 hover:bg-slate-50 focus-visible:outline-slate-400',
-  danger: 'bg-red-600 text-white hover:bg-red-500 focus-visible:outline-red-600',
+  danger: 'bg-danger-600 text-white hover:bg-danger-500 focus-visible:outline-danger-600',
 };
 
 /**
@@ -23,7 +23,7 @@ export function Button({ variant = 'primary', className, children, ...props }: B
     // min-h-11 (44px) meets the standard mobile touch-target minimum
     // (WCAG 2.5.5 / iOS HIG / Material) even where padding + text-sm's
     // line-height alone would fall short.
-    'inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 text-sm font-medium',
+    'inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium',
     'transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
     'disabled:cursor-not-allowed disabled:opacity-50',
     VARIANT_CLASSES[variant],

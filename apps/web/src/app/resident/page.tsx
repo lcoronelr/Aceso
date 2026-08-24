@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Card } from '@acceso/ui';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { getMyUnits, listInvitations } from '@/lib/resources';
@@ -42,21 +43,18 @@ export default function ResidentHomePage() {
       </p>
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Link
-          href="/resident/invitations"
-          className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
-        >
+        <Card as={Link} href="/resident/invitations">
           <p className="text-sm font-medium text-slate-500">
             {dictionary.resident.home.activeInvitationsCard}
           </p>
           <p className="mt-2 text-3xl font-bold text-slate-900">
             {counts?.activeInvitations ?? '—'}
           </p>
-        </Link>
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        </Card>
+        <Card>
           <p className="text-sm font-medium text-slate-500">{dictionary.resident.home.unitsCard}</p>
           <p className="mt-2 text-3xl font-bold text-slate-900">{counts?.units ?? '—'}</p>
-        </div>
+        </Card>
       </div>
 
       <Link

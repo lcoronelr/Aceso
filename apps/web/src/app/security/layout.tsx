@@ -41,8 +41,8 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
           Acceso
         </span>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-emerald-400 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-success-400 sm:flex">
+            <span className="h-2 w-2 rounded-full bg-success-400" aria-hidden="true" />
             {dictionary.security.header.onlineStatus}
           </span>
           <InstallAppButton

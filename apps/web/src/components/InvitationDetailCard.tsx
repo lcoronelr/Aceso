@@ -166,7 +166,7 @@ export function InvitationDetailCard({
         </div>
       </dl>
 
-      {invitation.status === 'REVOKED' && <p className="mt-4 text-sm text-red-700">{t.revoked}</p>}
+      {invitation.status === 'REVOKED' && <p className="mt-4 text-sm text-danger-700">{t.revoked}</p>}
 
       {accessPass && (
         <div className="mt-6 border-t border-slate-100 pt-4">
@@ -199,7 +199,7 @@ export function InvitationDetailCard({
             </dl>
           )}
           {accessPass.status === 'REVOKED' && (
-            <p className="mt-2 text-sm text-red-700">{t.passRevoked}</p>
+            <p className="mt-2 text-sm text-danger-700">{t.passRevoked}</p>
           )}
           {canRevokePass && (
             <div className="mt-3">
@@ -232,7 +232,7 @@ export function InvitationDetailCard({
       )}
 
       {error && (
-        <p role="alert" className="mt-4 text-sm text-red-600">
+        <p role="alert" className="mt-4 text-sm text-danger-600">
           {error}
         </p>
       )}

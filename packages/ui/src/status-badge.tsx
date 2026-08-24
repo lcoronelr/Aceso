@@ -6,17 +6,17 @@ export interface StatusBadgeProps {
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  authorized: 'bg-green-100 text-green-900 border-green-300',
-  denied: 'bg-red-100 text-red-900 border-red-300',
-  warning: 'bg-yellow-100 text-yellow-900 border-yellow-300',
+  authorized: 'bg-success-100 text-success-900 border-success-300',
+  denied: 'bg-danger-100 text-danger-900 border-danger-300',
+  warning: 'bg-warning-100 text-warning-900 border-warning-300',
   neutral: 'bg-slate-100 text-slate-900 border-slate-300',
 };
 
 /**
  * Renders access-decision status with color AND text, never color alone —
  * required for accessibility and for guards under time pressure. See
- * docs/product design notes: green = authorized, red = denied, yellow =
- * warning, neutral = pending.
+ * docs/product design notes: success = authorized, danger = denied, warning
+ * = warning, neutral = pending.
  */
 export function StatusBadge({ tone, label }: StatusBadgeProps) {
   return (

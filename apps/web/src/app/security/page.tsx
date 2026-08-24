@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowDownToLine, CircleCheck, CircleX } from 'lucide-react';
 import { Button } from '@acceso/ui';
 import type {
   AccessDecisionReason,
@@ -211,7 +212,7 @@ export default function SecurityScannerPage() {
           {error && (
             <p
               role="alert"
-              className="rounded-md bg-red-950 px-3 py-2 text-center text-sm text-red-300"
+              className="rounded-control bg-danger-950 px-3 py-2 text-center text-sm text-danger-300"
             >
               {error}
             </p>
@@ -336,7 +337,7 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
           aria-pressed={view === 'today'}
           className={`rounded-md border-2 py-2 text-sm font-semibold uppercase tracking-wide transition-colors ${
             view === 'today'
-              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+              ? 'border-success-400 bg-success-500 text-slate-950'
               : 'border-slate-700 bg-slate-900 text-slate-400'
           }`}
         >
@@ -348,7 +349,7 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
           aria-pressed={view === 'all'}
           className={`rounded-md border-2 py-2 text-sm font-semibold uppercase tracking-wide transition-colors ${
             view === 'all'
-              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+              ? 'border-success-400 bg-success-500 text-slate-950'
               : 'border-slate-700 bg-slate-900 text-slate-400'
           }`}
         >
@@ -357,7 +358,7 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
       </div>
 
       {data === null && !loadError && <LoadingState label={t.common.loading} />}
-      {loadError && <p className="text-center text-sm text-red-300">{t.common.errorTitle}</p>}
+      {loadError && <p className="text-center text-sm text-danger-300">{t.common.errorTitle}</p>}
       {data !== null && data.data.length === 0 && (
         <p className="text-center text-sm text-slate-400">
           {view === 'today' ? t.history.emptyToday : t.history.empty}
@@ -401,10 +402,56 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
  */
 function EntryTag() {
   return (
-    <span className="inline-flex items-center gap-1 self-center rounded-full border border-emerald-400 bg-emerald-500/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-300">
-      <span aria-hidden="true">↓</span>
+    <span className="inline-flex items-center gap-1 self-center rounded-full border border-success-400 bg-success-500/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-success-300">
+      <ArrowDownToLine size={14} aria-hidden="true" />
       {t.header.entryTag}
     </span>
+  );
+}
+
+function ResultCardShell({
+  tone,
+  icon,
+  headline,
+  children,
+}: {
+  tone: 'success' | 'danger';
+  icon: ReactNode;
+  headline: string;
+  children: ReactNode;
+}) {
+  const tones =
+    tone === 'success'
+      ? {
+          border: 'border-success-700',
+          bg: 'bg-success-950',
+          badge: 'bg-success-500',
+          badgeIcon: 'text-slate-950',
+          headline: 'text-success-400',
+        }
+      : {
+          border: 'border-danger-700',
+          bg: 'bg-danger-950',
+          badge: 'bg-danger-600',
+          badgeIcon: 'text-white',
+          headline: 'text-danger-400',
+        };
+
+  return (
+    <div
+      className={`flex flex-col gap-4 rounded-card border-2 ${tones.border} ${tones.bg} p-4`}
+    >
+      <EntryTag />
+      <div className="flex flex-col items-center gap-2">
+        <span
+          className={`flex h-14 w-14 items-center justify-center rounded-full ${tones.badge} ${tones.badgeIcon}`}
+        >
+          {icon}
+        </span>
+        <p className={`text-center text-headline ${tones.headline}`}>{headline}</p>
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -459,33 +506,34 @@ function EntryScanResultCard({
   const canConfirm = !result.identityCheckRequired || identityCheck === 'MATCHED';
 
   return (
-    <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
-      <EntryTag />
-      <p className="text-center text-3xl font-extrabold text-emerald-400">
-        ✓ {t.result.authorizedTitle}
-      </p>
-
-      <dl className="flex flex-col gap-2 text-sm">
-        <div className="flex justify-between">
+    <ResultCardShell
+      tone="success"
+      icon={<CircleCheck size={32} />}
+      headline={t.result.authorizedTitle}
+    >
+      <dl className="flex flex-col divide-y divide-white/10 text-sm">
+        <div className="flex justify-between py-2 first:pt-0">
           <dt className="text-slate-400">{t.result.visitorLabel}</dt>
           <dd className="font-medium text-white">{result.visitor?.name}</dd>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between py-2">
           <dt className="text-slate-400">{t.result.destinationLabel}</dt>
           <dd className="font-medium text-white">{result.destination?.label}</dd>
         </div>
         {result.pass && (
           <>
-            <div className="flex justify-between">
+            <div className="flex justify-between py-2">
               <dt className="text-slate-400">{t.result.passTypeLabel}</dt>
               <dd className="text-white">{passTypeLabel(result.pass.type)}</dd>
             </div>
-            <ValidityLine
-              validFrom={result.pass.validFrom}
-              validUntil={result.pass.validUntil}
-              timezone={result.organizationTimezone ?? 'America/Managua'}
-            />
-            <div className="flex justify-between">
+            <div className="py-2">
+              <ValidityLine
+                validFrom={result.pass.validFrom}
+                validUntil={result.pass.validUntil}
+                timezone={result.organizationTimezone ?? 'America/Managua'}
+              />
+            </div>
+            <div className="flex justify-between py-2">
               <dt className="text-slate-400">{t.result.remainingUsesLabel}</dt>
               <dd className="text-white">
                 {result.pass.remainingUses === null
@@ -496,12 +544,12 @@ function EntryScanResultCard({
           </>
         )}
         {result.vehiclePlate && (
-          <div className="flex justify-between">
+          <div className="flex justify-between py-2">
             <dt className="text-slate-400">{t.result.vehiclePlateLabel}</dt>
             <dd className="text-white">{result.vehiclePlate}</dd>
           </div>
         )}
-        <div className="flex justify-between">
+        <div className="flex justify-between py-2 last:pb-0">
           <dt className="text-slate-400">{t.result.documentLabel}</dt>
           <dd className="text-right text-white">
             {result.visitor?.document
@@ -511,12 +559,12 @@ function EntryScanResultCard({
         </div>
       </dl>
       {result.visitor?.document?.verificationStatus === 'SELF_REPORTED' && (
-        <p className="text-center text-xs text-amber-300">{t.result.selfReportedNote}</p>
+        <p className="text-center text-xs text-warning-300">{t.result.selfReportedNote}</p>
       )}
 
       {result.identityCheckRequired && (
-        <div className="flex flex-col gap-2 border-t border-emerald-800 pt-3">
-          <p className="text-center text-sm text-emerald-200">{t.result.identityCheckPrompt}</p>
+        <div className="flex flex-col gap-2 border-t border-success-800 pt-3">
+          <p className="text-center text-sm text-success-200">{t.result.identityCheckPrompt}</p>
           <Button
             type="button"
             onClick={() => setIdentityCheck('MATCHED')}
@@ -547,7 +595,7 @@ function EntryScanResultCard({
         </div>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-emerald-800 pt-3">
+      <div className="flex flex-col gap-2 border-t border-success-800 pt-3">
         <Button
           type="button"
           disabled={!canConfirm || submitting}
@@ -570,7 +618,7 @@ function EntryScanResultCard({
           </Button>
         </div>
       </div>
-    </div>
+    </ResultCardShell>
   );
 }
 
@@ -598,22 +646,22 @@ function EntryOutcomeCard({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-lg border-4 border-emerald-500 bg-emerald-950 p-4">
-      <EntryTag />
-      <p className="text-center text-3xl font-extrabold text-emerald-400">
-        ✓ {t.entrySuccess.title}
-      </p>
-      <dl className="flex flex-col gap-2 text-sm">
-        <div className="flex justify-between">
+    <ResultCardShell
+      tone="success"
+      icon={<CircleCheck size={32} />}
+      headline={t.entrySuccess.title}
+    >
+      <dl className="flex flex-col divide-y divide-white/10 text-sm">
+        <div className="flex justify-between py-2 first:pt-0">
           <dt className="text-slate-400">{t.result.visitorLabel}</dt>
           <dd className="font-medium text-white">{result.visitor?.name}</dd>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between py-2 last:pb-0">
           <dt className="text-slate-400">{t.result.destinationLabel}</dt>
           <dd className="font-medium text-white">{result.destination?.label}</dd>
         </div>
         {result.event && (
-          <div className="flex justify-between">
+          <div className="flex justify-between py-2 last:pb-0">
             <dt className="text-slate-400">{t.entrySuccess.timestampLabel}</dt>
             <dd className="text-white">
               {formatInTimeZone(
@@ -627,7 +675,7 @@ function EntryOutcomeCard({
       <Button type="button" onClick={onScanAnother}>
         {t.entrySuccess.scanNextButton}
       </Button>
-    </div>
+    </ResultCardShell>
   );
 }
 
@@ -641,13 +689,11 @@ function DenialCard({
   onScanAnother: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-4 rounded-lg border-4 border-red-600 bg-red-950 p-4">
-      <EntryTag />
-      <p className="text-center text-3xl font-extrabold text-red-400">✕ {title}</p>
-      <p className="text-center text-lg text-red-200">{reasonText}</p>
+    <ResultCardShell tone="danger" icon={<CircleX size={32} />} headline={title}>
+      <p className="text-center text-lg text-danger-200">{reasonText}</p>
       <Button type="button" onClick={onScanAnother}>
         {t.scanner.scanAnother}
       </Button>
-    </div>
+    </ResultCardShell>
   );
 }

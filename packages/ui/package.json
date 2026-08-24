@@ -11,12 +11,12 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "react": "^18.3.1"
+    "react": "19"
   },
   "devDependencies": {
     "@acceso/eslint-config": "workspace:*",
     "@acceso/typescript-config": "workspace:*",
-    "@types/react": "^18.3.18",
-    "react": "^18.3.1"
+    "@types/react": "19",
+    "react": "19"
   }
 }

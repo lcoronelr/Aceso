@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import type { AdminDashboardSummaryDto } from '@acceso/types';
-import { Button } from '@acceso/ui';
+import { Button, Card } from '@acceso/ui';
 import { getPlatformOrganizationDashboard } from '@/lib/resources';
 import { usePolling } from '@/lib/use-polling';
 import { LoadingState, ErrorState } from '@/components/PageStates';
@@ -61,13 +61,10 @@ export default function PlatformOrganizationDashboardPage() {
         <>
           <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {cards.map((card, index) => (
-              <div
-                key={`${card.label}-${index}`}
-                className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-              >
+              <Card key={`${card.label}-${index}`}>
                 <p className="text-sm font-medium text-slate-500">{card.label}</p>
                 <p className="mt-2 text-3xl font-bold text-slate-900">{card.value ?? '—'}</p>
-              </div>
+              </Card>
             ))}
           </div>
 

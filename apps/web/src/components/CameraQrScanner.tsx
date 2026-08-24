@@ -191,10 +191,31 @@ export function CameraQrScanner({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-hidden rounded-lg bg-black">
+      <div className="relative overflow-hidden rounded-card bg-black">
         <video ref={videoRef} className="aspect-square w-full object-cover" muted playsInline />
+        {state === 'ready' && <ScanFrameOverlay />}
       </div>
       {panel}
+    </div>
+  );
+}
+
+/**
+ * Purely decorative chrome layered over the video — qr-scanner's own
+ * `highlightScanRegion`/`highlightCodeOutline` options (set above) still do
+ * the actual "found a code" highlighting underneath this.
+ */
+function ScanFrameOverlay() {
+  const corner = 'absolute h-8 w-8 border-success-400';
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      <div className="relative h-3/4 w-3/4">
+        <div className={`${corner} left-0 top-0 border-l-4 border-t-4`} />
+        <div className={`${corner} right-0 top-0 border-r-4 border-t-4`} />
+        <div className={`${corner} bottom-0 left-0 border-b-4 border-l-4`} />
+        <div className={`${corner} bottom-0 right-0 border-b-4 border-r-4`} />
+        <div className="absolute inset-x-0 top-0 h-0.5 animate-scan-line bg-success-400/70 motion-reduce:hidden" />
+      </div>
     </div>
   );
 }

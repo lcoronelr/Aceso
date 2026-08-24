@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { Button } from '@acceso/ui';
 import type { CreateInvitationResponseDto, MyUnitDto } from '@acceso/types';
 import { getMyUnits, createInvitation } from '@/lib/resources';
@@ -91,8 +92,11 @@ export default function NewInvitationPage() {
   if (created) {
     return (
       <div>
-        <Link href="/resident/invitations" className="text-sm text-slate-500 underline">
-          ← {dictionary.resident.invitations.backToList}
+        <Link
+          href="/resident/invitations"
+          className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 hover:underline"
+        >
+          <ArrowLeft size={16} /> {dictionary.resident.invitations.backToList}
         </Link>
         <h1 className="mt-2 text-2xl font-bold text-slate-900">{t.title}</h1>
         <div className="mt-4">

@@ -35,6 +35,7 @@
   "dependencies": {
     "@acceso/types": "workspace:^",
     "@acceso/ui": "workspace:^",
+    "lucide-react": "^1.34.0",
     "next": "16",
     "qr-scanner": "^1.4.2",
     "qrcode.react": "^4.2.0",
