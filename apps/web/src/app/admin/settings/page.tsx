@@ -149,9 +149,9 @@ export default function AdminSettingsPage() {
             ))}
           </div>
 
-          {message && <p className="mt-3 text-sm text-green-700">{message}</p>}
+          {message && <p className="mt-3 text-sm text-success-700">{message}</p>}
           {fieldError && (
-            <p role="alert" className="mt-3 text-sm text-red-600">
+            <p role="alert" className="mt-3 text-sm text-danger-600">
               {fieldError}
             </p>
           )}

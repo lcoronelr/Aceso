@@ -17,7 +17,7 @@ export function FormField({ label, htmlFor, error, help, children }: FormFieldPr
       {children}
       {help && !error && <p className="text-xs text-slate-500">{help}</p>}
       {error && (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-danger-600">
           {error}
         </p>
       )}

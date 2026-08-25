@@ -15,7 +15,7 @@ export interface DataTableProps<T> {
 
 export function DataTable<T>({ columns, rows, rowKey, onRowClick }: DataTableProps<T>) {
   return (
-    <div className="scroll-shadow-x overflow-x-auto rounded-lg border border-slate-200">
+    <div className="scroll-shadow-x overflow-x-auto rounded-card border border-slate-200">
       <table className="min-w-full divide-y divide-slate-200 text-sm">
         <thead className="bg-slate-50">
           <tr>
@@ -35,7 +35,7 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick }: DataTablePro
             <tr
               key={rowKey(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={onRowClick ? 'cursor-pointer hover:bg-slate-50' : undefined}
+              className={onRowClick ? 'cursor-pointer transition-colors hover:bg-slate-50' : undefined}
             >
               {columns.map((column) => (
                 <td key={column.key} className="px-4 py-3 text-slate-700">

@@ -93,7 +93,7 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
               >
                 {dictionary.resident.nav[item.labelKey]}
                 {item.href === '/resident/notifications' && unreadCount > 0 && (
-                  <span className="ml-2 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white">
+                  <span className="ml-2 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-danger-600 px-1.5 py-0.5 text-xs font-bold text-white">
                     {unreadCount}
                   </span>
                 )}

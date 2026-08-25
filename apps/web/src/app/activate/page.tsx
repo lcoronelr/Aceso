@@ -21,13 +21,13 @@ function ActivateForm({ onSuccessChange }: { onSuccessChange: (success: boolean)
   const [submitting, setSubmitting] = useState(false);
 
   if (!token) {
-    return <p className="text-sm text-red-600">{dictionary.auth.invalidActivationLink}</p>;
+    return <p className="text-sm text-danger-600">{dictionary.auth.invalidActivationLink}</p>;
   }
 
   if (success) {
     return (
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-green-700">{dictionary.auth.activateSuccess}</p>
+        <p className="text-sm text-success-700">{dictionary.auth.activateSuccess}</p>
         <Button type="button" onClick={() => router.push('/login')}>
           {dictionary.auth.goToLoginButton}
         </Button>
@@ -66,7 +66,7 @@ function ActivateForm({ onSuccessChange }: { onSuccessChange: (success: boolean)
       </FormField>
 
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger-600">
           {error}
         </p>
       )}

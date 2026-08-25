@@ -19,7 +19,7 @@ export function ErrorState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-      <p className="text-sm font-medium text-red-700">{title}</p>
+      <p className="text-sm font-medium text-danger-700">{title}</p>
       <Button type="button" variant="secondary" onClick={onRetry}>
         {retryLabel}
       </Button>

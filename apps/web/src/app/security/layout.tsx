@@ -34,15 +34,15 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950">
-      <header className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-3 sm:px-4">
-        <span className="flex shrink-0 items-center gap-2 text-lg font-bold text-white">
+    <div className="flex min-h-screen flex-col bg-slate-50">
+      <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
+        <span className="flex shrink-0 items-center gap-2 text-lg font-bold text-slate-900">
           <BrandMark size={26} />
           Acceso
         </span>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-success-400 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-success-400" aria-hidden="true" />
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-success-700 sm:flex">
+            <span className="h-2 w-2 rounded-full bg-success-500" aria-hidden="true" />
             {dictionary.security.header.onlineStatus}
           </span>
           <InstallAppButton
@@ -51,7 +51,7 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
             iosInstructions={dictionary.install.iosInstructions}
             androidInstructions={dictionary.install.androidInstructions}
             closeLabel={dictionary.install.closeButton}
-            className="hidden whitespace-nowrap text-xs font-medium text-slate-300 underline-offset-2 hover:text-white hover:underline sm:inline"
+            className="hidden whitespace-nowrap text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline sm:inline"
           />
           <Button
             type="button"

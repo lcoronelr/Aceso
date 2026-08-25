@@ -174,7 +174,7 @@ export default function ResidentNotificationsPage() {
       {preferences && (
         <section className="mt-8 max-w-md rounded-lg border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-semibold text-slate-700">{t.preferencesTitle}</h2>
-          {prefMessage && <p className="mt-2 text-xs text-green-700">{prefMessage}</p>}
+          {prefMessage && <p className="mt-2 text-xs text-success-700">{prefMessage}</p>}
           <div className="mt-3 flex flex-col gap-3">
             <PreferenceToggle
               id="pref-in-app"

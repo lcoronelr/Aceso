@@ -25,7 +25,11 @@ export function Card<E extends ElementType = 'div'>({
   ...props
 }: CardProps<E>) {
   const Component = as ?? 'div';
-  const classes = [BASE, as ? 'transition hover:border-slate-300' : '', className ?? '']
+  const classes = [
+    BASE,
+    as ? 'transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md' : '',
+    className ?? '',
+  ]
     .join(' ')
     .trim();
 
