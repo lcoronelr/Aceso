@@ -368,7 +368,10 @@ function EntryHistoryCard({ gateId, onBack }: { gateId: string; onBack: () => vo
         <>
           <ul className="flex flex-col gap-2 text-sm">
             {data.data.map((event) => (
-              <li key={event.id} className="rounded-control border border-slate-100 bg-slate-50 p-3">
+              <li
+                key={event.id}
+                className="rounded-control border border-slate-100 bg-slate-50 p-3"
+              >
                 <p className="font-medium text-slate-900">{event.visitorName}</p>
                 <p className="text-slate-500">
                   {event.unitLabel} · {t.history.enteredAt}{' '}

@@ -35,7 +35,9 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick }: DataTablePro
             <tr
               key={rowKey(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={onRowClick ? 'cursor-pointer transition-colors hover:bg-slate-50' : undefined}
+              className={
+                onRowClick ? 'cursor-pointer transition-colors hover:bg-slate-50' : undefined
+              }
             >
               {columns.map((column) => (
                 <td key={column.key} className="px-4 py-3 text-slate-700">
