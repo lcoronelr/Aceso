@@ -1029,11 +1029,11 @@ existing) while denying it to any embedded cross-origin frame. `script-src`
 and `style-src` include `'unsafe-inline'`: Next.js App Router injects
 inline hydration data and Tailwind runtime styles without a nonce wired
 through middleware, and this app has no such middleware yet. A
-nonce-based CSP would be strictly tighter and is a reasonable Phase 8+
+nonce-based CSP would be strictly tighter and is a reasonable future
 hardening candidate — noted here as a known, accepted gap, not silently
 missing.
 
-## Cookies (Phase 7 review; SameSite revisited during Phase 8 staging deploy)
+## Cookies (Phase 7 review; SameSite revisited after the first real staging deploy)
 
 The refresh-token cookie (`apps/api/src/auth/auth.controller.ts`) is set
 `HttpOnly` (never readable by JavaScript, defeating XSS-based theft),
@@ -1046,7 +1046,7 @@ and scoped to the narrow `REFRESH_COOKIE_PATH`, not site-wide.
 from a Phase 7 assumption that turned out to be wrong in practice: the
 original design assumed the web app and API would always be same-site,
 and treated a genuinely-different-site topology as hypothetical/unplanned.
-The first real staging deploy (Railway, Phase 8) immediately proved that
+The first real staging deploy (Railway) immediately proved that
 assumption false — Railway assigns each service its own
 `*.up.railway.app` subdomain, and that suffix is registrable-domain-
 isolated (deliberately, so one customer's subdomain can't read another's

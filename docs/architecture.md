@@ -156,7 +156,7 @@ flowchart LR
     Visitor[Visitor Web Portal]
     Guard[Security Scanner PWA]
     Admin[Admin Dashboard]
-    Platform[Platform Board - read-only, cross-org]
+    Platform[Platform Board - mostly read-only, cross-org]
 
     Resident --> API
     Visitor --> API
@@ -168,16 +168,26 @@ flowchart LR
 
     API --> Postgres[(PostgreSQL)]
     API --> Redis[(Redis)]
-    API --> Queue[Background Jobs - BullMQ]
-    API --> Storage[Private S3-compatible Object Storage]
+    API -.-> Queue["Background Jobs - BullMQ (planned, not yet built)"]
+    API -.-> Storage["S3-compatible Object Storage (planned, not yet built)"]
 
-    Queue --> Notify[Notification Providers]
+    Queue -.-> Notify[Notification Providers]
 
-    CI[GitHub Actions / Jenkins]
-    CI --> Registry[Container Registry]
-    Registry --> Staging
-    Registry --> Production
+    GitHub[GitHub main branch]
+    CI[GitHub Actions: quality + security + docker-build validation]
+    GitHub --> CI
+    GitHub -.->|Railway auto-deploy, git-based, no registry| Staging
+    Staging -.->|not yet set up| Production
 ```
+
+The dotted edges above are not live: no code path uses the Redis-backed
+job queue or object storage yet (Phase 7's notification dispatch runs
+synchronously within the request instead — see "Technology stack"
+below), and there is no container-registry push or production
+environment. Staging (Railway) deploys directly from a `git push` to
+`main` — see [deployment.md](./deployment.md#current-ci-implementation-status-as-of-phase-7)
+and [staging-setup.md](./staging-setup.md) for exactly what's wired up
+today versus this diagram's target shape.
 
 ## Component architecture
 
@@ -212,17 +222,17 @@ flowchart TB
 
 ## Technology stack
 
-| Layer            | Choice                                                | Rationale                                                                                                                                                                                                                                                           |
-| ---------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend         | Next.js (App Router), React, TypeScript, Tailwind CSS | SSR/CSR flexibility for four distinct UIs, mobile-first, PWA-capable                                                                                                                                                                                                |
-| Backend          | NestJS, TypeScript                                    | Modular monolith with first-class DI, guards, and interceptors — good fit for centralized authorization policy in Phase 2                                                                                                                                           |
-| Database         | PostgreSQL + Prisma                                   | Relational integrity for tenant isolation, migrations, and audit data                                                                                                                                                                                               |
-| Cache/rate-limit | Redis                                                 | Rate limiting, OTP throttling, short-lived caches — never system of record                                                                                                                                                                                          |
-| Queue            | BullMQ (Redis-backed) — **not yet implemented**       | Planned for decoupled notification delivery/retries and cleanup jobs once pilot volume justifies it; Phase 7's notification dispatch runs synchronously-but-isolated within the request instead — see [security.md](./security.md#notification-reliability-phase-7) |
-| Object storage   | S3-compatible (MinIO locally)                         | Identity-document uploads via private buckets + signed URLs                                                                                                                                                                                                         |
-| Monorepo tooling | pnpm workspaces + Turborepo                           | Single lockfile, cached/parallelized lint/typecheck/test/build across packages                                                                                                                                                                                      |
-| Containerization | Docker, Docker Compose                                | Portable across providers; local dev parity                                                                                                                                                                                                                         |
-| CI/CD            | GitHub Actions (default) + Jenkinsfile (alternative)  | Spec requires both; only one deploys at a time                                                                                                                                                                                                                      |
+| Layer            | Choice                                                  | Rationale                                                                                                                                                                                                                                                           |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend         | Next.js (App Router), React, TypeScript, Tailwind CSS   | SSR/CSR flexibility for four distinct UIs, mobile-first, PWA-capable                                                                                                                                                                                                |
+| Backend          | NestJS, TypeScript                                      | Modular monolith with first-class DI, guards, and interceptors — good fit for centralized authorization policy in Phase 2                                                                                                                                           |
+| Database         | PostgreSQL + Prisma                                     | Relational integrity for tenant isolation, migrations, and audit data                                                                                                                                                                                               |
+| Cache/rate-limit | Redis                                                   | Rate limiting, OTP throttling, short-lived caches — never system of record                                                                                                                                                                                          |
+| Queue            | BullMQ (Redis-backed) — **not yet implemented**         | Planned for decoupled notification delivery/retries and cleanup jobs once pilot volume justifies it; Phase 7's notification dispatch runs synchronously-but-isolated within the request instead — see [security.md](./security.md#notification-reliability-phase-7) |
+| Object storage   | S3-compatible (MinIO locally) — **not yet implemented** | Planned for identity-document uploads via private buckets + signed URLs; no upload endpoint exists yet — `logoUrl` (the only file-like field shipped so far) is a plain URL string, not an upload, see `Organization.logoUrl`'s schema comment                      |
+| Monorepo tooling | pnpm workspaces + Turborepo                             | Single lockfile, cached/parallelized lint/typecheck/test/build across packages                                                                                                                                                                                      |
+| Containerization | Docker, Docker Compose                                  | Portable across providers; local dev parity                                                                                                                                                                                                                         |
+| CI/CD            | GitHub Actions (default) + Jenkinsfile (alternative)    | Spec requires both; only one deploys at a time                                                                                                                                                                                                                      |
 
 ## Repository layout
 
@@ -253,6 +263,13 @@ docs/
   threat-model.md
   deployment.md
   api.md
+  staging-setup.md
+  pilot-checklist.md
+  demo.md
+  device-testing.md
+  local-phone-testing.md
+  mobile-strategy.md
+  MASTER_SPEC.md        Founding engineering spec/prompt — historical, not a living status doc
 
 tests/
   e2e/                  Playwright critical-path suite (Phase 4, extended Phase 5/6/7) — local-only, not yet in CI; see tests/e2e/README.md
@@ -260,9 +277,6 @@ tests/
 .github/workflows/      CI (ci.yml)
 Jenkinsfile              Alternative CI/CD reference implementation
 docker-compose.yml       Local Postgres + Redis + MinIO
-docs/MASTER_SPEC.md      Full unabridged engineering specification
-docs/demo.md             Scripted end-to-end demo walkthrough (Phase 7)
-docs/pilot-checklist.md  Pre-pilot operational checklist (Phase 7)
 ```
 
 `apps/api/src` module additions in Phase 7: `notifications/` (outbox
@@ -391,7 +405,7 @@ security.md "Idempotency."
 Work stops at the end of Phase 7 until explicitly told to continue. Real
 physical-device camera testing (iPhone Safari, Android Chrome) remains
 outstanding regardless — see
-[security.md](./security.md#scanner-hardening-phase-7) and
+[security.md](./security.md#scanner-hardening-phase-7-review) and
 [pilot-checklist.md](./pilot-checklist.md).
 
 ## Related documents

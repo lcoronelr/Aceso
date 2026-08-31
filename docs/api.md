@@ -84,7 +84,7 @@ units/residents/gates/guards list endpoints (Phase 3); `GET
 /me/invitations` also supports `status` (Phase 4), but its value set is
 the richer _effective_ status
 (`PENDING_REGISTRATION | NOT_ACTIVE_YET | EXPIRED | REVOKED | REGISTERED`
-— see [database.md](./database.md#invitation--implemented-phase-4)) since
+— see [database.md](./database.md#invitation--implemented-phase-4-registeredat-added-phase-5)) since
 `EXPIRED`/`NOT_ACTIVE_YET` aren't stored columns; it has no `search`
 (nothing free-text-searchable on an invitation belongs to a visitor who
 never sees this endpoint). Explicit `sort` query-param support is not
@@ -452,7 +452,7 @@ and for revoking an already-`USED` access pass. `INVITATION_POLICY_VIOLATION`
 `OrganizationPolicy` limits (duration, how-far-in-advance,
 day-pass/vehicle-plate allowance, or max-active-invitations-per-resident)
 — see
-[database.md](./database.md#organizationpolicy--implemented-phase-4-invitation-fields--phase-5-visitor-fields).
+[database.md](./database.md#organizationpolicy--implemented-phase-4-invitation-fields--phase-5-visitor-fields--phase-6-gate-field).
 `INVITATION_REGISTRATION_INVALID` (HTTP 400) collapses
 not-found/expired/revoked/not-active-yet into one rejection for
 `POST /invitations/:token/register` — see

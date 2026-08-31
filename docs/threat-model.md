@@ -258,9 +258,9 @@ introduced later; covered by security-focused code review.
 authenticated user's browser session.
 **Mitigation:** implemented since Phase 2 — the refresh cookie is
 `SameSite=Strict`/`Secure` locally, but `SameSite=None`/`Secure` in any
-real deployment (Phase 8's first real staging deploy proved the web app
+real deployment (the first real staging deploy proved the web app
 and API are genuinely cross-site there — see
-[security.md "Cookies"](./security.md#cookies-phase-7-review-samesite-revisited-during-phase-8-staging-deploy)),
+[security.md "Cookies"](./security.md#cookies-phase-7-review-samesite-revisited-after-the-first-real-staging-deploy)),
 so `POST /auth/refresh` (the one endpoint authenticated via ambient
 cookie rather than an `Authorization` header, the classic CSRF shape)
 leans on `@RequireTrustedOrigin()` (`OriginCheckGuard`) as its real
@@ -280,10 +280,14 @@ a newly added route.
 
 **Impact:** malicious file uploaded as an "ID document image" (malware,
 oversized file, path traversal, content-type spoofing).
-**Mitigation:** uploads go directly to private object storage via signed
-URLs, never through application disk storage; content-type and size are
-validated; files are never served from a path an attacker could traverse
-into.
+**Status: not applicable yet — no file upload feature exists in the
+product today.** There is no ID-document-image upload anywhere; the one
+file-like field shipped so far, `Organization.logoUrl`, is a plain URL
+string an admin types in, not an upload (see its schema comment).
+**Planned mitigation, if/when upload ships:** uploads go directly to
+private object storage via signed URLs, never through application disk
+storage; content-type and size are validated; files are never served
+from a path an attacker could traverse into.
 **Residual risk:** virus/malware scanning of uploaded documents is not in
 MVP scope; tracked as a Phase 9+ hardening item if document upload ships.
 

@@ -199,26 +199,39 @@ flowchart LR
     Visitor[Visitor Web Portal]
     Guard[Security Scanner PWA]
     Admin[Admin Dashboard]
+    Platform[Platform Board]
 
     Resident --> API
     Visitor --> API
     Guard --> API
     Admin --> API
+    Platform --> API
 
     API[Backend API]
 
     API --> Postgres[(PostgreSQL)]
     API --> Redis[(Redis)]
-    API --> Queue[Background Jobs]
-    API --> Storage[Private Object Storage]
+    API -.-> Queue["Background Jobs (planned, not yet built)"]
+    API -.-> Storage["Object Storage (planned, not yet built)"]
 
-    Queue --> Notify[Notification Providers]
+    Queue -.-> Notify[Notification Providers]
 
-    CI[GitHub Actions / Jenkins]
-    CI --> Registry[Container Registry]
-    Registry --> Staging
-    Registry --> Production
+    GitHub[GitHub main branch]
+    CI[GitHub Actions: lint/test/build + Docker build validation]
+    GitHub --> CI
+    GitHub -.->|Railway auto-deploy, git-based, no registry| Staging
+    Staging -.->|not yet set up| Production
 ```
+
+Notifications today are dispatched synchronously within the request
+(see [docs/architecture.md](docs/architecture.md#technology-stack)), not
+via the "Background Jobs" queue shown above — that queue, and object
+storage, are both planned but not yet implemented (no code path uses
+either). Staging (Railway) deploys directly from a `git push` to `main`
+today; there is no container-registry push step and no production
+environment yet — see [docs/staging-setup.md](docs/staging-setup.md)
+and [docs/deployment.md](docs/deployment.md#current-ci-implementation-status-as-of-phase-7)
+for what's actually wired up versus the CI/CD target design.
 
 ---
 
@@ -287,6 +300,13 @@ docs/
   threat-model.md
   deployment.md
   api.md
+  MASTER_SPEC.md          Founding engineering spec/prompt (historical — see docs/architecture.md for current status)
+  demo.md                 Scripted end-to-end demo walkthrough
+  pilot-checklist.md      Pre-pilot operational checklist
+  staging-setup.md        Railway staging deployment guide
+  device-testing.md       Real-device (camera/PWA) testing notes
+  local-phone-testing.md  Testing the app from a phone on the same LAN during local dev
+  mobile-strategy.md      PWA vs. native mobile strategy notes
 
 infrastructure/
   docker/                Dockerfiles for web and api
@@ -991,6 +1011,13 @@ security.md
 threat-model.md
 api.md
 deployment.md
+staging-setup.md
+pilot-checklist.md
+demo.md
+device-testing.md
+local-phone-testing.md
+mobile-strategy.md
+MASTER_SPEC.md    (historical founding spec, not a living status doc)
 ```
 
 Update documentation when architecture or important business rules change.

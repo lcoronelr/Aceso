@@ -176,8 +176,9 @@ you, not something to default silently.
 1. Open the web domain from step 4.3 in a real browser.
 2. Confirm the CSP header has no `unsafe-eval` (view the response headers, or
    `curl -sI https://<web-domain>/login | grep -i content-security-policy`) — production builds
-   already exclude it (verified locally, see the Phase 8 completion report), this just confirms
-   the same is true against the real deployed build.
+   already exclude it (verified locally, see
+   [security.md "Security headers"](./security.md#security-headers-phase-7)), this just
+   confirms the same is true against the real deployed build.
 3. Log in, exercise the resident → visitor → guard flow from `docs/demo.md` end to end.
 4. On an actual phone, confirm camera scanning works now that this is real HTTPS (something the
    plain-HTTP LAN testing in `docs/local-phone-testing.md` explicitly could not verify).

@@ -1,6 +1,7 @@
 # Product Overview
 
-> **Implementation status (through Phase 6):** organization admins can
+> **Implementation status (through Phase 7, plus the post-Phase-7
+> platform super admin board):** organization admins can
 > securely manage units, residents, gates, and security guards through a
 > real admin UI, with admin-controlled provisioning (no public
 > self-registration) and residents/guards able to self-serve only their
@@ -23,8 +24,16 @@
 > resulting activity. The guard portal is entry-only by design — the
 > product deliberately doesn't scan visitors on the way out (see
 > [architecture.md](./architecture.md#current-status)'s "Entry-only
-> guard portal" note). **Offline/degraded scanning, gate hardware
-> integration, and automatic gate opening remain out of scope** — see
+> guard portal" note). As of Phase 7, an org admin can edit general
+> organization settings and invitation/registration policy, see an
+> operational dashboard and a tenant-scoped audit trail, and residents
+> get in-app notifications (visitor registered/entered, pass revoked)
+> with per-type channel preferences. Post-Phase-7, a platform super
+> admin has a mostly-read-only cross-organization board (`/platform`)
+> plus the one write action: onboarding a brand-new organization and
+> its first admin. **Offline/degraded scanning, gate hardware
+> integration, automatic gate opening, recurring visitor access, and
+> object storage/file uploads remain out of scope** — see
 > [architecture.md](./architecture.md#current-status) for exactly what's
 > built.
 
@@ -175,5 +184,7 @@ rejection) are implemented as of Phase 6.** Step 12 (tenant isolation)
 has held since Phase 2 and continues to be verified for every new
 surface, including the Phase 6 gate-security endpoints.
 
-See [MASTER_SPEC](./MASTER_SPEC.md) for the complete, unabridged product
-and engineering specification driving this repository.
+See [MASTER_SPEC](./MASTER_SPEC.md) for the founding, unabridged product
+and engineering specification that originally drove this repository —
+a historical document, not a live status source; see
+[architecture.md](./architecture.md#current-status) for that.

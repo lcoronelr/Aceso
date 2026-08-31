@@ -2,12 +2,12 @@
 
 ## Environments
 
-| Environment | Purpose                   | Notes                                                                     |
-| ----------- | ------------------------- | ------------------------------------------------------------------------- |
-| LOCAL       | Developer machines        | `docker compose up -d` for Postgres/Redis/MinIO                           |
-| TEST        | CI runs                   | Ephemeral, ephemeral database, never reused across runs                   |
-| STAGING     | Pre-production validation | Auto-deployed after main CI passes                                        |
-| PRODUCTION  | Real traffic              | Deploys only the exact image validated in staging, behind manual approval |
+| Environment | Purpose                   | Notes                                                                                                                                                                                                      |
+| ----------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LOCAL       | Developer machines        | `docker compose up -d` for Postgres/Redis/MinIO                                                                                                                                                            |
+| TEST        | CI runs                   | Ephemeral, ephemeral database, never reused across runs                                                                                                                                                    |
+| STAGING     | Pre-production validation | **Target:** auto-deployed after main CI passes. **Actual today:** Railway auto-deploys from `git push` to `main` directly, independent of (not gated by) CI — see "Current CI implementation status" below |
+| PRODUCTION  | Real traffic              | Deploys only the exact image validated in staging, behind manual approval — **not yet set up; no production environment exists today**                                                                     |
 
 Each environment has its own database, Redis instance, object storage
 bucket, and secrets. Production data is never used to seed or debug lower
@@ -65,12 +65,22 @@ Jenkins; the two are not required to run simultaneously.
   and `web.Dockerfile` via Buildx as a validation step (`push: false`) —
   proves the images build, does not publish them anywhere.
 
-What is genuinely still not implemented: registry push, staging
-auto-deploy, migration/health/smoke checks against a real staging
-environment, and the production manual-approval gate — all of Section
-"CI/CD pipeline (target)" above from "Push to container registry" onward.
-These require a real cloud target (see "Staging deployment preparation"
-below), which has not been selected yet. Playwright end-to-end tests exist
+What is genuinely still not implemented, of Section "CI/CD pipeline
+(target)" above from "Push to container registry" onward: a container
+registry push step, migration/health/smoke checks run automatically
+against staging, and the production manual-approval gate and production
+environment itself — none of that exists.
+
+Staging itself, however, is live: Railway is the selected provider (see
+"Staging deployment preparation" below and
+[staging-setup.md](./staging-setup.md) for the concrete setup), and it
+auto-deploys straight from a `git push` to `main` using its own
+git-integrated build, entirely bypassing the registry-push pipeline
+described above — `ci.yml`'s `docker-build` job and Railway's deploy are
+two separate, uncoordinated build paths today, not one pipeline handing
+off to the other. There is no automated migration/health/smoke check
+gating a Railway deploy; `pnpm db:migrate` against the staging database
+is still a manual step (see staging-setup.md step 5). Playwright end-to-end tests exist
 (`tests/e2e/`) and are stable in repeated local runs but are **not** wired
 into `ci.yml` — see `tests/e2e/playwright.config.ts`'s own doc comment for
 why (multi-service CI orchestration — Postgres, Redis, migrate, seed,

@@ -1,5 +1,14 @@
 # MASTER ENGINEERING PROMPT — CONDOMINIUM DIGITAL ACCESS PLATFORM
 
+> **Historical document — not a living status doc.** This is the founding
+> engineering prompt that seeded this repository's initial development,
+> preserved as-is for context. It describes the original target scope and
+> reads as an instruction set ("You are acting as..."), not a description
+> of what exists today. For current implementation status, phase-by-phase
+> history, and what's actually built vs. still planned, see
+> [architecture.md](./architecture.md#current-status) and
+> [product.md](./product.md).
+
 You are acting as the principal software architect, senior full-stack engineer, DevOps engineer, security engineer, QA engineer, and technical product manager for this repository.
 
 We are building a production-quality SaaS platform for condominiums and gated residential communities, initially targeting Nicaragua and later Latin America.

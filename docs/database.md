@@ -6,7 +6,7 @@ prototyping tool only and must never be used against staging/production.
 
 This document describes the **full target data model** approved in Phase 0.
 Only a subset is materialized as Prisma models in Phase 1 (see
-[Phase 1 schema scope](#phase-1-schema-scope)); the rest is implemented
+[Phase 1 schema scope](#schema-scope-by-phase)); the rest is implemented
 domain-by-domain in Phases 2–8 exactly as documented here, so schema and
 docs never drift.
 
@@ -37,6 +37,14 @@ docs never drift.
   columns (e.g. `revokedAt`), not row deletion.
 
 ## Entity-relationship diagram
+
+This diagram is the full **target** model from line 7 above, not a
+snapshot of `schema.prisma` today — as of this writing, `Device`,
+`BlockedEntity`, `Vehicle`, `VisitorVehicle`, `ResidentVehicle`, and
+`DataRetentionRecord` below are not yet materialized as Prisma models
+(no migration creates their tables). See
+[Phase 1 schema scope](#schema-scope-by-phase) and each entity's own
+description below, which does correctly distinguish built vs. target.
 
 ```mermaid
 erDiagram
@@ -532,7 +540,7 @@ in-memory for tests; no real email vendor is configured). `WHATSAPP`
 exists in the channel enum so a future Meta WhatsApp Business API
 integration doesn't require a migration, but no code path creates a
 `WHATSAPP` row today — see
-[product.md](./product.md#notifications) for why (no scraping, no
+[product.md](./product.md#notifications-phase-7) for why (no scraping, no
 unofficial automation; a real integration needs real, lawfully-obtained
 API credentials this pilot doesn't have).
 
