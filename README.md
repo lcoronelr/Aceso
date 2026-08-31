@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/web/public/icons/icon-512.png" alt="Acceso logo" width="120" height="120" />
+  <img src="docs/assets/logo.svg" alt="Acceso logo" width="120" height="120" />
 
 # Acceso
 

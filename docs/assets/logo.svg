@@ -1,0 +1,12 @@
+<svg width="240" height="240" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Acceso">
+  <rect width="100" height="100" rx="24" fill="#0f172a" />
+  <path
+    d="M 28 68 V 37 Q 28 24 41 24 H 59 Q 72 24 72 37 V 68"
+    fill="none"
+    stroke="#f8fafc"
+    stroke-width="8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="76" cy="76" r="11" fill="#10b981" />
+</svg>
