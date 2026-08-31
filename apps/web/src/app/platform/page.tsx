@@ -94,7 +94,11 @@ function AddOrganizationModal({
   const [adminEmail, setAdminEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ activationUrl?: string } | null>(null);
+  const [result, setResult] = useState<{
+    activationUrl?: string;
+    adminFullName: string;
+    adminEmail: string;
+  } | null>(null);
 
   function reset() {
     setName('');
@@ -110,7 +114,11 @@ function AddOrganizationModal({
     setSubmitting(true);
     try {
       const response = await createPlatformOrganization({ name, adminFullName, adminEmail });
-      setResult({ activationUrl: response.activation.activationUrl });
+      setResult({
+        activationUrl: response.activation.activationUrl,
+        adminFullName: response.admin.fullName,
+        adminEmail: response.admin.email,
+      });
       onCreated();
     } catch (err) {
       setError(getErrorMessage(err, dictionary));
@@ -129,6 +137,9 @@ function AddOrganizationModal({
       {result ? (
         <div className="flex flex-col gap-4">
           <p className="text-sm text-slate-700">{t.board.activationCreated}</p>
+          <p className="text-sm text-slate-700">
+            {t.board.newAdminLabel} <strong>{result.adminFullName}</strong> ({result.adminEmail})
+          </p>
           {result.activationUrl && (
             <div>
               <p className="text-xs font-medium text-slate-500">{t.board.activationLinkLabel}</p>

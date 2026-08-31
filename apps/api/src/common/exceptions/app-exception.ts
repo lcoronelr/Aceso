@@ -152,3 +152,23 @@ export class RegistrationPolicyViolationException extends AppException {
     super('VISITOR_REGISTRATION_POLICY_VIOLATION', message, HttpStatus.BAD_REQUEST);
   }
 }
+
+/**
+ * A platform super admin tried to create a new organization with an
+ * admin email that already belongs to an existing User. Deliberately a
+ * hard stop rather than the resident/guard path's "attach a new
+ * membership to the existing identity" behavior: onboarding a brand-new
+ * organization is expected to create a dedicated identity for it, not
+ * silently graft admin access for an unrelated org onto whichever
+ * account happens to already hold that email — see docs/security.md
+ * "Admin-controlled provisioning and account activation."
+ */
+export class OrganizationAdminEmailExistsException extends AppException {
+  constructor() {
+    super(
+      'ORGANIZATION_ADMIN_EMAIL_EXISTS',
+      "This email already belongs to an existing account. Use a different email for the new organization's admin.",
+      HttpStatus.CONFLICT,
+    );
+  }
+}

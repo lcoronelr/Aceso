@@ -508,6 +508,7 @@
       "adminFullName": "Nombre completo del admin",
       "adminEmail": "Correo del admin",
       "activationCreated": "Se creó la organización y se generó un enlace de activación para su primer admin.",
+      "newAdminLabel": "Admin:",
       "activationLinkLabel": "Enlace de activación — cópialo y envíaselo (WhatsApp, correo, etc.)"
     },
     "orgDashboard": {
@@ -543,6 +544,7 @@
     "VALIDATION_ERROR": "Revisá los datos ingresados e intentá de nuevo.",
     "NOT_FOUND": "No encontramos lo que buscabas.",
     "CONFLICT": "Esta acción ya no se puede completar; el estado cambió.",
+    "ORGANIZATION_ADMIN_EMAIL_EXISTS": "Ese correo ya pertenece a una cuenta existente. Usa un correo diferente para el admin de la nueva organización.",
     "INVITATION_POLICY_VIOLATION": "Esta invitación no cumple con la política de la comunidad.",
     "INVITATION_REGISTRATION_INVALID": "Este pase ya no es válido.",
     "VISITOR_REGISTRATION_POLICY_VIOLATION": "El registro no cumple con los requisitos de la comunidad.",

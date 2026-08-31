@@ -216,5 +216,40 @@ describe('Platform super admin (e2e)', () => {
       expect(response.status).toBe(400);
       expect(response.body.error.code).toBe('VALIDATION_ERROR');
     });
+
+    /**
+     * Unlike resident/guard provisioning, an org-admin email that already
+     * belongs to an existing User is a hard stop, not a silent
+     * attach-a-membership-to-the-existing-identity — see
+     * OrganizationAdminEmailExistsException's doc comment. Also confirms
+     * no orphaned empty organization is left behind when this happens.
+     */
+    it('rejects an admin email that already belongs to an existing user, without creating the organization', async () => {
+      const { user: existingUser } = await createUserWithMembership(prisma, 'RESIDENT');
+      const superAdmin = await createUser(prisma, { platformRole: 'PLATFORM_SUPER_ADMIN' });
+      const token = await accessTokenFor(app, superAdmin.email);
+
+      const beforeCount = await prisma.organization.count();
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Residencial Colision',
+          adminFullName: 'Nombre Distinto',
+          adminEmail: existingUser.email,
+        });
+
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('ORGANIZATION_ADMIN_EMAIL_EXISTS');
+
+      const afterCount = await prisma.organization.count();
+      expect(afterCount).toBe(beforeCount);
+
+      const membershipCount = await prisma.organizationMembership.count({
+        where: { userId: existingUser.id },
+      });
+      expect(membershipCount).toBe(1);
+    });
   });
 });

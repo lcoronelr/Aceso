@@ -4,6 +4,7 @@ import type { CreateOrganizationResponseDto, PlatformOrganizationSummaryDto } fr
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ProvisioningService } from '../provisioning/provisioning.service.js';
+import { OrganizationAdminEmailExistsException } from '../common/exceptions/app-exception.js';
 import { startOfTodayUtc } from '../common/timezone.util.js';
 
 export interface CreateOrganizationActor {
@@ -29,11 +30,28 @@ export class PlatformService {
    * shell and its first admin only, nothing about an individual condo's
    * units/gates/residents, keeping this controller's "no write endpoints
    * for managing individual condos" invariant intact.
+   *
+   * Unlike ProvisioningService's resident/guard callers, this rejects an
+   * adminEmail that already belongs to an existing User rather than
+   * silently attaching an ORGANIZATION_ADMIN membership to whatever
+   * account already holds it — checked, and the organization not
+   * created, before any row is written. Onboarding a new organization is
+   * expected to create a dedicated identity for its admin; a same-person
+   * multi-organization identity is a resident/guard convenience, not
+   * something a platform super admin should be able to trigger for a
+   * condo they don't otherwise control by simply typing a matching
+   * email. See OrganizationAdminEmailExistsException and
+   * docs/security.md.
    */
   async createOrganization(
     body: CreateOrganizationRequest,
     actor: CreateOrganizationActor,
   ): Promise<CreateOrganizationResponseDto> {
+    const existingUser = await this.prisma.user.findUnique({ where: { email: body.adminEmail } });
+    if (existingUser) {
+      throw new OrganizationAdminEmailExistsException();
+    }
+
     const organization = await this.prisma.organization.create({
       data: {
         name: body.name,

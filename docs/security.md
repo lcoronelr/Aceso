@@ -170,7 +170,24 @@ when creating a new organization (`POST /platform/organizations`); the
 role is hard-coded by the calling controller in both cases, never taken
 from client input, so this still never becomes a path to grant
 `PLATFORM_SUPER_ADMIN` or an arbitrary role. The description below
-applies to both call sites unless noted:
+applies to both call sites **except one deliberate difference**: for
+`POST /platform/organizations`, `PlatformService.createOrganization`
+checks for an existing `User` with the given admin email _before_
+calling `provisionMembership` at all, and rejects with
+`ORGANIZATION_ADMIN_EMAIL_EXISTS` (409) if one is found — no
+organization is created, no membership is added. Onboarding a new
+organization is expected to create a dedicated identity for its admin;
+silently attaching admin access for an unrelated org onto whichever
+account happens to already hold that email would both misattribute the
+admin's name/identity (the account's existing name, not what the super
+admin typed) and let a super admin unintentionally grant
+`ORGANIZATION_ADMIN` over a condo to someone already holding an
+unrelated role elsewhere. See `OrganizationAdminEmailExistsException`.
+
+For a resident or guard, the identity-reuse behavior below is intended
+(the same real person can legitimately hold a resident role in one
+condo and a guard role in another, sharing one login) and remains
+unchanged:
 
 - If a `User` with that email already exists, a new
   `OrganizationMembership` is created for the existing user (their
