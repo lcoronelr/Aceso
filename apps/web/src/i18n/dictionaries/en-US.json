@@ -489,7 +489,10 @@
       "loading": "Loading...",
       "errorTitle": "Something went wrong",
       "errorRetry": "Try again",
-      "logout": "Log out"
+      "logout": "Log out",
+      "close": "Close",
+      "cancel": "Cancel",
+      "add": "Add"
     },
     "board": {
       "title": "Organizations",
@@ -498,7 +501,14 @@
       "units": "Units",
       "residents": "Residents",
       "guards": "Guards",
-      "entriesToday": "Entries today"
+      "entriesToday": "Entries today",
+      "addButton": "Add organization",
+      "addTitle": "Add organization",
+      "orgName": "Organization name",
+      "adminFullName": "Admin full name",
+      "adminEmail": "Admin email",
+      "activationCreated": "The organization was created and an activation link was generated for its first admin.",
+      "activationLinkLabel": "Activation link — copy and send it to them (WhatsApp, email, etc.)"
     },
     "orgDashboard": {
       "backButton": "Back to organizations",

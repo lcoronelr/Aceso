@@ -89,11 +89,11 @@ frontend had nowhere to send them. `apps/api/src/platform/` is a new,
 deliberately separate route family (`/platform/organizations/...`,
 guarded by the already-existing `PlatformSuperAdminGuard`/
 `@RequirePlatformSuperAdmin()`, which audits every successful access)
-giving a **read-only** cross-organization board: every condominium, its
-unit/resident/guard counts, and its access log, in one place
-(`apps/web/src/app/platform`). It does not manage an individual
+giving a **mostly read-only** cross-organization board: every
+condominium, its unit/resident/guard counts, and its access log, in one
+place (`apps/web/src/app/platform`). It does not manage an individual
 organization's settings — that responsibility stays with that
-organization's own admin. Every method on `PlatformController` is a thin
+organization's own admin. Every `GET` on `PlatformController` is a thin
 delegation to an already-tenant-scoped service
 (`OrganizationSettingsService.getDashboardSummary`, `UnitsService.list`,
 `AccessService.list`/`currentVisitors`) — no duplicated business logic,
@@ -101,6 +101,24 @@ and the existing Phase 3 guarantee that a platform super admin never
 implicitly bypasses `/organizations/:organizationId/...` tenant checks
 is untouched (see `phase3-authorization.e2e-spec.ts` and
 `platform.e2e-spec.ts`).
+
+**Organization onboarding (post-Phase-7).** The board's one write
+action: `POST /platform/organizations` creates the `Organization` row
+and provisions its first `ORGANIZATION_ADMIN` in a single call, via
+`PlatformService.createOrganization` reusing the same
+`ProvisioningService.provisionMembership`/activation-token mechanism
+resident and guard invites already use — no parallel account-creation
+path to keep in sync. Before this, the only way a new organization could
+exist at all was `pnpm db:seed`'s hard-coded demo org, which meant
+onboarding a real customer required direct database access. A freshly
+created organization needs no further initialization to be fully
+functional: `OrganizationPolicy` and `NotificationPreference` are both
+lazily defaulted (see `organization-policy.util.ts`'s doc comment), and
+every dashboard/settings query is count-based, so it degrades to zeros
+rather than throwing. The invited admin's activation link surfaces in
+the response the same way a resident/guard's does — see
+docs/security.md "Admin-controlled provisioning and account
+activation."
 
 **Live-ish data, not real-time (post-Phase-7).** The app has no
 websocket/SSE/push infrastructure anywhere — every screen fetches once

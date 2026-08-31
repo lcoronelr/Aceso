@@ -163,7 +163,14 @@ matches in the first place.
 
 There is no public "create your own account" flow. An `ORGANIZATION_ADMIN`
 provisions a resident or guard with just a name, email, and role
-(`ProvisioningService.provisionMembership`):
+(`ProvisioningService.provisionMembership`). The platform super admin
+uses this exact same method — same activation-token mechanism, same
+audit events — to provision an organization's first `ORGANIZATION_ADMIN`
+when creating a new organization (`POST /platform/organizations`); the
+role is hard-coded by the calling controller in both cases, never taken
+from client input, so this still never becomes a path to grant
+`PLATFORM_SUPER_ADMIN` or an arbitrary role. The description below
+applies to both call sites unless noted:
 
 - If a `User` with that email already exists, a new
   `OrganizationMembership` is created for the existing user (their
@@ -188,16 +195,26 @@ provisions a resident or guard with just a name, email, and role
   already-used, expired, or unknown token is rejected with
   `AUTH_ACTIVATION_TOKEN_INVALID`. On success the user's `passwordHash` is
   set and `USER_ACTIVATED` is audited.
-- **The raw activation token/URL is never exposed outside of local
-  development.** The admin-provisioning API response includes it only
-  when `NODE_ENV !== 'production'`; in production the response confirms
-  the membership/user was created but omits the token entirely, since no
-  email-delivery provider exists yet (Phase 7 scope). The raw token is
-  never written to `AuditEvent.metadata` or any log line — only
-  `USER_ACTIVATION_CREATED` (no secret in its metadata) and
-  `USER_ACTIVATED` are audited for this flow. `redactSensitiveData` (see
-  [Logging and PII](#logging-and-pii)) provides a second layer of defense
-  against a token accidentally reaching a log or audit call site.
+- **The raw activation token/URL is always included in the
+  provisioning API response, in every environment, including
+  production.** This was previously gated behind `NODE_ENV !==
+'production'`, but that left provisioning completely non-functional in
+  any real deployment — confirmed live on staging, where an admin who
+  provisioned a resident had no way to get them an activation link at
+  all, since no email/SMS delivery provider exists yet (Phase 7 scope).
+  The response is only ever visible to the authenticated admin (an
+  `ORGANIZATION_ADMIN` for a resident/guard, the `PLATFORM_SUPER_ADMIN`
+  for a new organization's first admin) who just performed the
+  provisioning — the same trust boundary that already lets them see and
+  edit everything else they just created — so this isn't a materially
+  different exposure than the old dev-only case, just the only delivery
+  channel that currently exists. Revisit once a real email/SMS provider
+  is wired up. The raw token is never written to `AuditEvent.metadata` or
+  any log line — only `USER_ACTIVATION_CREATED` (no secret in its
+  metadata) and `USER_ACTIVATED` are audited for this flow.
+  `redactSensitiveData` (see [Logging and PII](#logging-and-pii))
+  provides a second layer of defense against a token accidentally
+  reaching a log or audit call site.
 
 ## Resident invitations (Phase 4)
 

@@ -188,6 +188,12 @@ the _visitor's_ credential (the pass), not the guard's.
 | `GET`    | `/api/v1/organizations/:organizationId/policy`                                | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Returns documented defaults if no `OrganizationPolicy` row exists yet.                                                                                                 |
 | `PATCH`  | `/api/v1/organizations/:organizationId/policy`                                | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Bounded validation per field (e.g. `maxInvitationDurationHours` ∈ [1,168]). Forward-only — never retroactive. Audits `ORGANIZATION_POLICY_UPDATED` with a diff.        |
 | `GET`    | `/api/v1/organizations/:organizationId/audit`                                 | Bearer, `ORGANIZATION_ADMIN`                                                      | Phase 7. Paginated, tenant-scoped audit trail; optional `action` filter. Never exposes platform-wide (`organizationId: null`) events.                                           |
+| `GET`    | `/api/v1/platform/organizations`                                              | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Cross-organization board: one row per organization with unit/resident/guard counts and entries today.                                                                           |
+| `POST`   | `/api/v1/platform/organizations`                                              | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Creates a new organization and provisions its first `ORGANIZATION_ADMIN` via `ProvisioningService`. Audits `ORGANIZATION_CREATED`.                                              |
+| `GET`    | `/api/v1/platform/organizations/:organizationId/dashboard`                    | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Delegates to the same `OrganizationSettingsService.getDashboardSummary` the org's own admin dashboard uses.                                                                     |
+| `GET`    | `/api/v1/platform/organizations/:organizationId/units`                        | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Delegates to `UnitsService.list`. Paginated.                                                                                                                                    |
+| `GET`    | `/api/v1/platform/organizations/:organizationId/access`                       | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Delegates to `AccessService.list`. Paginated; same filters as the org-admin access log.                                                                                         |
+| `GET`    | `/api/v1/platform/organizations/:organizationId/access/current`               | Bearer, `PLATFORM_SUPER_ADMIN`                                                    | Delegates to `AccessService.currentVisitors`.                                                                                                                                   |
 | `GET`    | `/api/v1/me/notifications`                                                    | Bearer, any role                                                                  | Phase 7. Caller's own `IN_APP` notifications only. Paginated; `unreadOnly`.                                                                                                     |
 | `GET`    | `/api/v1/me/notifications/unread-count`                                       | Bearer, any role                                                                  | Phase 7. `{ count }`.                                                                                                                                                           |
 | `POST`   | `/api/v1/me/notifications/:id/read`                                           | Bearer, any role                                                                  | Phase 7. 404 (not 403) if the notification isn't the caller's own — no cross-user enumeration signal.                                                                           |
@@ -195,10 +201,12 @@ the _visitor's_ credential (the pass), not the guard's.
 | `GET`    | `/api/v1/me/notifications/preferences`                                        | Bearer, any role                                                                  | Phase 7. Returns documented defaults if no `NotificationPreference` row exists yet.                                                                                             |
 | `PATCH`  | `/api/v1/me/notifications/preferences`                                        | Bearer, any role                                                                  | Phase 7. One row per user, not per organization.                                                                                                                                |
 
-Provisioning responses (`POST .../residents`, `POST .../guards`) include
-an `activation` object with `activationUrl` **only** when
-`NODE_ENV !== 'production'` — see
-[security.md](./security.md#admin-controlled-provisioning-and-account-activation).
+Provisioning responses (`POST .../residents`, `POST .../guards`,
+`POST /platform/organizations`) include an `activation` object with
+`activationUrl` whenever a new account was created, in every
+environment including production — see
+[security.md](./security.md#admin-controlled-provisioning-and-account-activation)
+for why.
 
 `POST /me/invitations` responses include a `shareUrl` (the full
 registration link, raw token embedded) **in every environment** — unlike

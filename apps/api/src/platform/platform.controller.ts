@@ -1,13 +1,17 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import {
+  createOrganizationSchema,
   listAccessEventsQuerySchema,
   listUnitsQuerySchema,
+  type CreateOrganizationRequest,
   type ListAccessEventsQuery,
   type ListUnitsQuery,
 } from '@acceso/validation';
 import type {
   AccessEventDto,
   AdminDashboardSummaryDto,
+  CreateOrganizationResponseDto,
   CurrentVisitorDto,
   PaginatedDto,
   PlatformOrganizationSummaryDto,
@@ -16,22 +20,26 @@ import type {
 import { PlatformSuperAdminGuard } from '../common/guards/platform-super-admin.guard.js';
 import { RequirePlatformSuperAdmin } from '../common/decorators/platform-super-admin.decorator.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import type { AuthContext } from '../auth/auth-context.js';
 import { OrganizationSettingsService } from '../organizations/organization-settings.service.js';
 import { UnitsService } from '../units/units.service.js';
 import { AccessService } from '../access/access.service.js';
 import { PlatformService } from './platform.service.js';
 
 /**
- * Read-only, cross-tenant oversight for the platform super admin — every
- * organization, every house, every person, across the whole platform.
- * Deliberately a SEPARATE route family from `/organizations/:organizationId/...`
- * rather than a bypass injected into OrganizationRolesGuard: see
- * RequirePlatformSuperAdmin's doc comment and
+ * Mostly read-only, cross-tenant oversight for the platform super admin —
+ * every organization, every house, every person, across the whole
+ * platform. Deliberately a SEPARATE route family from
+ * `/organizations/:organizationId/...` rather than a bypass injected into
+ * OrganizationRolesGuard: see RequirePlatformSuperAdmin's doc comment and
  * phase3-authorization.e2e-spec.ts's "does not silently bypass tenant/role
  * checks" test, which this route family is designed to coexist with, not
- * weaken. Every method here is a thin delegation to an existing,
- * already-tenant-scoped service — no duplicated business logic, no write
- * endpoints (this board is for seeing, not managing individual condos).
+ * weaken. Every GET here is a thin delegation to an existing,
+ * already-tenant-scoped service — no duplicated business logic. The one
+ * write, POST (org onboarding), stays scoped to creating the org shell +
+ * its first admin — this board still never reaches into managing an
+ * individual condo's units/gates/residents.
  */
 @Controller('platform/organizations')
 @UseGuards(PlatformSuperAdminGuard)
@@ -47,6 +55,19 @@ export class PlatformController {
   @Get()
   async listOrganizations(): Promise<PlatformOrganizationSummaryDto[]> {
     return this.platformService.listOrganizations();
+  }
+
+  @Post()
+  async createOrganization(
+    @Body(new ZodValidationPipe(createOrganizationSchema)) body: CreateOrganizationRequest,
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+  ): Promise<CreateOrganizationResponseDto> {
+    return this.platformService.createOrganization(body, {
+      userId: user.userId,
+      ipAddress: req.ip,
+      requestId: req.id,
+    });
   }
 
   @Get(':organizationId/dashboard')

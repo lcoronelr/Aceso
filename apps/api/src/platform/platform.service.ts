@@ -1,11 +1,82 @@
 import { Injectable } from '@nestjs/common';
-import type { PlatformOrganizationSummaryDto } from '@acceso/types';
+import type { CreateOrganizationRequest } from '@acceso/validation';
+import type { CreateOrganizationResponseDto, PlatformOrganizationSummaryDto } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { ProvisioningService } from '../provisioning/provisioning.service.js';
 import { startOfTodayUtc } from '../common/timezone.util.js';
+
+export interface CreateOrganizationActor {
+  userId: string;
+  ipAddress?: string | null;
+  requestId?: string | null;
+}
 
 @Injectable()
 export class PlatformService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly provisioning: ProvisioningService,
+  ) {}
+
+  /**
+   * The one write this board makes: a brand-new tenant plus its first
+   * ORGANIZATION_ADMIN, reusing ProvisioningService's activation-link
+   * mechanism (see its doc comment — no email provider exists yet, so the
+   * raw activation URL comes back in the response for the super admin to
+   * copy and send). Deliberately still narrow — this creates the org
+   * shell and its first admin only, nothing about an individual condo's
+   * units/gates/residents, keeping this controller's "no write endpoints
+   * for managing individual condos" invariant intact.
+   */
+  async createOrganization(
+    body: CreateOrganizationRequest,
+    actor: CreateOrganizationActor,
+  ): Promise<CreateOrganizationResponseDto> {
+    const organization = await this.prisma.organization.create({
+      data: {
+        name: body.name,
+        timezone: body.timezone,
+      },
+    });
+
+    await this.audit.record({
+      organizationId: organization.id,
+      actorType: 'USER',
+      actorId: actor.userId,
+      action: 'ORGANIZATION_CREATED',
+      targetType: 'Organization',
+      targetId: organization.id,
+      metadata: { name: organization.name },
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+
+    const provisioned = await this.provisioning.provisionMembership({
+      organizationId: organization.id,
+      email: body.adminEmail,
+      fullName: body.adminFullName,
+      role: 'ORGANIZATION_ADMIN',
+      actorUserId: actor.userId,
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+
+    return {
+      organization: {
+        id: organization.id,
+        name: organization.name,
+        timezone: organization.timezone,
+        unitsCount: 0,
+        residentsCount: 0,
+        guardsCount: 0,
+        entriesToday: 0,
+      },
+      admin: { fullName: provisioned.user.fullName, email: provisioned.user.email },
+      activation: this.provisioning.toActivationInfoDto(provisioned.activation),
+    };
+  }
 
   /**
    * One row per organization on the platform — deliberately only counts,

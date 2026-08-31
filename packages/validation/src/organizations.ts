@@ -32,6 +32,20 @@ export const updateOrganizationSettingsSchema = z
 export type UpdateOrganizationSettingsRequest = z.infer<typeof updateOrganizationSettingsSchema>;
 
 /**
+ * Platform-super-admin-only: creates a brand-new organization plus its
+ * first ORGANIZATION_ADMIN in one call — see ProvisioningService for why
+ * the admin gets an activation link rather than a password.
+ */
+export const createOrganizationSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  timezone: ianaTimezoneSchema.optional(),
+  adminFullName: z.string().trim().min(1).max(200),
+  adminEmail: z.string().trim().email().max(254),
+});
+
+export type CreateOrganizationRequest = z.infer<typeof createOrganizationSchema>;
+
+/**
  * Boundaries chosen to keep every field operationally meaningful — never
  * 0 (would make the feature unusable) and never unbounded (an admin
  * fat-fingering 999999 shouldn't be able to create passes valid for

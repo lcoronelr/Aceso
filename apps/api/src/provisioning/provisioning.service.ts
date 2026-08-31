@@ -33,16 +33,19 @@ export interface ProvisionMembershipResult {
 }
 
 /**
- * Shared admin-provisioning flow for residents and guards (the only two
- * org-scoped roles a client can request — role is always passed by the
- * calling controller, never taken from request input, so a client can
- * never provision PLATFORM_SUPER_ADMIN or arbitrary roles).
+ * Shared admin-provisioning flow for residents, guards, and — via the
+ * platform super admin creating a new organization — its first
+ * ORGANIZATION_ADMIN. Role is always passed by the calling controller,
+ * never taken from request input, so a client can never provision
+ * PLATFORM_SUPER_ADMIN or an arbitrary role through this method.
  *
  * There is no public registration. An admin either attaches a new
  * OrganizationMembership to an existing User (identity reused across
  * organizations) or creates a brand-new User with no password and a
- * one-time ActivationToken, since no email provider exists before
- * Phase 7 — see docs/security.md for the dev-only token exposure rule.
+ * one-time ActivationToken, since no email provider exists yet — see
+ * docs/security.md "Admin-controlled provisioning and account
+ * activation" for why the raw activation link is returned directly in
+ * the API response rather than emailed.
  */
 @Injectable()
 export class ProvisioningService {

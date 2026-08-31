@@ -106,4 +106,115 @@ describe('Platform super admin (e2e)', () => {
     const response = await request(app.getHttpServer()).get('/api/v1/platform/organizations');
     expect(response.status).toBe(401);
   });
+
+  describe('creating an organization', () => {
+    it('creates the org, provisions its first admin, and returns an activation URL', async () => {
+      const superAdmin = await createUser(prisma, { platformRole: 'PLATFORM_SUPER_ADMIN' });
+      const token = await accessTokenFor(app, superAdmin.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Residencial Nuevo',
+          adminFullName: 'Nueva Admin',
+          adminEmail: 'nueva.admin@test.acceso.local',
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.organization).toMatchObject({
+        name: 'Residencial Nuevo',
+        unitsCount: 0,
+        residentsCount: 0,
+        guardsCount: 0,
+      });
+      expect(response.body.admin).toMatchObject({
+        fullName: 'Nueva Admin',
+        email: 'nueva.admin@test.acceso.local',
+      });
+      expect(response.body.activation.required).toBe(true);
+      expect(response.body.activation.activationUrl).toMatch(/\/activate\?token=/);
+
+      const membership = await prisma.organizationMembership.findFirst({
+        where: { organizationId: response.body.organization.id },
+        include: { user: true },
+      });
+      expect(membership).toMatchObject({ role: 'ORGANIZATION_ADMIN' });
+      expect(membership?.user.email).toBe('nueva.admin@test.acceso.local');
+    });
+
+    it('audits ORGANIZATION_CREATED against the new organization', async () => {
+      const superAdmin = await createUser(prisma, { platformRole: 'PLATFORM_SUPER_ADMIN' });
+      const token = await accessTokenFor(app, superAdmin.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Residencial Auditado',
+          adminFullName: 'Admin Auditado',
+          adminEmail: 'admin.auditado@test.acceso.local',
+        });
+
+      const auditEvent = await prisma.auditEvent.findFirst({
+        where: {
+          organizationId: response.body.organization.id,
+          actorId: superAdmin.id,
+          action: 'ORGANIZATION_CREATED',
+        },
+      });
+      expect(auditEvent).toBeTruthy();
+    });
+
+    it('a newly created org is immediately visible on the cross-organization board', async () => {
+      const superAdmin = await createUser(prisma, { platformRole: 'PLATFORM_SUPER_ADMIN' });
+      const token = await accessTokenFor(app, superAdmin.email);
+
+      const created = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Residencial Visible',
+          adminFullName: 'Admin Visible',
+          adminEmail: 'admin.visible@test.acceso.local',
+        });
+
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(list.body.map((row: { id: string }) => row.id)).toContain(
+        created.body.organization.id,
+      );
+    });
+
+    it('rejects an organization admin with no platformRole from creating an organization', async () => {
+      const { user } = await createUserWithMembership(prisma, 'ORGANIZATION_ADMIN');
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Should Not Exist',
+          adminFullName: 'Nobody',
+          adminEmail: 'nobody@test.acceso.local',
+        });
+
+      expect(response.status).toBe(403);
+    });
+
+    it('rejects a missing admin email with a validation error', async () => {
+      const superAdmin = await createUser(prisma, { platformRole: 'PLATFORM_SUPER_ADMIN' });
+      const token = await accessTokenFor(app, superAdmin.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'Residencial Incompleto', adminFullName: 'Admin Incompleto' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
 });

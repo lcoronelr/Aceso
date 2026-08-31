@@ -120,14 +120,17 @@ mark a visitor as blocked.)
 
 ### Platform Portal
 
-The platform super admin gets a **read-only, cross-organization** board
-(`apps/web/src/app/platform`) — every condominium on the platform, its
-unit/resident/guard counts, and its access log, in one place. It does
-not manage an individual condo's day-to-day settings — that stays with
-that condo's own Administration Portal. Every access is audited
-(`PLATFORM_ADMIN_SENSITIVE_ACCESS`). Not yet implemented: creating a new
-organization (today this only happens via `pnpm db:seed`) — see
-[Current Development Roadmap](#current-development-roadmap).
+The platform super admin gets a **mostly read-only, cross-organization**
+board (`apps/web/src/app/platform`) — every condominium on the platform,
+its unit/resident/guard counts, and its access log, in one place. It
+does not manage an individual condo's day-to-day settings — that stays
+with that condo's own Administration Portal. Every access is audited
+(`PLATFORM_ADMIN_SENSITIVE_ACCESS`). The one write action is onboarding:
+"Agregar organización" creates a brand-new organization and provisions
+its first Organization Admin (`POST /api/v1/platform/organizations`),
+reusing the same activation-link mechanism as resident/guard invites —
+see [docs/api.md](docs/api.md) and
+[docs/security.md](docs/security.md#admin-controlled-provisioning-and-account-activation).
 
 ### How the four portals fit together
 
@@ -142,7 +145,7 @@ sees it" below happens within that window, not instantly.
 flowchart TD
     subgraph Provisioning["1. Account creation"]
         direction TB
-        Seed["Today: pnpm db:seed (dev only)<br/>Planned: Platform Super Admin creates the org"] --> OrgExists["Organization exists"]
+        Seed["Platform Super Admin creates the org<br/>(dev demo org: pnpm db:seed)"] --> OrgExists["Organization exists"]
         OrgExists --> OrgAdminActivate["Org's first Admin activates<br/>(one-time link, sets own password)"]
         OrgAdminActivate --> AddUnit["Admin creates a Unit / house"]
         OrgAdminActivate --> AddResident["Admin adds a Resident<br/>(name + email only, no password)"]

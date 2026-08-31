@@ -6,6 +6,7 @@ import type {
   AuditEventDto,
   AuthenticatedUserDto,
   CreateInvitationResponseDto,
+  CreateOrganizationResponseDto,
   CurrentVisitorDto,
   EntryConfirmationResultDto,
   GateDetailDto,
@@ -502,6 +503,18 @@ export function updateNotificationPreferences(body: Partial<NotificationPreferen
 
 export function listPlatformOrganizations() {
   return apiFetch<PlatformOrganizationSummaryDto[]>('/platform/organizations');
+}
+
+export function createPlatformOrganization(body: {
+  name: string;
+  timezone?: string;
+  adminFullName: string;
+  adminEmail: string;
+}) {
+  return apiFetch<CreateOrganizationResponseDto>('/platform/organizations', {
+    method: 'POST',
+    body,
+  });
 }
 
 export function getPlatformOrganizationDashboard(organizationId: string) {

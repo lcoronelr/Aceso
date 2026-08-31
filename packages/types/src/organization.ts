@@ -1,3 +1,5 @@
+import type { ActivationInfoDto } from './residential.js';
+
 export interface OrganizationSettingsDto {
   id: string;
   name: string;
@@ -39,4 +41,11 @@ export interface PlatformOrganizationSummaryDto {
   residentsCount: number;
   guardsCount: number;
   entriesToday: number;
+}
+
+/** Response for POST /platform/organizations — the new org plus its first admin's activation link. */
+export interface CreateOrganizationResponseDto {
+  organization: PlatformOrganizationSummaryDto;
+  admin: { fullName: string; email: string };
+  activation: ActivationInfoDto;
 }

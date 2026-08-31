@@ -164,8 +164,11 @@ start, so a redeploy never re-runs migrations unexpectedly.
 (`DevPassword123!` for all seeded users). Running it against staging makes those same
 credentials reachable at a public URL. For a closed pilot with people you trust, that may be
 fine and convenient; for anything more exposed, either skip seeding (staging starts genuinely
-empty — an admin account must then be created some other way, which isn't built yet as a
-self-service flow) or change the seeded passwords before running it. This decision belongs to
+empty — a platform super admin still needs to exist to bootstrap anything, since
+`PLATFORM_SUPER_ADMIN` has no self-service or invite path by design, see
+docs/security.md; every real organization after that can be created through the
+platform super admin's own "Agregar organización" flow at `/platform`, no seeding
+required) or change the seeded passwords before running it. This decision belongs to
 you, not something to default silently.
 
 ### 7. Verify

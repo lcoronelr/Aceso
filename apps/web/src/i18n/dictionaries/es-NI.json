@@ -489,7 +489,10 @@
       "loading": "Cargando...",
       "errorTitle": "Ocurrió un error",
       "errorRetry": "Intentar de nuevo",
-      "logout": "Cerrar sesión"
+      "logout": "Cerrar sesión",
+      "close": "Cerrar",
+      "cancel": "Cancelar",
+      "add": "Agregar"
     },
     "board": {
       "title": "Organizaciones",
@@ -498,7 +501,14 @@
       "units": "Viviendas",
       "residents": "Residentes",
       "guards": "Seguridad",
-      "entriesToday": "Entradas hoy"
+      "entriesToday": "Entradas hoy",
+      "addButton": "Agregar organización",
+      "addTitle": "Agregar organización",
+      "orgName": "Nombre de la organización",
+      "adminFullName": "Nombre completo del admin",
+      "adminEmail": "Correo del admin",
+      "activationCreated": "Se creó la organización y se generó un enlace de activación para su primer admin.",
+      "activationLinkLabel": "Enlace de activación — cópialo y envíaselo (WhatsApp, correo, etc.)"
     },
     "orgDashboard": {
       "backButton": "Volver a organizaciones",
