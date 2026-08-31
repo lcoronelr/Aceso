@@ -758,19 +758,22 @@ Main resources:
 ```text
 /auth
 /organizations
+/me
 /units
 /residents
-/visitors
+/visitors        (no standalone resource — created only via /invitations/:token/register)
 /invitations
 /access-passes
-/access-events
+/access-events    (as /organizations/:organizationId/access + /access/current)
 /gates
 /guards
-/devices
-/vehicles
+/security
 /policies
 /audit
 /notifications
+/platform
+/devices          (target model only — not yet implemented)
+/vehicles         (target model only — not yet implemented)
 ```
 
 Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7):
@@ -796,6 +799,7 @@ GET    /api/v1/organizations/:organizationId/residents
 POST   /api/v1/organizations/:organizationId/residents
 GET    /api/v1/organizations/:organizationId/residents/:membershipId
 PATCH  /api/v1/organizations/:organizationId/residents/:membershipId
+POST   /api/v1/organizations/:organizationId/residents/:membershipId/resend-activation
 
 GET    /api/v1/organizations/:organizationId/gates
 POST   /api/v1/organizations/:organizationId/gates
@@ -808,6 +812,7 @@ GET    /api/v1/organizations/:organizationId/guards
 POST   /api/v1/organizations/:organizationId/guards
 GET    /api/v1/organizations/:organizationId/guards/:membershipId
 PATCH  /api/v1/organizations/:organizationId/guards/:membershipId
+POST   /api/v1/organizations/:organizationId/guards/:membershipId/resend-activation
 
 GET    /api/v1/me/units
 GET    /api/v1/me/gates
@@ -824,11 +829,10 @@ POST   /api/v1/me/invitations/:invitationId/pass/revoke
 
 POST   /api/v1/security/gates/:gateId/scan     (guard, read-only, never redeems)
 POST   /api/v1/security/gates/:gateId/entries  (guard, atomic + idempotent)
-POST   /api/v1/security/gates/:gateId/exits    (guard)
+GET    /api/v1/security/gates/:gateId/events   (guard, own gate's entry log — entry-only, no /exits)
 
 GET    /api/v1/organizations/:organizationId/access          (org admin)
-GET    /api/v1/organizations/:organizationId/access/current  (org admin)
-GET    /api/v1/security/gates/:gateId/current-visitors        (guard)
+GET    /api/v1/organizations/:organizationId/access/current  (org admin — means "entered today," not literally "currently inside")
 
 GET    /api/v1/organizations/:organizationId/dashboard  (org admin)
 GET    /api/v1/organizations/:organizationId/settings   (org admin)
@@ -836,6 +840,20 @@ PATCH  /api/v1/organizations/:organizationId/settings   (org admin)
 GET    /api/v1/organizations/:organizationId/policy     (org admin)
 PATCH  /api/v1/organizations/:organizationId/policy     (org admin)
 GET    /api/v1/organizations/:organizationId/audit      (org admin)
+
+GET    /api/v1/platform/organizations                              (platform super admin)
+POST   /api/v1/platform/organizations                              (platform super admin — creates an org + its first admin)
+GET    /api/v1/platform/organizations/:organizationId/dashboard    (platform super admin)
+GET    /api/v1/platform/organizations/:organizationId/units        (platform super admin)
+GET    /api/v1/platform/organizations/:organizationId/access       (platform super admin)
+GET    /api/v1/platform/organizations/:organizationId/access/current (platform super admin)
+
+GET    /api/v1/me/notifications              (any role)
+GET    /api/v1/me/notifications/unread-count (any role)
+POST   /api/v1/me/notifications/:id/read     (any role)
+POST   /api/v1/me/notifications/read-all     (any role)
+GET    /api/v1/me/notifications/preferences  (any role)
+PATCH  /api/v1/me/notifications/preferences  (any role)
 
 GET    /api/v1/me/notifications
 GET    /api/v1/me/notifications/unread-count

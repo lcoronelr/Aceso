@@ -708,26 +708,20 @@ repeated entry/exit cycles within its validity window — a real `null` =
 unlimited semantics, not a large fixed number standing in for
 "unlimited."
 
-### Exit rules
+### Exit scanning — removed post-Phase-7
 
-`POST /security/gates/:gateId/exits` never touches
-`AccessPass.useCount`/`status` — a credential's redemption state and a
-visitor's physical presence are different concepts. "Currently inside"
-is derived by looking at the most recent `ENTRY`/`EXIT` `AccessEvent`
-for the pass (`orderBy: { occurredAt: 'desc' }, take: 1`): if it's
-`ENTRY`, the visitor may exit; otherwise (never entered, or the most
-recent movement is already an `EXIT`) the request is rejected as
-`NOT_INSIDE`. **Exiting without ever having entered and double-exiting
-are deliberately handled differently**: the former is a genuine
-rejection every time; the latter is idempotent when the _exact_ same
-idempotency key is retried (returns the original `EXIT` event), but a
-**fresh** idempotency key against an already-exited pass is _also_
-rejected as `NOT_INSIDE` — a second, independent exit confirmation is
-not silently accepted just because a first one already succeeded. For
-`DAY_PASS`, a subsequent `ENTRY` after an `EXIT` is fully supported
-(re-entry during the same validity window); for `SINGLE_USE`, the pass
-remains `USED` after exit regardless — exit never resurrects a consumed
-credential.
+There is no exit confirmation endpoint. `POST /security/gates/:gateId/exits`
+and `SecurityService.confirmExit` (and the `EXIT`/exit-specific
+`AccessEvent` rows they produced) existed through Phase 6 and were
+deleted outright, not left dead, once real staging use showed guards at
+a residential gate never check visitors on the way out — see
+"Entry-only guard portal" in
+[architecture.md](./architecture.md#current-status). A `DAY_PASS`'s
+"repeated entry within its validity window" (see [database.md
+"Single-use vs. day-pass redemption
+semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit))
+is enforced purely by `maxUses = null` never becoming `USED` — it no
+longer depends on any exit event existing first.
 
 ### Denied events
 
@@ -750,34 +744,32 @@ visitor-name search, date range) view over `AccessEvent` — never
 unlimited history, never a visitor's document number (the DTO has no
 document field at all).
 
-`GET /organizations/:organizationId/access/current` derives "who's
-inside right now" from event history — see
-[database.md](./database.md#accessevent--implemented-phase-6). **As of
-Phase 7**, this is a `DISTINCT ON ("accessPassId")` raw SQL query (the
-same narrowly-scoped, fully-parameterized `Prisma.sql` pattern as the
-atomic entry-redemption `UPDATE` — Prisma's query builder has no
-`DISTINCT ON` equivalent), correct regardless of how much history the
-organization has accumulated: it takes each pass's single most recent
-`ENTRY`/`EXIT` row, then keeps the ones whose latest movement was an
-`ENTRY`. Backed by the `[organizationId, accessPassId, occurredAt]` index
-(`schema.prisma`), so Postgres satisfies it with an index scan whose cost
-tracks the number of distinct passes that have ever moved, not total
-event volume. This replaces the Phase 6 implementation, which derived the
-same answer from only the most recent 500 org-wide movements in
-application code — a documented-but-real limitation that silently lost
-track of any visitor whose last movement predated that window. A
-dedicated integration test (`access-log.e2e-spec.ts`, "remains correct
-with more than 500 historical access events") manufactures 520+
-more-recent "noise" events after the real visitor's entry and confirms
-the real visitor still appears — proving the fix, not just asserting it.
+`GET /organizations/:organizationId/access/current`
+(`AccessService.currentVisitors`) means, despite the path and the
+`CurrentVisitorDto`/`visitorsCurrentlyInside` naming, **"who entered
+today"** — every `ENTRY`/`MANUAL_ENTRY` `AccessEvent` from the start of
+the organization's own calendar day (`startOfTodayUtc(organization.timezone)`,
+never the server's or UTC's day boundary), a plain indexed query, no
+`DISTINCT ON`. This is a **post-Phase-7 redefinition, not the original
+Phase 7 design**: the original query derived "currently inside" by
+taking each pass's single most recent `ENTRY`/`EXIT` movement (a
+`DISTINCT ON` raw SQL query, since Prisma's query builder has no
+equivalent) — that stopped being meaningful once exit scanning was
+removed (see "Exit scanning — removed post-Phase-7" above): with no
+code path left that could ever create an `EXIT` event, the old query
+would keep accumulating every visitor who has ever entered, forever,
+rather than reflecting anything current. "Entered today" is the
+meaningful equivalent under an entry-only model, and is simpler, not
+more complex, than what it replaced.
 
-The guard portal's own lightweight "Actualmente dentro" view
-(`GET /security/gates/:gateId/current-visitors`, Phase 7) reuses this
-exact same `AccessService.currentVisitors` implementation — reached only
-through a proven `GuardGateAssignment` (via `GuardGateAccessResolver`,
-the same guard-authorization path every other security endpoint uses),
-and scoped to the guard's own organization, never the full admin
-access-log/audit capability.
+The guard portal's own "Registro de entradas" view
+(`GET /security/gates/:gateId/events`) is a _different_ endpoint — it
+reuses `AccessService.list` (the same paginated, filterable log the
+admin access page uses), server-forcing `gateId` to the guard's own
+assigned gate and `eventType=ENTRY`, reached only through a proven
+`GuardGateAssignment` (the same guard-authorization path every other
+security endpoint uses). It is not the same code path as
+`currentVisitors` above.
 
 ## Time handling
 
@@ -961,8 +953,8 @@ unauthenticated by design, so there is no per-caller identity to key by
 until after a token is validated), and the public
 `GET /access-passes/resolve/:token` (30/5 min, per IP, same rationale as
 invitation resolution). **As of Phase 6**, also applied to
-`POST /security/gates/:gateId/scan` (120/5 min), `.../entries` (60/5
-min), and `.../exits` (60/5 min) — all three are behind `JwtAuthGuard`
+`POST /security/gates/:gateId/scan` (120/5 min) and `.../entries` (60/5
+min) — both are behind `JwtAuthGuard`
 and therefore automatically keyed by the authenticated guard's `userId`,
 the same two-tier scheme as every other authenticated route; no special
 handling was needed to get per-guard isolation. `POST
@@ -1201,11 +1193,15 @@ retention.
   `invitationId`, `accessPassId`, `unitId`, pass type, and the validity
   window — **never** the raw invitation token, the raw access-pass
   token, the full `passUrl`/QR content, the full document number, date
-  of birth, or the phone number. Added in Phase 6: `ENTRY_CONFIRMED`,
+  of birth, or the phone number. Added in Phase 6: `ENTRY_CONFIRMED` and
   `ENTRY_DENIED` (`actorType: 'USER'`, the confirming/denying guard —
   recorded whether the outcome was `AUTHORIZED` or `DENIED`, including
-  identity-check failures and explicit guard rejections), and
-  `EXIT_CONFIRMED`. Metadata may contain `accessPassId`, `visitorId`,
+  identity-check failures and explicit guard rejections). `EXIT_CONFIRMED`
+  existed alongside these through Phase 6 but is no longer emitted by
+  anything — exit scanning was removed post-Phase-7 (see "Exit scanning —
+  removed post-Phase-7" above); old `EXIT_CONFIRMED` rows from before the
+  removal may still exist in a long-lived database's audit history.
+  Metadata may contain `accessPassId`, `visitorId`,
   `gateId`, `unitId`, and (for denials) the structured
   `AccessDecisionReason` — **never** the raw pass token, the guard's
   identity-check narrative beyond the enum value, or the visitor's
@@ -1239,11 +1235,11 @@ after}}`, only fields that actually changed), which is safe to store
 is called strictly **after** the triggering business transaction has
 already committed — the same placement as every `AuditService.record`
 call it sits next to in `VisitorRegistrationService.register`,
-`SecurityService.confirmEntry`/`confirmExit`, and
+`SecurityService.confirmEntry`, and
 `AccessPassesService.revokeForInvitation`. The entire method body is one
 try/catch that logs and swallows any failure rather than ever rethrowing,
 so a database hiccup while writing the outbox row, or a failing/slow email
-provider, can never turn an already-successful ENTRY/EXIT/registration
+provider, can never turn an already-successful ENTRY/registration
 response into a 500. Concretely: `ENTRY` transaction commits → (separate
 step) `Notification` row(s) created → (separate step) delivery attempted
 per channel. `IN_APP` "delivery" is just the row becoming visible via

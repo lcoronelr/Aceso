@@ -46,7 +46,7 @@ opening remain explicitly out of scope — see
 Phase 7 turned the technically-functional MVP into something a real
 condominium can pilot: a corrected, scale-independent "currently inside"
 query (`DISTINCT ON`, not a bounded event window — see
-[database.md](./database.md#current-visitors--distinct-on-phase-7)); a
+[database.md](./database.md#current-visitors--superseded-by-entered-today-post-phase-7)); a
 full organization-settings/policy admin UI (`/admin/settings`) with
 forward-only policy semantics; an outbox-pattern notification domain
 (`Notification`/`NotificationPreference`, in-app fully implemented, email

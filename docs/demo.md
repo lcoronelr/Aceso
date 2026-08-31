@@ -63,20 +63,38 @@ Principal / Entrada de Servicio.
    manualmente" and paste the pass token from the visitor's pass-page URL — the part after
    `/p/`). Show the AUTORIZADO screen: visitor name, destination, pass type, validity, masked
    document ("Documento registrado por el visitante" — never "Verified"). Tap "DOCUMENTO
-   COINCIDE," then "CONFIRMAR ENTRADA." Show "ENTRADA REGISTRADA."
+   COINCIDE," then "CONFIRMAR ENTRADA." Show "ENTRADA REGISTRADA," then tap "ESCANEAR SIGUIENTE"
+   to return to the scanner. The guard portal is **entry-only by design** — there is no exit scan
+   (removed post-Phase-7; see docs/architecture.md "Entry-only guard portal"). Optionally show
+   "Registro de entradas" (the guard's own Hoy/Historial entry log).
 7. **Resident sees the entry + notification.** Switch to the resident window, open the
    invitation — the entry timestamp is now visible. Open "Notificaciones" — the in-app
    notification for the entry is there (mark it read to show that flow).
-8. **Admin sees the visitor inside.** Switch to the admin window, `/admin` or `/admin/access` —
-   the visitor now appears under "Visitantes actualmente dentro" with unit, gate, pass type, and
-   entry time.
-9. **Guard records the exit.** Back in the guard window, tap "ESCANEAR SIGUIENTE," switch to
-   "Salida," scan/enter the same code again. Show "SALIDA REGISTRADA."
-10. **Resident sees the exit; admin sees it leave "currently inside."** Reload both windows to
-    confirm.
-11. **(Optional) Admin access log + audit.** `/admin/access` for the full paginated event log
-    with filters; `/admin/audit` for the security-relevant change trail (the settings/policy
-    edits from step 2 will be there, along with entry/exit/provisioning events).
+8. **Admin sees the entry.** Switch to the admin window, `/admin` or `/admin/access` — the
+   visitor's entry now appears under "Entradas de hoy" (today's entries, in the organization's own
+   timezone — not a "currently inside" count, since there's no exit event to leave it) with unit,
+   gate, pass type, and entry time.
+9. **Admin access log + audit.** `/admin/access` for the full paginated event log with filters;
+   `/admin/audit` for the security-relevant change trail (the settings/policy edits from step 2
+   will be there, along with entry/provisioning events).
+
+## Extended script: platform super admin onboards a new organization
+
+The steps above all use the seeded demo organization. To demonstrate onboarding a brand-new one
+(no direct database access required):
+
+10. **Log in as the platform super admin.** `superadmin@acceso.local` → `/platform`. Point out the
+    cross-organization board — every condo on the platform, unit/resident/guard counts, entries
+    today — and that this view is read-only except for one action.
+11. **Create a new organization.** Click "Agregar organización." Fill organization name, the new
+    admin's full name and email (must be an email with no existing account — see docs/security.md
+    "Admin-controlled provisioning" for why reusing one is rejected), submit. Show the resulting
+    activation link and that the new org already appears in the board's list.
+12. **Activate the new admin and confirm the org works end-to-end.** Open the activation link
+    (incognito/private window), set a password, log in → lands directly in `/admin` for the new,
+    empty organization (dashboard shows all zeros — no separate setup step required). From here
+    the new admin can create units/gates and provision residents/guards, restarting the main
+    script above from step 1 for their own organization.
 
 ## What NOT to demo (out of scope, intentionally)
 
