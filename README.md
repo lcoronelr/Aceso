@@ -1,10 +1,35 @@
+<div align="center">
+  <img src="apps/web/public/icons/icon-512.png" alt="Acceso logo" width="120" height="120" />
+
 # Acceso
 
-Digital visitor and physical-access management for condominiums, gated communities and residential developments.
+**Digital visitor and physical-access management for condominiums, gated communities and residential developments.**
+
+[![CI](https://github.com/lcoronelr/Aceso/actions/workflows/ci.yml/badge.svg)](https://github.com/lcoronelr/Aceso/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/frontend-Next.js-000000)
+![NestJS](https://img.shields.io/badge/backend-NestJS-e0234e)
+![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169e1)
+![TypeScript](https://img.shields.io/badge/lang-TypeScript-3178c6)
+</div>
 
 Acceso allows residents to securely invite visitors, visitors to register without installing an application, and security personnel to validate time-limited QR access passes at community entrances.
 
-> **Status: Phase 7 — Pilot Readiness + Organization Settings + Notifications + Operational Hardening.**
+## Table of Contents
+
+- [Core Workflow](#core-workflow)
+- [Product Interfaces](#product-interfaces) — [Resident](#resident-portal) · [Visitor](#visitor-portal) · [Security](#security-portal) · [Admin](#administration-portal) · [Platform](#platform-portal)
+- [Architecture](#architecture) · [Technology Stack](#technology-stack) · [Repository Structure](#repository-structure)
+- [Getting Started](#requirements) — [Requirements](#requirements) · [Local Development](#local-development) · [Environment Variables](#environment-variables) · [Docker](#docker)
+- [Quality Checks](#quality-checks) · [Testing Philosophy](#testing-philosophy) · [Development Workflow](#development-workflow)
+- [Security Model](#security-model) · [QR Security](#qr-security) · [Privacy](#privacy) · [Roles](#roles) · [Auditability](#auditability)
+- [Demo Accounts](#demo-accounts) · [API](#api) · [Database](#database)
+- [CI/CD](#cicd) · [Environments](#environments) · [Deployment](#deployment)
+- [Documentation](#documentation) · [Roadmap](#current-development-roadmap) · [MVP Success Condition](#mvp-success-condition)
+- [Legal / Privacy Review](#legal--privacy-review) · [License](#license)
+
+<details>
+<summary><strong>Status: Phase 7 — Pilot Readiness + Organization Settings + Notifications + Operational Hardening</strong> (click to expand)</summary>
+
 > The monorepo foundation, email/password authentication, session/
 > refresh-token rotation, and `OrganizationMembership`-based role and
 > tenant-isolation enforcement (Phase 2) are implemented and tested
@@ -54,6 +79,8 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > [Current Development Roadmap](#current-development-roadmap),
 > [docs/architecture.md](docs/architecture.md#development-phases), and
 > [docs/pilot-checklist.md](docs/pilot-checklist.md).
+
+</details>
 
 ## Core Workflow
 
@@ -182,7 +209,7 @@ flowchart TD
 
 ---
 
-# Architecture
+## Architecture
 
 Acceso is designed as a multi-tenant SaaS platform.
 
@@ -235,7 +262,7 @@ for what's actually wired up versus the CI/CD target design.
 
 ---
 
-# Technology Stack
+## Technology Stack
 
 Frontend:
 
@@ -275,7 +302,7 @@ Testing:
 
 ---
 
-# Repository Structure
+## Repository Structure
 
 ```text
 apps/
@@ -329,7 +356,7 @@ this structure and how it maps onto the development phases.
 
 ---
 
-# Requirements
+## Requirements
 
 Install:
 
@@ -343,7 +370,7 @@ both, plus a local MinIO instance for object storage.
 
 ---
 
-# Local Development
+## Local Development
 
 Clone the repository.
 
@@ -408,7 +435,7 @@ API-connected/disconnected status badge) and http://localhost:4000/health/ready
 
 ---
 
-# Dev/test database separation
+## Dev/test database separation
 
 `DATABASE_URL` (your normal local dev database, `acceso`) and
 `TEST_DATABASE_URL` (a separate database, `acceso_test`) must never be
@@ -425,7 +452,7 @@ reason, not just two databases on one server. See
 
 ---
 
-# Quality Checks
+## Quality Checks
 
 Formatting:
 
@@ -479,7 +506,7 @@ Commands must be kept synchronized with the actual repository.
 
 ---
 
-# Environment Variables
+## Environment Variables
 
 See:
 
@@ -546,7 +573,7 @@ environment/secret management — see [docs/deployment.md](docs/deployment.md).
 
 ---
 
-# Docker
+## Docker
 
 Build the production images locally (from the repository root, using
 `turbo prune` under the hood so each image only ships its own workspace
@@ -563,7 +590,7 @@ parity testing, not day-to-day development.
 
 ---
 
-# Security Model
+## Security Model
 
 Acceso controls access to physical residential environments and processes personal information.
 
@@ -600,7 +627,7 @@ docs/threat-model.md
 
 ---
 
-# QR Security
+## QR Security
 
 QR codes must not contain plaintext visitor identity information.
 
@@ -636,7 +663,7 @@ Single-use redemption must be transactionally protected against concurrent scans
 
 ---
 
-# Privacy
+## Privacy
 
 Acceso follows a data-minimization approach.
 
@@ -657,7 +684,7 @@ Sensitive data retention must be configurable and legally reviewed before produc
 
 ---
 
-# Roles
+## Roles
 
 Initial roles:
 
@@ -678,7 +705,7 @@ email + role) — see [Demo Accounts](#demo-accounts) and
 
 ---
 
-# Demo Accounts
+## Demo Accounts
 
 `pnpm db:seed` creates one demo organization ("Residencial Demo Managua"),
 one user per role, three units (Casa 12/34/71), one gate (Entrada
@@ -718,7 +745,7 @@ manual testing.
 
 ---
 
-# API
+## API
 
 API prefix:
 
@@ -826,7 +853,7 @@ conventions. OpenAPI documentation is not implemented yet.
 
 ---
 
-# Database
+## Database
 
 PostgreSQL is the source of truth.
 
@@ -842,7 +869,7 @@ docs/database.md
 
 ---
 
-# CI/CD
+## CI/CD
 
 Default CI/CD platform:
 
@@ -872,7 +899,7 @@ An equivalent `Jenkinsfile` is maintained for environments using Jenkins.
 
 ---
 
-# Environments
+## Environments
 
 ```text
 LOCAL
@@ -890,7 +917,7 @@ Each environment must use isolated:
 
 ---
 
-# Deployment
+## Deployment
 
 Applications are containerized using Docker.
 
@@ -928,7 +955,7 @@ docs/deployment.md
 
 ---
 
-# Auditability
+## Auditability
 
 Security-sensitive actions create audit events.
 
@@ -950,7 +977,7 @@ Audit records are not editable through normal application workflows.
 
 ---
 
-# Testing Philosophy
+## Testing Philosophy
 
 Critical physical-access logic requires automated testing.
 
@@ -968,7 +995,7 @@ Important test scenarios include:
 
 ---
 
-# Development Workflow
+## Development Workflow
 
 Create feature branch.
 
@@ -993,7 +1020,7 @@ Required CI checks must pass before merge.
 
 ---
 
-# Documentation
+## Documentation
 
 Technical documentation lives in:
 
@@ -1024,7 +1051,7 @@ Update documentation when architecture or important business rules change.
 
 ---
 
-# Current Development Roadmap
+## Current Development Roadmap
 
 Phase 0 — Product and architecture (done)
 
@@ -1054,13 +1081,13 @@ Phase 10 — Staging pilot
 
 ---
 
-# MVP Success Condition
+## MVP Success Condition
 
 The MVP succeeds when a real resident can invite a real visitor from a phone, that visitor can register without installing an application, receive a secure access pass, arrive at the community, have the pass scanned by a guard, and have the resulting authorized or denied admission securely recorded.
 
 ---
 
-# Legal / Privacy Review
+## Legal / Privacy Review
 
 Before production use, obtain appropriate local legal review regarding:
 
@@ -1077,6 +1104,6 @@ Technical implementation must not be treated as legal approval.
 
 ---
 
-# License
+## License
 
 License to be determined.
