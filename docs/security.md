@@ -214,19 +214,21 @@ unchanged:
   set and `USER_ACTIVATED` is audited.
 - **The raw activation token/URL is always included in the
   provisioning API response, in every environment, including
-  production.** This was previously gated behind `NODE_ENV !==
+  production** — even now that real email delivery exists (see "Real
+  email delivery" below). This was previously gated behind `NODE_ENV !==
 'production'`, but that left provisioning completely non-functional in
   any real deployment — confirmed live on staging, where an admin who
   provisioned a resident had no way to get them an activation link at
-  all, since no email/SMS delivery provider exists yet (Phase 7 scope).
-  The response is only ever visible to the authenticated admin (an
-  `ORGANIZATION_ADMIN` for a resident/guard, the `PLATFORM_SUPER_ADMIN`
-  for a new organization's first admin) who just performed the
-  provisioning — the same trust boundary that already lets them see and
-  edit everything else they just created — so this isn't a materially
-  different exposure than the old dev-only case, just the only delivery
-  channel that currently exists. Revisit once a real email/SMS provider
-  is wired up. The raw token is never written to `AuditEvent.metadata` or
+  all, before any provider existed. It stays included on purpose even
+  post-email: the email send is best-effort (caught and logged, never
+  thrown — see `ProvisioningService.sendActivationEmail`), so the raw
+  link remains the guaranteed fallback if delivery fails or no provider
+  is configured for that environment. The response is only ever visible
+  to the authenticated admin (an `ORGANIZATION_ADMIN` for a
+  resident/guard, the `PLATFORM_SUPER_ADMIN` for a new organization's
+  first admin) who just performed the provisioning — the same trust
+  boundary that already lets them see and edit everything else they
+  just created. The raw token is never written to `AuditEvent.metadata` or
   any log line — only `USER_ACTIVATION_CREATED` (no secret in its
   metadata) and `USER_ACTIVATED` are audited for this flow.
   `redactSensitiveData` (see [Logging and PII](#logging-and-pii))
@@ -1259,6 +1261,34 @@ correct and simple at pilot scale (one condominium, sub-second in-process
 dispatch), and the "queue write, then separately attempt delivery"
 structure is already the right shape to move onto a real queue later
 without changing any call site.
+
+### Real email delivery (post-Phase-7)
+
+`EMAIL_NOTIFICATION_PROVIDER` is bound by a factory in
+`notifications.module.ts`: `ResendEmailNotificationProvider` when
+`env.EMAIL_PROVIDER === 'resend'` and both `RESEND_API_KEY`/`EMAIL_FROM`
+are set, `DevEmailNotificationProvider` otherwise — local dev and CI
+never need a real key, and swapping providers stays the one-line change
+the module's own doc comment always intended. `ResendEmailNotification
+Provider.send()` calls Resend's HTTP API directly (no SDK dependency)
+and **must throw on any non-2xx response** — `NotificationsService
+.dispatch`'s catch block is what actually marks a `Notification` row
+`FAILED`, so a provider that swallowed its own errors would make every
+send look like a silent success in the outbox.
+
+A second, separate code path also emails now: `ProvisioningService
+.sendActivationEmail`, called after every resident/guard/platform-org
+provisioning and every resend-activation, injects
+`EMAIL_NOTIFICATION_PROVIDER` directly rather than going through
+`NotificationsService.queueAndDispatch`. This is deliberate, not an
+oversight — `queueAndDispatch` is gated by the recipient's own
+`NotificationPreference.emailEnabled` (default `false`), which is
+correct for opt-in notifications but wrong for an activation email: a
+brand-new user has no preference row yet, and getting the link isn't
+optional, it's the only way they can ever set a password. Failure is
+caught and logged, never thrown, matching `toActivationInfoDto`'s
+existing rationale for never withholding the raw link — see "Admin-
+controlled provisioning and account activation" above.
 
 ## Policy change safety (Phase 7)
 

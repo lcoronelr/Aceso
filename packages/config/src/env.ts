@@ -59,6 +59,11 @@ const envSchema = z.object({
 
   EMAIL_PROVIDER: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  // Only consumed when EMAIL_PROVIDER === 'resend' (see
+  // apps/api/src/notifications/notifications.module.ts's factory
+  // provider) — a real Resend API key, never logged or included in any
+  // error thrown by ResendEmailNotificationProvider.
+  RESEND_API_KEY: z.string().optional(),
 
   // Comma-separated list of additional web origins allowed to make
   // credentialed requests, beyond APP_URL itself (e.g. a staging preview

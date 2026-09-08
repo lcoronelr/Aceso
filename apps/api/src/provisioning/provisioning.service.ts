@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { generateSecureToken, hashToken } from '@acceso/security';
 import type { ActivationInfoDto } from '@acceso/types';
 import type { Env } from '@acceso/config';
@@ -6,6 +6,10 @@ import type { OrganizationMembership, OrganizationRole, User } from '@acceso/dat
 import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import {
+  EMAIL_NOTIFICATION_PROVIDER,
+  type EmailNotificationProvider,
+} from '../notifications/providers/email-notification-provider.interface.js';
 
 interface RegenerateActivationActor {
   organizationId: string;
@@ -42,17 +46,24 @@ export interface ProvisionMembershipResult {
  * There is no public registration. An admin either attaches a new
  * OrganizationMembership to an existing User (identity reused across
  * organizations) or creates a brand-new User with no password and a
- * one-time ActivationToken, since no email provider exists yet — see
+ * one-time ActivationToken — the activation link is both emailed (via
+ * the injected EmailNotificationProvider, best-effort — see
+ * sendActivationEmail) and returned directly in the API response, since
+ * no email provider is configured in every environment; see
  * docs/security.md "Admin-controlled provisioning and account
- * activation" for why the raw activation link is returned directly in
- * the API response rather than emailed.
+ * activation" for why the raw link is never withheld even once email
+ * delivery exists.
  */
 @Injectable()
 export class ProvisioningService {
+  private readonly logger = new Logger('Provisioning');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
+    @Inject(EMAIL_NOTIFICATION_PROVIDER)
+    private readonly emailProvider: EmailNotificationProvider,
   ) {}
 
   async provisionMembership(params: ProvisionMembershipParams): Promise<ProvisionMembershipResult> {
@@ -109,6 +120,8 @@ export class ProvisioningService {
       requestId: params.requestId,
     });
 
+    await this.sendActivationEmail(user.email, rawToken);
+
     return { user, membership, activation: { required: true, rawToken, expiresAt } };
   }
 
@@ -155,23 +168,51 @@ export class ProvisioningService {
       requestId: actor.requestId,
     });
 
+    await this.sendActivationEmail(user.email, rawToken);
+
     return { required: true, rawToken, expiresAt };
   }
 
   /**
+   * Direct call to the injected EmailNotificationProvider — deliberately
+   * NOT routed through NotificationsService.queueAndDispatch. That path
+   * is gated by the recipient's own NotificationPreference.emailEnabled
+   * (default false), which is correct for optional notifications but
+   * wrong here: a brand-new user has no preference row yet, and an
+   * activation email isn't an opt-in notification — it's the only way
+   * they can ever set a password and use the product at all. Failure is
+   * caught and logged, never thrown: the raw activationUrl still comes
+   * back in the API response (see toActivationInfoDto) as the
+   * always-available fallback/dev-visible channel, so a flaky email
+   * provider can never break provisioning itself.
+   */
+  private async sendActivationEmail(email: string, rawToken: string): Promise<void> {
+    try {
+      await this.emailProvider.send({
+        to: email,
+        templateKey: 'account_activation',
+        payload: { activationUrl: `${this.env.APP_URL}/activate?token=${rawToken}` },
+      });
+    } catch (error) {
+      this.logger.error(`Failed to send activation email: ${(error as Error).message}`);
+    }
+  }
+
+  /**
    * Shapes the activation info for an API response. The raw activation
-   * URL is always included: no email/SMS provider exists yet to deliver
-   * it any other way, so withholding it in production left provisioning
-   * completely non-functional there (confirmed live on staging — an
-   * admin who provisions a resident had literally no way to get them an
-   * activation link at all). The response is only ever visible to the
-   * authenticated ORGANIZATION_ADMIN who just performed the provisioning
-   * — the same trust boundary that already lets them see and edit
-   * everything else about their own org's residents/guards — so this
-   * isn't a materially different exposure than the dev case, just the
-   * only channel that currently exists. Revisit once a real email/SMS
-   * provider is wired up and the admin UI stops needing to display this
-   * directly.
+   * URL is always included, even now that email delivery is real (see
+   * sendActivationEmail): withholding it in production once left
+   * provisioning completely non-functional there (confirmed live on
+   * staging, before any email provider existed — an admin who
+   * provisioned a resident had literally no way to get them an
+   * activation link at all), and the email send today is best-effort,
+   * never guaranteed, so the raw link stays the reliable fallback. The
+   * response is only ever visible to the authenticated admin who just
+   * performed the provisioning — the same trust boundary that already
+   * lets them see and edit everything else about their own org's
+   * residents/guards (or, for a new organization, its first admin) — so
+   * this isn't a materially different exposure than showing it always
+   * was.
    */
   toActivationInfoDto(activation: ProvisionMembershipResult['activation']): ActivationInfoDto {
     if (!activation.required) {

@@ -119,13 +119,20 @@ polling timer (see docs/architecture.md "Live-ish data" — the app has no
 websocket/SSE infrastructure). A resident sees a new notification within
 that window, not instantly.
 
-**In-app is fully implemented.** Email is architected behind a
-provider-interface abstraction but has no real vendor configured for the
-pilot — the only implementation today is a development provider that
-logs safely and never actually sends anything (see
-[security.md](./security.md#notification-reliability-phase-7)); the
-email-notifications preference toggle exists in the UI but delivery is
-not yet real. **WhatsApp automated sending is architected-only** — the
+**In-app is fully implemented. Email is now real** (post-Phase-7):
+`EmailNotificationProvider` has two implementations — a development
+provider that only logs safely and captures messages in-memory (still
+the default everywhere `EMAIL_PROVIDER` is unset, including local dev
+and CI), and `ResendEmailNotificationProvider`, wired up at
+`apps/api/src/notifications/notifications.module.ts` behind
+`EMAIL_PROVIDER=resend` + a real `RESEND_API_KEY`/`EMAIL_FROM` (see
+[security.md](./security.md#notification-reliability-phase-7)). Two
+things go through it: the email-notifications preference toggle
+(visitor registered/entered, pass revoked), and — a separate,
+always-on code path, not gated by that preference — the activation
+link every admin-provisioned resident/guard/organization-admin
+receives, best-effort alongside the raw link still shown in the admin
+UI. **WhatsApp automated sending is architected-only** — the
 interface exists so a future integration doesn't need a schema
 migration, but no code path creates a WhatsApp notification. A real
 integration would require the official Meta WhatsApp Business Platform
