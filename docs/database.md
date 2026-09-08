@@ -40,11 +40,12 @@ docs never drift.
 
 This diagram is the full **target** model from line 7 above, not a
 snapshot of `schema.prisma` today — as of this writing, `Device`,
-`BlockedEntity`, `Vehicle`, `VisitorVehicle`, `ResidentVehicle`, and
-`DataRetentionRecord` below are not yet materialized as Prisma models
-(no migration creates their tables). See
-[Phase 1 schema scope](#schema-scope-by-phase) and each entity's own
-description below, which does correctly distinguish built vs. target.
+`BlockedEntity`, and `DataRetentionRecord` below are not yet
+materialized as Prisma models (no migration creates their tables).
+`Vehicle`/`VisitorVehicle`/`ResidentVehicle` _are_ now implemented
+(post-Phase-7) — see their own section below. See [Phase 1 schema
+scope](#schema-scope-by-phase) and each entity's own description
+below, which does correctly distinguish built vs. target.
 
 ```mermaid
 erDiagram
@@ -485,13 +486,30 @@ presence is computed from the latest `ENTRY`/`EXIT` `AccessEvent` per
 history, not persisted as fragile duplicated state" philosophy as
 `AccessPassStatus`'s `EXPIRED`/`NOT_ACTIVE_YET`.
 
-### Vehicle / VisitorVehicle / ResidentVehicle
+### Vehicle / VisitorVehicle / ResidentVehicle — implemented (post-Phase-7)
 
-`Vehicle(id, organizationId, plate, description, createdAt)` normalizes a
-plate once per organization; `VisitorVehicle` and `ResidentVehicle` are join
-tables associating a vehicle with a visitor or a resident respectively, so
-the same physical vehicle can be recognized across multiple visits without
-duplicating plate data.
+`Vehicle(id, organizationId, plate, description, createdAt)` — unique on
+`(organizationId, plate)` — normalizes a plate once per organization;
+`VisitorVehicle`/`ResidentVehicle` are join tables (unique on
+`(vehicleId, visitorId)`/`(vehicleId, userId)`) associating a vehicle
+with a visitor or resident respectively, following
+`ResidentUnitMembership`'s own conventions exactly (denormalized
+`organizationId`, `@@unique([id, organizationId])` for atomic
+tenant-scoped mutations, Cascade deletes — a current-state membership,
+not history). Two ways a row gets created: a resident self-registers
+their own plate (`POST /me/vehicles`), or a visitor registers with a
+plate (`VisitorRegistrationService` calls
+`VehiclesService.findOrCreateForVisitor` — fully automatic, no UI of
+its own, best-effort after the registration transaction commits, never
+allowed to fail an already-successful registration). An admin can also
+register one directly (`POST /organizations/:organizationId/vehicles`)
+for cases like staff/contractor vehicles.
+
+**Deliberately additive, not a migration**: the free-text `vehiclePlate`
+columns already on `Invitation`/`AccessPass`/`AccessEvent` (see those
+sections above) are untouched — `AccessEvent` in particular is
+append-only history, never mutated. This registry is a separate
+recognition layer, not a replacement for those snapshots.
 
 ### BlockedEntity
 
@@ -645,6 +663,9 @@ on the columns the workflow actually filters by:
 | `OrganizationMembership` | `(userId, organizationId)` unique, `(id, organizationId)` unique                                                                                                                                                                                                                                                                                                                                                                       |
 | `Notification`           | `(organizationId)`, `(recipientUserId, readAt)`, `(recipientUserId, status)`                                                                                                                                                                                                                                                                                                                                                           |
 | `NotificationPreference` | `(userId)` unique                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `Vehicle`                | `(organizationId, plate)` unique, `(id, organizationId)` unique, `(organizationId)`                                                                                                                                                                                                                                                                                                                                                    |
+| `VisitorVehicle`         | `(vehicleId, visitorId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(vehicleId)`, `(visitorId)`                                                                                                                                                                                                                                                                                                                       |
+| `ResidentVehicle`        | `(vehicleId, userId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(vehicleId)`, `(userId)`                                                                                                                                                                                                                                                                                                                             |
 
 ### "Current visitors" — superseded by "entered today" (post-Phase-7)
 
@@ -712,9 +733,15 @@ one large speculative migration:
   backing the `DISTINCT ON` current-visitors query. No `OrganizationPolicy`
   columns changed — the Phase 7 policy UI exposes fields that already
   existed since Phase 4–6, it doesn't add new ones.
-- **Phase 8+**: `Device`, `Vehicle`/`VisitorVehicle`/`ResidentVehicle`,
-  `BlockedEntity`, `DataRetentionRecord`, and the remaining entities
-  below, each migrated alongside the business logic that uses them.
+- **Post-Phase-7** (`20260908174240_add_vehicles`): adds `Vehicle`,
+  `VisitorVehicle`, `ResidentVehicle` — no enum changes, no columns on
+  any existing table. Ahead of the rest of the originally-planned
+  "Phase 8+" batch below, since it plugs directly into the already-live
+  visitor-registration and resident-portal flows rather than depending
+  on anything else in that batch.
+- **Phase 8+ (remaining)**: `Device`, `BlockedEntity`,
+  `DataRetentionRecord`, and the remaining entities below, each
+  migrated alongside the business logic that uses them.
 
 Adjustments from the original Phase 0 proposal, made while implementing
 Phases 2–4: `PLATFORM_SUPER_ADMIN` is `User.platformRole` (a nullable

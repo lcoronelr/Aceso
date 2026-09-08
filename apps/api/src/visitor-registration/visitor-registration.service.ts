@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { generateSecureToken, hashIdentityLookup, hashToken } from '@acceso/security';
 import type { Env } from '@acceso/config';
 import type { Prisma } from '@acceso/database';
@@ -11,6 +11,7 @@ import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { VehiclesService } from '../vehicles/vehicles.service.js';
 import {
   RegistrationPolicyViolationException,
   RegistrationTokenInvalidException,
@@ -29,10 +30,13 @@ const CONSENT_POLICY_VERSION = 'phase5-placeholder-v1';
 
 @Injectable()
 export class VisitorRegistrationService {
+  private readonly logger = new Logger('VisitorRegistration');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly vehicles: VehiclesService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -177,6 +181,24 @@ export class VisitorRegistrationService {
       type: 'VISITOR_REGISTERED',
       payload: { visitorName: body.fullName, unitLabel: invitation.unit.displayName },
     });
+
+    if (vehiclePlate) {
+      // Best-effort, after commit — a plate-recognition side effect,
+      // never allowed to fail a registration that has already
+      // succeeded. Same placement/error-handling shape as the
+      // notification dispatch above and AuditService.record.
+      try {
+        await this.vehicles.findOrCreateForVisitor(
+          invitation.organizationId,
+          vehiclePlate,
+          accessPass.visitorId,
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to link vehicle for visitor registration: ${(error as Error).message}`,
+        );
+      }
+    }
 
     return {
       visitorName: body.fullName,

@@ -10,3 +10,4 @@ export * from './organization.js';
 export * from './notifications.js';
 export * from './audit.js';
 export * from './visitors.js';
+export * from './vehicles.js';

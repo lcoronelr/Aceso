@@ -236,6 +236,7 @@ model User {
   accessEventsAsGuard     AccessEvent[]            @relation("AccessEventGuard")
   notifications           Notification[]
   notificationPreference  NotificationPreference?
+  residentVehicles        ResidentVehicle[]
 
   @@map("users")
 }
@@ -276,6 +277,9 @@ model Organization {
   accessPasses            AccessPass[]
   accessEvents            AccessEvent[]
   notifications           Notification[]
+  vehicles                Vehicle[]
+  visitorVehicles         VisitorVehicle[]
+  residentVehicles        ResidentVehicle[]
 
   @@map("organizations")
 }
@@ -420,6 +424,7 @@ model Visitor {
   consents     ConsentRecord[]
   accessPasses AccessPass[]
   accessEvents AccessEvent[]
+  vehicles     VisitorVehicle[]
 
   @@index([organizationId])
   @@map("visitors")
@@ -722,6 +727,78 @@ model ResidentUnitMembership {
   @@index([unitId])
   @@index([userId])
   @@map("resident_unit_memberships")
+}
+
+/// Normalizes a plate once per organization so the same physical
+/// vehicle can be recognized across multiple visits without
+/// duplicating plate data — see docs/database.md "Vehicle /
+/// VisitorVehicle / ResidentVehicle." Deliberately additive, not a
+/// migration of the free-text vehiclePlate columns already on
+/// Invitation/AccessPass/AccessEvent: those stay exactly as they are
+/// (append-only history — AccessEvent in particular is never mutated),
+/// this is a separate recognition registry layered on top.
+model Vehicle {
+  id             String   @id @default(cuid())
+  organizationId String
+  plate          String
+  description    String?
+  createdAt      DateTime @default(now())
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  visitorVehicles  VisitorVehicle[]
+  residentVehicles ResidentVehicle[]
+
+  @@unique([organizationId, plate])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("vehicles")
+}
+
+/// Join table: this vehicle has arrived with this visitor at least
+/// once. Cascade-deleted with either side — a current-state membership
+/// row, not history (the actual visit record lives on AccessEvent,
+/// untouched by this table's lifecycle).
+model VisitorVehicle {
+  id             String   @id @default(cuid())
+  organizationId String
+  vehicleId      String
+  visitorId      String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  visitor      Visitor      @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@unique([vehicleId, visitorId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([vehicleId])
+  @@index([visitorId])
+  @@map("visitor_vehicles")
+}
+
+/// Join table: a resident has registered this vehicle as their own.
+/// Same lifecycle shape as VisitorVehicle, keyed by User (identity),
+/// not OrganizationMembership — a resident's vehicle registration is
+/// theirs regardless of which organization membership they're acting
+/// under, matching ResidentUnitMembership's own User-keyed precedent.
+model ResidentVehicle {
+  id             String   @id @default(cuid())
+  organizationId String
+  vehicleId      String
+  userId         String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([vehicleId, userId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([vehicleId])
+  @@index([userId])
+  @@map("resident_vehicles")
 }
 
 /// A physical entrance/gate within an organization.

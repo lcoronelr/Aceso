@@ -17,6 +17,7 @@ const NAV_ITEMS = [
   { href: '/resident', labelKey: 'home' as const },
   { href: '/resident/invitations/new', labelKey: 'newInvitation' as const },
   { href: '/resident/invitations', labelKey: 'invitations' as const },
+  { href: '/resident/vehicles', labelKey: 'vehicles' as const },
   { href: '/resident/notifications', labelKey: 'notifications' as const },
 ];
 

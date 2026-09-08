@@ -34,6 +34,9 @@ import type {
   UnreadNotificationCountDto,
   VisitorDetailDto,
   VisitorDto,
+  MyVehicleDto,
+  VehicleDetailDto,
+  VehicleDto,
 } from '@acceso/types';
 import { apiFetch, setAccessToken } from './api';
 
@@ -241,6 +244,28 @@ export function updateVisitorStatus(
   });
 }
 
+// ---- Vehicles ----
+
+export function listVehicles(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<VehicleDto>>(
+    `/organizations/${organizationId}/vehicles${toQuery(params)}`,
+  );
+}
+
+export function createVehicle(
+  organizationId: string,
+  body: { plate: string; description?: string },
+) {
+  return apiFetch<VehicleDto>(`/organizations/${organizationId}/vehicles`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function getVehicle(organizationId: string, vehicleId: string) {
+  return apiFetch<VehicleDetailDto>(`/organizations/${organizationId}/vehicles/${vehicleId}`);
+}
+
 // ---- Guards ----
 
 export function listGuards(organizationId: string, params?: ListParams) {
@@ -289,6 +314,14 @@ export function getMyUnits() {
 
 export function getMyGates() {
   return apiFetch<MyGateDto[]>('/me/gates');
+}
+
+export function getMyVehicles() {
+  return apiFetch<MyVehicleDto[]>('/me/vehicles');
+}
+
+export function registerMyVehicle(body: { unitId: string; plate: string; description?: string }) {
+  return apiFetch<MyVehicleDto>('/me/vehicles', { method: 'POST', body });
 }
 
 // ---- Invitations ----

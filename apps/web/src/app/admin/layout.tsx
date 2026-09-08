@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: '/admin/guards', labelKey: 'guards' as const },
   { href: '/admin/gates', labelKey: 'gates' as const },
   { href: '/admin/visitors', labelKey: 'visitors' as const },
+  { href: '/admin/vehicles', labelKey: 'vehicles' as const },
   { href: '/admin/access', labelKey: 'access' as const },
   { href: '/admin/audit', labelKey: 'audit' as const },
   { href: '/admin/settings', labelKey: 'settings' as const },

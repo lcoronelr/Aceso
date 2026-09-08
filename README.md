@@ -761,7 +761,7 @@ Main resources:
 /me
 /units
 /residents
-/visitors        (no standalone resource — created only via /invitations/:token/register)
+/visitors        (created only via /invitations/:token/register; admin directory + block/unblock post-Phase-7)
 /invitations
 /access-passes
 /access-events    (as /organizations/:organizationId/access + /access/current)
@@ -772,8 +772,8 @@ Main resources:
 /audit
 /notifications
 /platform
+/vehicles         (post-Phase-7: admin registry + /me/vehicles resident self-service)
 /devices          (target model only — not yet implemented)
-/vehicles         (target model only — not yet implemented)
 ```
 
 Implemented today (Phase 2 + Phase 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7):
@@ -840,6 +840,16 @@ PATCH  /api/v1/organizations/:organizationId/settings   (org admin)
 GET    /api/v1/organizations/:organizationId/policy     (org admin)
 PATCH  /api/v1/organizations/:organizationId/policy     (org admin)
 GET    /api/v1/organizations/:organizationId/audit      (org admin)
+
+GET    /api/v1/organizations/:organizationId/visitors               (org admin)
+GET    /api/v1/organizations/:organizationId/visitors/:visitorId    (org admin)
+PATCH  /api/v1/organizations/:organizationId/visitors/:visitorId    (org admin — block/unblock)
+
+GET    /api/v1/organizations/:organizationId/vehicles               (org admin)
+POST   /api/v1/organizations/:organizationId/vehicles               (org admin)
+GET    /api/v1/organizations/:organizationId/vehicles/:vehicleId    (org admin)
+GET    /api/v1/me/vehicles   (any role — my own registered vehicles)
+POST   /api/v1/me/vehicles   (any role — register a vehicle for a unit I live in)
 
 GET    /api/v1/platform/organizations                              (platform super admin)
 POST   /api/v1/platform/organizations                              (platform super admin — creates an org + its first admin)

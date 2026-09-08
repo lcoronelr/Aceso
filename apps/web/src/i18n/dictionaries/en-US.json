@@ -38,6 +38,7 @@
       "gates": "Gates",
       "access": "Access log",
       "visitors": "Visitors",
+      "vehicles": "Vehicles",
       "settings": "Settings",
       "audit": "Audit log"
     },
@@ -141,6 +142,23 @@
       "unblockButton": "Unblock",
       "confirmBlockBody": "This visitor will be denied at every gate until unblocked, regardless of any valid pass they hold.",
       "confirmUnblockBody": "This visitor will be allowed through the gate again, subject to their pass's normal validity."
+    },
+    "vehicles": {
+      "title": "Vehicles",
+      "createButton": "Register vehicle",
+      "createTitle": "Register vehicle",
+      "emptyTitle": "No vehicles yet",
+      "emptyBody": "Vehicles appear here once a resident registers one or a visitor arrives with a plate.",
+      "plate": "Plate",
+      "description": "Description",
+      "descriptionOptional": "Description (optional)",
+      "residentCount": "Residents",
+      "visitorCount": "Visitors",
+      "backToList": "Back to vehicles",
+      "residentsTitle": "Registered by",
+      "noResidents": "No resident has registered this vehicle.",
+      "visitorsTitle": "Seen with",
+      "noVisitors": "No visitor has arrived with this vehicle yet."
     },
     "gates": {
       "title": "Gates",
@@ -248,6 +266,7 @@
       "newInvitation": "Invite a visitor",
       "invitations": "My invitations",
       "units": "My units",
+      "vehicles": "My vehicles",
       "notifications": "Notifications"
     },
     "home": {
@@ -299,6 +318,17 @@
       "validUntilLabel": "Visit ends",
       "submitButton": "Create invitation",
       "cancelButton": "Cancel"
+    },
+    "vehicles": {
+      "title": "My vehicles",
+      "subtitle": "Register your vehicle so guards can recognize it when you have visitors.",
+      "emptyTitle": "No vehicles registered yet",
+      "emptyBody": "Add your vehicle's plate below.",
+      "addTitle": "Add a vehicle",
+      "unitLabel": "Unit",
+      "plateLabel": "Plate",
+      "descriptionLabel": "Description (optional)",
+      "submitButton": "Register vehicle"
     },
     "detail": {
       "title": "Invitation",

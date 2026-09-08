@@ -21,6 +21,7 @@ import { AccessModule } from './access/access.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { VisitorsModule } from './visitors/visitors.module.js';
+import { VehiclesModule } from './vehicles/vehicles.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { RequestLoggingMiddleware } from './common/logging/request-logging.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -50,6 +51,7 @@ import { PlatformSuperAdminGuard } from './common/guards/platform-super-admin.gu
     NotificationsModule,
     PlatformModule,
     VisitorsModule,
+    VehiclesModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

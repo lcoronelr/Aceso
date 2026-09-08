@@ -38,6 +38,7 @@
       "gates": "Entradas",
       "access": "Historial de acceso",
       "visitors": "Visitantes",
+      "vehicles": "Vehículos",
       "settings": "Configuración",
       "audit": "Auditoría"
     },
@@ -141,6 +142,23 @@
       "unblockButton": "Desbloquear",
       "confirmBlockBody": "Este visitante será rechazado en cualquier entrada hasta que se desbloquee, sin importar si tiene un pase válido.",
       "confirmUnblockBody": "Este visitante podrá volver a entrar, sujeto a la validez normal de su pase."
+    },
+    "vehicles": {
+      "title": "Vehículos",
+      "createButton": "Registrar vehículo",
+      "createTitle": "Registrar vehículo",
+      "emptyTitle": "Todavía no hay vehículos",
+      "emptyBody": "Los vehículos aparecen aquí cuando un residente registra uno o un visitante llega con placa.",
+      "plate": "Placa",
+      "description": "Descripción",
+      "descriptionOptional": "Descripción (opcional)",
+      "residentCount": "Residentes",
+      "visitorCount": "Visitantes",
+      "backToList": "Volver a vehículos",
+      "residentsTitle": "Registrado por",
+      "noResidents": "Ningún residente ha registrado este vehículo.",
+      "visitorsTitle": "Visto con",
+      "noVisitors": "Ningún visitante ha llegado con este vehículo todavía."
     },
     "gates": {
       "title": "Entradas",
@@ -248,6 +266,7 @@
       "newInvitation": "Invitar visitante",
       "invitations": "Mis invitaciones",
       "units": "Mis viviendas",
+      "vehicles": "Mis vehículos",
       "notifications": "Notificaciones"
     },
     "home": {
@@ -299,6 +318,17 @@
       "validUntilLabel": "Fin de la visita",
       "submitButton": "Crear invitación",
       "cancelButton": "Cancelar"
+    },
+    "vehicles": {
+      "title": "Mis vehículos",
+      "subtitle": "Registra tu vehículo para que los guardias lo reconozcan cuando tengas visitas.",
+      "emptyTitle": "Todavía no has registrado vehículos",
+      "emptyBody": "Agrega la placa de tu vehículo abajo.",
+      "addTitle": "Agregar vehículo",
+      "unitLabel": "Vivienda",
+      "plateLabel": "Placa",
+      "descriptionLabel": "Descripción (opcional)",
+      "submitButton": "Registrar vehículo"
     },
     "detail": {
       "title": "Invitación",
