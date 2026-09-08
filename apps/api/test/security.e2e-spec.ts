@@ -8,9 +8,12 @@ import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import { resetRateLimits } from './utils/reset-rate-limits.js';
 import {
+  createAccessPass,
   createGate,
   createGuardWithGate,
+  createInvitation,
   createOrganization,
+  createRecurrenceRule,
   createResidentWithUnit,
   createUserWithMembership,
   createVisitor,
@@ -20,6 +23,28 @@ import { accessTokenFor } from './utils/auth.js';
 
 function minutesFromNow(minutes: number): Date {
   return new Date(Date.now() + minutes * 60 * 1000);
+}
+
+/**
+ * Today's local day-of-week (0=Sun..6=Sat) and hour in a given IANA
+ * timezone, right now — used only to build recurring-schedule test
+ * fixtures relative to the real wall-clock at test-run time (there's no
+ * clock-mocking convention elsewhere in this suite to reuse; see
+ * access-pass-status.util.test.ts and timezone.util.test.ts for the
+ * pure-function-with-explicit-`now` tests that cover the actual
+ * time-math instead).
+ */
+function localNow(timeZone: string): { dayOfWeek: number; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    hour: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const weekday = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  const dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
+  return { dayOfWeek, hour };
 }
 
 describe('Security scanner (e2e)', () => {
@@ -501,6 +526,179 @@ describe('Security scanner (e2e)', () => {
       );
       expect(otherGuardResponse.status).toBe(201);
     });
+  });
+
+  describe('recurring access (Phase 8)', () => {
+    // Organizations default to America/Managua (UTC-6, no DST) — see
+    // invitations.e2e-spec.ts "defaults a new organization's timezone."
+    const TIMEZONE = 'America/Managua';
+
+    it("AUTHORIZES a scan and entry when now is within today's scheduled window", async () => {
+      const { dayOfWeek, hour } = localNow(TIMEZONE);
+      const rule = {
+        daysOfWeek: [dayOfWeek],
+        startTime: `${pad(Math.max(0, hour - 1))}:00`,
+        endTime: `${pad(Math.min(23, hour + 1))}:59`,
+      };
+
+      const { accessPass, rawToken, gate, guardUser } = await setupGateAndPassWithRecurrence(rule, {
+        maxUses: null,
+      });
+      const guardToken = await accessTokenFor(app, guardUser.email);
+
+      const scanResponse = await scan(guardToken, gate.id, rawToken);
+      expect(scanResponse.status).toBe(201);
+      expect(scanResponse.body.decision).toBe('AUTHORIZED');
+      expect(scanResponse.body.pass.recurrence).toEqual({
+        daysOfWeek: rule.daysOfWeek,
+        startTime: rule.startTime,
+        endTime: rule.endTime,
+        maxVisits: null,
+      });
+
+      const entryResponse = await confirmEntry(
+        guardToken,
+        gate.id,
+        rawToken,
+        'MATCHED',
+        randomUUID(),
+      );
+      expect(entryResponse.status).toBe(201);
+      expect(entryResponse.body.decision).toBe('AUTHORIZED');
+
+      const fresh = await prisma.accessPass.findUniqueOrThrow({ where: { id: accessPass.id } });
+      expect(fresh.useCount).toBe(1);
+      // maxUses stays null (unlimited, no maxVisits cap on this fixture) — same mechanism as DAY_PASS.
+      expect(fresh.status).toBe('ACTIVE');
+    });
+
+    it("DENIES with OUTSIDE_RECURRING_SCHEDULE when today isn't a scheduled day", async () => {
+      const { dayOfWeek } = localNow(TIMEZONE);
+      const wrongDay = (dayOfWeek + 1) % 7;
+
+      const { rawToken, gate, guardUser } = await setupGateAndPassWithRecurrence(
+        { daysOfWeek: [wrongDay], startTime: '00:00', endTime: '23:59' },
+        { maxUses: null },
+      );
+      const guardToken = await accessTokenFor(app, guardUser.email);
+
+      const scanResponse = await scan(guardToken, gate.id, rawToken);
+      expect(scanResponse.status).toBe(201);
+      expect(scanResponse.body.decision).toBe('DENIED');
+      expect(scanResponse.body.reason).toBe('OUTSIDE_RECURRING_SCHEDULE');
+
+      const entryResponse = await confirmEntry(
+        guardToken,
+        gate.id,
+        rawToken,
+        'MATCHED',
+        randomUUID(),
+      );
+      expect(entryResponse.status).toBe(201);
+      expect(entryResponse.body.decision).toBe('DENIED');
+      expect(entryResponse.body.reason).toBe('OUTSIDE_RECURRING_SCHEDULE');
+
+      const events = await prisma.accessEvent.findMany({ where: { eventType: 'DENIED' } });
+      expect(events).toHaveLength(1);
+      expect(events[0]?.decisionReason).toBe('OUTSIDE_RECURRING_SCHEDULE');
+    });
+
+    it("DENIES with OUTSIDE_RECURRING_SCHEDULE when today is scheduled but now is outside today's time window", async () => {
+      const { dayOfWeek, hour } = localNow(TIMEZONE);
+      // A window guaranteed not to contain "now": below noon uses a
+      // late-evening window, at/after noon uses an early-morning one —
+      // either branch is impossible to overlap with the branch's own
+      // `hour` range, so this never flakes regardless of run time.
+      const farWindow =
+        hour < 12
+          ? { startTime: '22:00', endTime: '23:00' }
+          : { startTime: '00:00', endTime: '01:00' };
+
+      const { rawToken, gate, guardUser } = await setupGateAndPassWithRecurrence(
+        { daysOfWeek: [dayOfWeek], ...farWindow },
+        { maxUses: null },
+      );
+      const guardToken = await accessTokenFor(app, guardUser.email);
+
+      const scanResponse = await scan(guardToken, gate.id, rawToken);
+      expect(scanResponse.status).toBe(201);
+      expect(scanResponse.body.decision).toBe('DENIED');
+      expect(scanResponse.body.reason).toBe('OUTSIDE_RECURRING_SCHEDULE');
+    });
+
+    it('a non-recurring pass is unaffected by the recurring-schedule check', async () => {
+      const { rawToken, gate, guardUser } = await setupGateAndPass(prisma);
+      const guardToken = await accessTokenFor(app, guardUser.email);
+
+      const scanResponse = await scan(guardToken, gate.id, rawToken);
+      expect(scanResponse.status).toBe(201);
+      expect(scanResponse.body.decision).toBe('AUTHORIZED');
+      expect(scanResponse.body.pass.recurrence).toBeNull();
+    });
+
+    it('maxVisits exhausts the pass exactly like maxUses does for other pass types', async () => {
+      const { dayOfWeek, hour } = localNow(TIMEZONE);
+      const rule = {
+        daysOfWeek: [dayOfWeek],
+        startTime: pad(Math.max(0, hour - 1)) + ':00',
+        endTime: pad(Math.min(23, hour + 1)) + ':59',
+        maxVisits: 1,
+      };
+
+      const { rawToken, gate, guardUser, accessPass } = await setupGateAndPassWithRecurrence(rule, {
+        maxUses: 1,
+      });
+      const guardToken = await accessTokenFor(app, guardUser.email);
+
+      const first = await confirmEntry(guardToken, gate.id, rawToken, 'MATCHED', randomUUID());
+      expect(first.status).toBe(201);
+      expect(first.body.decision).toBe('AUTHORIZED');
+
+      const second = await confirmEntry(guardToken, gate.id, rawToken, 'MATCHED', randomUUID());
+      expect(second.status).toBe(201);
+      expect(second.body.decision).toBe('DENIED');
+      expect(second.body.reason).toBe('PASS_USED');
+
+      const fresh = await prisma.accessPass.findUniqueOrThrow({ where: { id: accessPass.id } });
+      expect(fresh.status).toBe('USED');
+    });
+
+    /** Same bundle setupGateAndPass builds, plus a RecurrenceRule attached to the pass. */
+    async function setupGateAndPassWithRecurrence(
+      rule: { daysOfWeek: number[]; startTime: string; endTime: string; maxVisits?: number },
+      passOverrides: Parameters<typeof setupGateAndPass>[1] = {},
+    ) {
+      const { organization, unit, user: resident } = await createResidentWithUnit(prisma);
+      const recurrenceRule = await createRecurrenceRule(prisma, organization.id, rule);
+      const { invitation } = await createInvitation(prisma, organization.id, unit.id, resident.id, {
+        status: 'REGISTERED',
+      });
+      const visitor = await createVisitor(prisma, organization.id);
+      const { accessPass, rawToken } = await createAccessPass(
+        prisma,
+        organization.id,
+        invitation.id,
+        visitor.id,
+        unit.id,
+        { ...passOverrides, recurrenceRuleId: recurrenceRule.id },
+      );
+      const { user: guardUser, gate } = await createGuardWithGate(prisma, organization.id);
+      return {
+        organization,
+        unit,
+        resident,
+        invitation,
+        visitor,
+        accessPass,
+        rawToken,
+        guardUser,
+        gate,
+      };
+    }
+
+    function pad(n: number): string {
+      return String(n).padStart(2, '0');
+    }
   });
 
   describe('regression: unrelated fixtures still usable', () => {

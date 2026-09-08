@@ -29,6 +29,9 @@
     "goToLoginButton": "Go to login",
     "logout": "Log out"
   },
+  "shared": {
+    "daysOfWeekShort": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  },
   "admin": {
     "nav": {
       "dashboard": "Dashboard",
@@ -245,6 +248,9 @@
       "requireVisitorDateOfBirthLabel": "Require the visitor's date of birth",
       "requireVisitorPhoneLabel": "Require the visitor's phone",
       "requireGateIdentityCheckLabel": "Require document check at the gate",
+      "allowRecurringAccessLabel": "Allow recurring invitations",
+      "maxRecurringDurationDaysLabel": "Maximum recurring invitation range (days)",
+      "maxRecurringVisitsCapLabel": "Maximum total visits a resident can set",
       "policyChangeSafetyNote": "Policy changes only affect future invitations and registrations. Already-issued passes keep the conditions they were created with.",
       "notificationsInfoTitle": "Resident notifications",
       "notificationsInfoBody": "Each resident controls their own notifications (in-app and email) from their portal. Real email delivery isn't connected to a provider yet — in this environment it's only logged safely for testing."
@@ -314,8 +320,14 @@
       "typeLabel": "Invitation type",
       "typeSingleUse": "Single use",
       "typeDayPass": "Day pass",
+      "typeRecurring": "Recurring",
       "validFromLabel": "Visit starts",
       "validUntilLabel": "Visit ends",
+      "recurringRangeHint": "For a recurring invitation, these dates are the outer range the schedule below applies within (e.g. \"Sep 1 to Dec 31\") — not a single visit window.",
+      "daysOfWeekLabel": "Allowed days",
+      "startTimeLabel": "Allowed from (time)",
+      "endTimeLabel": "Allowed until (time)",
+      "maxVisitsLabel": "Maximum total visits (optional)",
       "submitButton": "Create invitation",
       "cancelButton": "Cancel"
     },
@@ -360,7 +372,9 @@
       "confirmRevokePassButton": "Yes, revoke pass",
       "passRevoked": "This access pass was revoked.",
       "lastEntryLabel": "Entry recorded",
-      "lastExitLabel": "Exit recorded"
+      "lastExitLabel": "Exit recorded",
+      "recurrenceScheduleLabel": "Allowed schedule",
+      "recurrenceMaxVisitsLabel": "Total visits allowed"
     },
     "notifications": {
       "title": "Notifications",
@@ -395,6 +409,7 @@
     "organization": "Community",
     "unit": "Unit",
     "validity": "Validity",
+    "recurrenceScheduleLabel": "Allowed schedule",
     "registeredTitle": "You're already registered",
     "registeredBody": "This link was already used to complete your registration. If you saved your pass link (the one starting with /p/), open it to see your QR code."
   },
@@ -486,6 +501,7 @@
       "validityLabel": "Validity",
       "remainingUsesLabel": "Remaining uses",
       "remainingUsesUnlimited": "Unlimited",
+      "recurrenceScheduleLabel": "Allowed schedule",
       "vehiclePlateLabel": "Plate",
       "documentLabel": "Document",
       "selfReportedNote": "Document self-reported by the visitor",
@@ -501,6 +517,7 @@
       "reasonPassRevoked": "Pass revoked",
       "reasonPassUsed": "Pass already used",
       "reasonOutsideValidity": "Outside the allowed window",
+      "reasonOutsideRecurringSchedule": "Outside today's allowed schedule",
       "reasonVisitorBlocked": "Visitor blocked",
       "reasonIdentityMismatch": "Document doesn't match",
       "reasonIdentityNotPresented": "Document not presented",

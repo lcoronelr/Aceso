@@ -270,6 +270,41 @@ export default function AdminSettingsPage() {
                 checked={policy.allowDayPass}
                 onChange={(value) => void savePolicy({ allowDayPass: value })}
               />
+              <PolicyCheckbox
+                id="allow-recurring-access"
+                label={t.allowRecurringAccessLabel}
+                checked={policy.allowRecurringAccess}
+                onChange={(value) => void savePolicy({ allowRecurringAccess: value })}
+              />
+              <FormField
+                label={t.maxRecurringDurationDaysLabel}
+                htmlFor="max-recurring-duration-days"
+              >
+                <input
+                  id="max-recurring-duration-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  className={inputClassName}
+                  value={policy.maxRecurringDurationDays}
+                  onChange={(event) =>
+                    void savePolicy({ maxRecurringDurationDays: Number(event.target.value) })
+                  }
+                />
+              </FormField>
+              <FormField label={t.maxRecurringVisitsCapLabel} htmlFor="max-recurring-visits-cap">
+                <input
+                  id="max-recurring-visits-cap"
+                  type="number"
+                  min={1}
+                  max={10_000}
+                  className={inputClassName}
+                  value={policy.maxRecurringVisitsCap}
+                  onChange={(event) =>
+                    void savePolicy({ maxRecurringVisitsCap: Number(event.target.value) })
+                  }
+                />
+              </FormField>
             </div>
           )}
 

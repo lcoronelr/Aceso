@@ -19,6 +19,9 @@ export interface OrganizationPolicyDto {
   requireVisitorDateOfBirth: boolean;
   requireVisitorPhone: boolean;
   requireGateIdentityCheck: boolean;
+  allowRecurringAccess: boolean;
+  maxRecurringDurationDays: number;
+  maxRecurringVisitsCap: number;
 }
 
 export interface AdminDashboardSummaryDto {

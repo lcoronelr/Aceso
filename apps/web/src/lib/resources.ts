@@ -339,9 +339,10 @@ export function createInvitation(body: {
   visitorName: string;
   visitorPhone?: string;
   vehiclePlate?: string;
-  type: 'SINGLE_USE' | 'DAY_PASS';
+  type: 'SINGLE_USE' | 'DAY_PASS' | 'RECURRING';
   validFrom: string;
   validUntil: string;
+  recurrence?: { daysOfWeek: number[]; startTime: string; endTime: string; maxVisits?: number };
 }) {
   return apiFetch<CreateInvitationResponseDto>('/me/invitations', { method: 'POST', body });
 }

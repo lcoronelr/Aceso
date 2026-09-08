@@ -388,21 +388,22 @@ security.md "Idempotency."
 
 ## Development phases
 
-| Phase | Scope                                                                                                                                                                                                                                                 |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | Planning: product/architecture/database/security/threat-model docs — done                                                                                                                                                                             |
-| 1     | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done                                                                                                           |
-| 2     | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                                                                                                                              |
-| 3     | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                                                                                                                              |
-| 4     | Resident invitations, invitation policy, public token resolution, resident UI — done                                                                                                                                                                  |
-| 5     | Visitor registration and access-pass/QR generation — done                                                                                                                                                                                             |
-| 6     | Security scanner, QR validation, entry/exit confirmation, concurrency tests — done                                                                                                                                                                    |
-| **7** | **Pilot readiness: current-visitors scale fix, org settings/policy UI, notifications, admin audit/dashboard, PWA/scanner/error-experience hardening, structured logging/security headers/CORS/env validation, demo/pilot docs — current phase, done** |
-| 8     | Recurring visitors                                                                                                                                                                                                                                    |
-| 9     | Security hardening                                                                                                                                                                                                                                    |
-| 10    | Staging pilot, real-device testing                                                                                                                                                                                                                    |
+| Phase  | Scope                                                                                                                                                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0      | Planning: product/architecture/database/security/threat-model docs — done                                                                                                                                                               |
+| 1      | Foundation: monorepo, tooling, Postgres/Redis via Docker Compose, Prisma configured, Next.js + NestJS skeletons, health endpoint, CI — done                                                                                             |
+| 2      | Authentication, `OrganizationMembership`, RBAC, tenant isolation, sessions/refresh-token rotation — done                                                                                                                                |
+| 3      | Units, residents, guards, gates, guard/resident assignments, admin-controlled provisioning + activation, admin UI — done                                                                                                                |
+| 4      | Resident invitations, invitation policy, public token resolution, resident UI — done                                                                                                                                                    |
+| 5      | Visitor registration and access-pass/QR generation — done                                                                                                                                                                               |
+| 6      | Security scanner, QR validation, entry/exit confirmation, concurrency tests — done                                                                                                                                                      |
+| 7      | Pilot readiness: current-visitors scale fix, org settings/policy UI, notifications, admin audit/dashboard, PWA/scanner/error-experience hardening, structured logging/security headers/CORS/env validation, demo/pilot docs — done      |
+| post-7 | Visitor blocklist admin UI, real email delivery (Resend), vehicle tracking (`Vehicle`/`VisitorVehicle`/`ResidentVehicle`, automatic cross-visit recognition) — done, ahead of Phase 8 since each plugs directly into already-live flows |
+| **8**  | **Recurring visitors: `RecurrenceRule`, recurring invitations/passes, timezone-aware daily-window redemption check — current phase, done**                                                                                              |
+| 9      | Security hardening                                                                                                                                                                                                                      |
+| 10     | Staging pilot, real-device testing                                                                                                                                                                                                      |
 
-Work stops at the end of Phase 7 until explicitly told to continue. Real
+Work stops at the end of Phase 8 until explicitly told to continue. Real
 physical-device camera testing (iPhone Safari, Android Chrome) remains
 outstanding regardless — see
 [security.md](./security.md#scanner-hardening-phase-7-review) and

@@ -154,6 +154,8 @@ export async function createInvitation(
     registrationTokenExpiresAt?: Date;
     revokedAt?: Date | null;
     revokedByUserId?: string | null;
+    maxUses?: number | null;
+    recurrenceRuleId?: string | null;
   } = {},
 ) {
   const now = new Date();
@@ -172,11 +174,12 @@ export async function createInvitation(
         status: overrides.status ?? 'PENDING_REGISTRATION',
         validFrom,
         validUntil,
-        maxUses: 1,
+        maxUses: 'maxUses' in overrides ? overrides.maxUses : 1,
         registrationTokenHash: hashToken(rawToken),
         registrationTokenExpiresAt: overrides.registrationTokenExpiresAt ?? validUntil,
         revokedAt: overrides.revokedAt ?? null,
         revokedByUserId: overrides.revokedByUserId ?? null,
+        recurrenceRuleId: overrides.recurrenceRuleId ?? null,
       },
     })
     .then((invitation) => ({ invitation, rawToken }));
@@ -238,6 +241,28 @@ export async function createVisitorIdentity(
   });
 }
 
+/** Direct-DB RecurrenceRule creation, for attaching to a fixture Invitation/AccessPass in recurring-access tests. */
+export async function createRecurrenceRule(
+  prisma: PrismaService,
+  organizationId: string,
+  overrides: {
+    daysOfWeek?: number[];
+    startTime?: string;
+    endTime?: string;
+    maxVisits?: number | null;
+  } = {},
+) {
+  return prisma.recurrenceRule.create({
+    data: {
+      organizationId,
+      daysOfWeek: overrides.daysOfWeek ?? [0, 1, 2, 3, 4, 5, 6],
+      startTime: overrides.startTime ?? '00:00',
+      endTime: overrides.endTime ?? '23:59',
+      maxVisits: overrides.maxVisits ?? null,
+    },
+  });
+}
+
 export const TEST_PASS_RAW_TOKEN = 'test-raw-pass-token';
 
 /**
@@ -259,6 +284,7 @@ export async function createAccessPass(
     maxUses?: number | null;
     revokedAt?: Date | null;
     revokedByUserId?: string | null;
+    recurrenceRuleId?: string | null;
   } = {},
 ) {
   const now = new Date();
@@ -284,6 +310,7 @@ export async function createAccessPass(
         maxUses: 'maxUses' in overrides ? overrides.maxUses : 1,
         revokedAt: overrides.revokedAt ?? null,
         revokedByUserId: overrides.revokedByUserId ?? null,
+        recurrenceRuleId: overrides.recurrenceRuleId ?? null,
       },
     })
     .then((accessPass) => ({ accessPass, rawToken }));

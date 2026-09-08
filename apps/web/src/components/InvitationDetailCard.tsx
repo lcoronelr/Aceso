@@ -10,6 +10,7 @@ import type {
 import { revokeAccessPass, revokeInvitation } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
+import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { ConfirmDialog } from './ConfirmDialog';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -164,6 +165,22 @@ export function InvitationDetailCard({
             {formatInTimeZone(invitation.validUntil, timeZone)}
           </dd>
         </div>
+        {invitation.recurrence && (
+          <div>
+            <dt className="text-sm text-slate-500">{t.recurrenceScheduleLabel}</dt>
+            <dd className="text-sm font-medium text-slate-900">
+              {formatRecurrenceSchedule(invitation.recurrence, dictionary.shared.daysOfWeekShort)}
+            </dd>
+          </div>
+        )}
+        {invitation.recurrence?.maxVisits != null && (
+          <div>
+            <dt className="text-sm text-slate-500">{t.recurrenceMaxVisitsLabel}</dt>
+            <dd className="text-sm font-medium text-slate-900">
+              {invitation.recurrence.maxVisits}
+            </dd>
+          </div>
+        )}
       </dl>
 
       {invitation.status === 'REVOKED' && (

@@ -40,6 +40,7 @@ type InvitationWithUnit = Prisma.InvitationGetPayload<{
     unit: true;
     organization: true;
     accessPass: { include: { accessEvents: true } };
+    recurrenceRule: true;
   };
 }>;
 
@@ -89,6 +90,7 @@ export class InvitationsService {
           unit: true,
           organization: true,
           accessPass: { include: { accessEvents: true } },
+          recurrenceRule: true,
         },
         // Most-recent-first: a resident cares about their newest
         // invitations, unlike the admin unit/gate lists which sort by
@@ -123,6 +125,7 @@ export class InvitationsService {
       validUntil,
       type: body.type,
       vehiclePlate: body.vehiclePlate,
+      recurrence: body.recurrence,
       policy,
       now,
     });
@@ -148,26 +151,52 @@ export class InvitationsService {
     // descriptive for now, not enforced anywhere in Phase 4).
     const maxUses = body.type === 'SINGLE_USE' ? 1 : null;
 
-    const invitation = await this.prisma.invitation.create({
-      data: {
-        organizationId,
-        unitId: unit.id,
-        createdByUserId: userId,
-        visitorName: body.visitorName,
-        visitorPhone: body.visitorPhone ?? null,
-        vehiclePlate: body.vehiclePlate ?? null,
-        type: body.type,
-        validFrom,
-        validUntil,
-        maxUses,
-        registrationTokenHash: hashToken(rawToken),
-        // V1 types have no reason for the registration link to outlive
-        // the visit window itself — kept as a distinct column (not just
-        // reusing validUntil) so a later type (e.g. RECURRING) can give
-        // it an independent lifetime without a schema change.
-        registrationTokenExpiresAt: validUntil,
-      },
-      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
+    const invitation = await this.prisma.$transaction(async (tx) => {
+      // InvitationUncheckedCreateInput (the variant TS infers here, since
+      // every other relation on this call is already a scalar FK) only
+      // exposes recurrenceRuleId, not a nested `recurrenceRule: {create}`
+      // — so the RecurrenceRule row has to be created first and linked by
+      // id, both inside the same transaction so neither is ever left
+      // orphaned by the other failing.
+      const recurrenceRule = body.recurrence
+        ? await tx.recurrenceRule.create({
+            data: {
+              organizationId,
+              daysOfWeek: body.recurrence.daysOfWeek,
+              startTime: body.recurrence.startTime,
+              endTime: body.recurrence.endTime,
+              maxVisits: body.recurrence.maxVisits ?? null,
+            },
+          })
+        : null;
+
+      return tx.invitation.create({
+        data: {
+          organizationId,
+          unitId: unit.id,
+          createdByUserId: userId,
+          visitorName: body.visitorName,
+          visitorPhone: body.visitorPhone ?? null,
+          vehiclePlate: body.vehiclePlate ?? null,
+          type: body.type,
+          validFrom,
+          validUntil,
+          maxUses,
+          registrationTokenHash: hashToken(rawToken),
+          // V1 types have no reason for the registration link to outlive
+          // the visit window itself — kept as a distinct column (not just
+          // reusing validUntil) so a later type (e.g. RECURRING) can give
+          // it an independent lifetime without a schema change.
+          registrationTokenExpiresAt: validUntil,
+          recurrenceRuleId: recurrenceRule?.id ?? null,
+        },
+        include: {
+          unit: true,
+          organization: true,
+          accessPass: { include: { accessEvents: true } },
+          recurrenceRule: true,
+        },
+      });
     });
 
     await this.audit.record({
@@ -196,7 +225,12 @@ export class InvitationsService {
   async getDetail(userId: string, invitationId: string): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
+      include: {
+        unit: true,
+        organization: true,
+        accessPass: { include: { accessEvents: true } },
+        recurrenceRule: true,
+      },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -222,7 +256,12 @@ export class InvitationsService {
   ): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, createdByUserId: userId },
-      include: { unit: true, organization: true, accessPass: { include: { accessEvents: true } } },
+      include: {
+        unit: true,
+        organization: true,
+        accessPass: { include: { accessEvents: true } },
+        recurrenceRule: true,
+      },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found.');
@@ -279,7 +318,7 @@ export class InvitationsService {
       // No accessPass here — this public endpoint intentionally never
       // exposes pass data, even indirectly; see docs/security.md
       // "Pass-view credential."
-      include: { unit: true, organization: true },
+      include: { unit: true, organization: true, recurrenceRule: true },
     });
 
     if (!invitation) {
@@ -309,6 +348,14 @@ export class InvitationsService {
       validUntil: invitation.validUntil.toISOString(),
       visitorName: invitation.visitorName,
       vehiclePlate: invitation.vehiclePlate,
+      recurrence: invitation.recurrenceRule
+        ? {
+            daysOfWeek: invitation.recurrenceRule.daysOfWeek,
+            startTime: invitation.recurrenceRule.startTime,
+            endTime: invitation.recurrenceRule.endTime,
+            maxVisits: invitation.recurrenceRule.maxVisits,
+          }
+        : null,
       registration,
     };
   }
@@ -348,10 +395,11 @@ export class InvitationsService {
     validUntil: Date;
     type: string;
     vehiclePlate?: string;
+    recurrence?: { maxVisits?: number };
     policy: ResolvedOrganizationPolicy;
     now: Date;
   }): void {
-    const { validFrom, validUntil, type, vehiclePlate, policy, now } = params;
+    const { validFrom, validUntil, type, vehiclePlate, recurrence, policy, now } = params;
 
     if (validFrom.getTime() < now.getTime() - VALID_FROM_PAST_GRACE_MS) {
       throw new InvitationPolicyViolationException('validFrom cannot be in the past.');
@@ -365,17 +413,44 @@ export class InvitationsService {
     }
 
     const durationMs = validUntil.getTime() - validFrom.getTime();
-    const maxDurationMs = policy.maxInvitationDurationHours * 60 * 60 * 1000;
-    if (durationMs > maxDurationMs) {
-      throw new InvitationPolicyViolationException(
-        `Invitations cannot be valid for more than ${policy.maxInvitationDurationHours} hours.`,
-      );
+    // RECURRING's validFrom/validUntil is the outer date range (e.g.
+    // "Sep 1 to Dec 31"), a fundamentally different quantity than a
+    // SINGLE_USE/DAY_PASS's single-visit window — bounded against its
+    // own policy field rather than maxInvitationDurationHours, which
+    // stays meaningless for this type.
+    if (type === 'RECURRING') {
+      const maxDurationMs = policy.maxRecurringDurationDays * 24 * 60 * 60 * 1000;
+      if (durationMs > maxDurationMs) {
+        throw new InvitationPolicyViolationException(
+          `Recurring invitations cannot span more than ${policy.maxRecurringDurationDays} days.`,
+        );
+      }
+    } else {
+      const maxDurationMs = policy.maxInvitationDurationHours * 60 * 60 * 1000;
+      if (durationMs > maxDurationMs) {
+        throw new InvitationPolicyViolationException(
+          `Invitations cannot be valid for more than ${policy.maxInvitationDurationHours} hours.`,
+        );
+      }
     }
 
     if (type === 'DAY_PASS' && !policy.allowDayPass) {
       throw new InvitationPolicyViolationException(
         'Day-pass invitations are not allowed for this organization.',
       );
+    }
+
+    if (type === 'RECURRING') {
+      if (!policy.allowRecurringAccess) {
+        throw new InvitationPolicyViolationException(
+          'Recurring invitations are not allowed for this organization.',
+        );
+      }
+      if (recurrence?.maxVisits && recurrence.maxVisits > policy.maxRecurringVisitsCap) {
+        throw new InvitationPolicyViolationException(
+          `maxVisits cannot exceed ${policy.maxRecurringVisitsCap} for this organization.`,
+        );
+      }
     }
 
     if (vehiclePlate && !policy.allowResidentVehiclePlate) {
@@ -403,6 +478,14 @@ export class InvitationsService {
       revokedAt: invitation.revokedAt?.toISOString() ?? null,
       revocationReason: invitation.revocationReason,
       createdAt: invitation.createdAt.toISOString(),
+      recurrence: invitation.recurrenceRule
+        ? {
+            daysOfWeek: invitation.recurrenceRule.daysOfWeek,
+            startTime: invitation.recurrenceRule.startTime,
+            endTime: invitation.recurrenceRule.endTime,
+            maxVisits: invitation.recurrenceRule.maxVisits,
+          }
+        : null,
       accessPass: invitation.accessPass
         ? toAccessPassSummary(invitation.accessPass, invitation.accessPass.accessEvents, now)
         : null,

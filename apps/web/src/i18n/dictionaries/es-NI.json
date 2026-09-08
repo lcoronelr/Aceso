@@ -29,6 +29,9 @@
     "goToLoginButton": "Ir a iniciar sesión",
     "logout": "Cerrar sesión"
   },
+  "shared": {
+    "daysOfWeekShort": ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
+  },
   "admin": {
     "nav": {
       "dashboard": "Panel",
@@ -245,6 +248,9 @@
       "requireVisitorDateOfBirthLabel": "Exigir fecha de nacimiento del visitante",
       "requireVisitorPhoneLabel": "Exigir teléfono del visitante",
       "requireGateIdentityCheckLabel": "Exigir verificación de documento en la entrada",
+      "allowRecurringAccessLabel": "Permitir invitaciones recurrentes",
+      "maxRecurringDurationDaysLabel": "Rango máximo de invitación recurrente (días)",
+      "maxRecurringVisitsCapLabel": "Máximo de visitas totales que puede fijar un residente",
       "policyChangeSafetyNote": "Los cambios de política solo afectan invitaciones y registros futuros. Los pases ya emitidos conservan las condiciones con las que fueron creados.",
       "notificationsInfoTitle": "Notificaciones de residentes",
       "notificationsInfoBody": "Cada residente controla sus propias notificaciones (app y correo) desde su portal. El envío de correo real todavía no está conectado a un proveedor — en este entorno solo se registra de forma segura para pruebas."
@@ -314,8 +320,14 @@
       "typeLabel": "Tipo de invitación",
       "typeSingleUse": "Uso único",
       "typeDayPass": "Pase de día",
+      "typeRecurring": "Recurrente",
       "validFromLabel": "Inicio de la visita",
       "validUntilLabel": "Fin de la visita",
+      "recurringRangeHint": "Para una invitación recurrente, estas fechas son el rango general en el que aplica el horario de abajo (ej. \"1 de sep al 31 de dic\") — no una sola visita.",
+      "daysOfWeekLabel": "Días permitidos",
+      "startTimeLabel": "Permitido desde (hora)",
+      "endTimeLabel": "Permitido hasta (hora)",
+      "maxVisitsLabel": "Máximo de visitas totales (opcional)",
       "submitButton": "Crear invitación",
       "cancelButton": "Cancelar"
     },
@@ -360,7 +372,9 @@
       "confirmRevokePassButton": "Sí, revocar pase",
       "passRevoked": "Este pase de acceso fue revocado.",
       "lastEntryLabel": "Entrada registrada",
-      "lastExitLabel": "Salida registrada"
+      "lastExitLabel": "Salida registrada",
+      "recurrenceScheduleLabel": "Horario permitido",
+      "recurrenceMaxVisitsLabel": "Total de visitas permitidas"
     },
     "notifications": {
       "title": "Notificaciones",
@@ -395,6 +409,7 @@
     "organization": "Comunidad",
     "unit": "Vivienda",
     "validity": "Vigencia",
+    "recurrenceScheduleLabel": "Horario permitido",
     "registeredTitle": "Ya te registraste",
     "registeredBody": "Este enlace ya se usó para completar tu registro. Si guardaste el enlace de tu pase (el que empieza con /p/), abrilo para ver tu código QR."
   },
@@ -486,6 +501,7 @@
       "validityLabel": "Vigencia",
       "remainingUsesLabel": "Usos restantes",
       "remainingUsesUnlimited": "Ilimitados",
+      "recurrenceScheduleLabel": "Horario permitido",
       "vehiclePlateLabel": "Placa",
       "documentLabel": "Documento",
       "selfReportedNote": "Documento registrado por el visitante",
@@ -501,6 +517,7 @@
       "reasonPassRevoked": "Pase revocado",
       "reasonPassUsed": "Pase ya utilizado",
       "reasonOutsideValidity": "Fuera del horario permitido",
+      "reasonOutsideRecurringSchedule": "Fuera del horario permitido para hoy",
       "reasonVisitorBlocked": "Visitante bloqueado",
       "reasonIdentityMismatch": "Documento no coincide",
       "reasonIdentityNotPresented": "Documento no presentado",

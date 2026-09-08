@@ -315,6 +315,155 @@ describe('Invitations (e2e)', () => {
       expect(response.body.error.code).toBe('INVITATION_POLICY_VIOLATION');
     });
 
+    it('creates a RECURRING invitation with its schedule attached', async () => {
+      const { user, unit } = await createResidentWithUnit(prisma);
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Recurring Visitor',
+          type: 'RECURRING',
+          validFrom: iso(1),
+          validUntil: iso(24 * 30),
+          recurrence: {
+            daysOfWeek: [1, 3, 5],
+            startTime: '07:00',
+            endTime: '16:00',
+            maxVisits: 40,
+          },
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.invitation.type).toBe('RECURRING');
+      expect(response.body.invitation.recurrence).toEqual({
+        daysOfWeek: [1, 3, 5],
+        startTime: '07:00',
+        endTime: '16:00',
+        maxVisits: 40,
+      });
+      // RECURRING never uses the SINGLE_USE `maxUses = 1` shortcut —
+      // total-visit limiting is maxVisits' job, copied onto the pass's
+      // own maxUses only at registration time.
+      expect(response.body.invitation.maxUses).toBeNull();
+
+      const row = await prisma.invitation.findUniqueOrThrow({
+        where: { id: response.body.invitation.id },
+        include: { recurrenceRule: true },
+      });
+      expect(row.recurrenceRule?.daysOfWeek).toEqual([1, 3, 5]);
+    });
+
+    it('rejects a RECURRING invitation missing its recurrence schedule', async () => {
+      const { user, unit } = await createResidentWithUnit(prisma);
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Visitor',
+          type: 'RECURRING',
+          validFrom: iso(1),
+          validUntil: iso(24 * 30),
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('rejects a recurrence schedule on a non-RECURRING invitation', async () => {
+      const { user, unit } = await createResidentWithUnit(prisma);
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Visitor',
+          type: 'SINGLE_USE',
+          validFrom: iso(1),
+          validUntil: iso(2),
+          recurrence: { daysOfWeek: [1], startTime: '07:00', endTime: '16:00' },
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('rejects a RECURRING invitation when the organization policy disallows it', async () => {
+      const { user, organization, unit } = await createResidentWithUnit(prisma);
+      await prisma.organizationPolicy.create({
+        data: { organizationId: organization.id, allowRecurringAccess: false },
+      });
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Visitor',
+          type: 'RECURRING',
+          validFrom: iso(1),
+          validUntil: iso(24 * 30),
+          recurrence: { daysOfWeek: [1], startTime: '07:00', endTime: '16:00' },
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVITATION_POLICY_VIOLATION');
+    });
+
+    it('rejects a RECURRING invitation whose outer range exceeds maxRecurringDurationDays', async () => {
+      const { user, organization, unit } = await createResidentWithUnit(prisma);
+      await prisma.organizationPolicy.create({
+        data: { organizationId: organization.id, maxRecurringDurationDays: 5 },
+      });
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Visitor',
+          type: 'RECURRING',
+          validFrom: iso(1),
+          validUntil: iso(24 * 30),
+          recurrence: { daysOfWeek: [1], startTime: '07:00', endTime: '16:00' },
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVITATION_POLICY_VIOLATION');
+    });
+
+    it('rejects a RECURRING invitation whose maxVisits exceeds maxRecurringVisitsCap', async () => {
+      const { user, organization, unit } = await createResidentWithUnit(prisma);
+      await prisma.organizationPolicy.create({
+        data: { organizationId: organization.id, maxRecurringVisitsCap: 10 },
+      });
+      const token = await accessTokenFor(app, user.email);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/me/invitations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          unitId: unit.id,
+          visitorName: 'Visitor',
+          type: 'RECURRING',
+          validFrom: iso(1),
+          validUntil: iso(24 * 30),
+          recurrence: { daysOfWeek: [1], startTime: '07:00', endTime: '16:00', maxVisits: 500 },
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVITATION_POLICY_VIOLATION');
+    });
+
     it('rejects exceeding the max-active-invitations-per-resident policy', async () => {
       const { user, organization, unit } = await createResidentWithUnit(prisma);
       await prisma.organizationPolicy.create({

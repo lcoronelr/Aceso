@@ -1,5 +1,5 @@
 import type { DocumentType } from './access-pass.js';
-import type { InvitationType } from './invitations.js';
+import type { InvitationType, RecurrenceScheduleDto } from './invitations.js';
 
 export type AccessEventType = 'ENTRY' | 'EXIT' | 'DENIED' | 'MANUAL_ENTRY' | 'MANUAL_EXIT';
 
@@ -14,6 +14,7 @@ export type AccessDecisionReason =
   | 'PASS_REVOKED'
   | 'PASS_USED'
   | 'OUTSIDE_VALIDITY'
+  | 'OUTSIDE_RECURRING_SCHEDULE'
   | 'VISITOR_BLOCKED'
   | 'GUARD_DENIED'
   | 'OTHER';
@@ -59,6 +60,8 @@ export interface ScanPassDto {
   validUntil: string;
   /** Null = unlimited within the validity window (DAY_PASS); otherwise uses remaining before the pass becomes USED. */
   remainingUses: number | null;
+  /** Present only when type === 'RECURRING' — lets the guard UI show "why" a denial happened (e.g. "Mon/Wed/Fri 7:00-16:00"). */
+  recurrence: RecurrenceScheduleDto | null;
 }
 
 /**

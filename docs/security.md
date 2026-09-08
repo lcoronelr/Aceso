@@ -673,6 +673,74 @@ closed in the interim. The service re-fetches the pass and re-runs
 `computeAccessDecision` to report the _real, current_ reason rather
 than a stale guess.
 
+### Recurring redemption window
+
+A `RECURRING` pass (Phase 8, see
+[database.md "RecurrenceRule"](./database.md#recurrencerule--implemented-phase-8))
+needs one more check inside the same atomic `UPDATE` above: not just
+"is `now` within `validFrom`/`validUntil`" (the outer date range) but
+"is `now` also within _today's_ scheduled day-of-week and time-of-day."
+Unlike `validFrom`/`validUntil` (fixed UTC instants), a schedule like
+"Mon/Wed/Fri 7am–4pm" is inherently local time — meaningless without
+the organization's timezone — which raised a real design choice:
+
+- ❌ **Push day/time extraction into the raw SQL itself**
+  (`EXTRACT(DOW FROM now() AT TIME ZONE org.timezone)`) would require
+  joining `Organization` into the atomic `UPDATE` — a meaningfully
+  bigger, riskier change to the single most safety-critical query in
+  this codebase.
+- ✅ **Compute today's allowed window as two UTC instants in the
+  application, immediately before the transaction**, then pass those
+  as ordinary bind parameters into the same `WHERE` clause — chosen
+  instead, because it keeps the query's actual time-comparison
+  mechanism identical to the existing `validFrom`/`validUntil` checks
+  (bind-parameter instants compared server-side, no app-side
+  pre-check-then-trust gap). The only new thing is that one bind
+  parameter is now itself derived from a recurrence rule instead of
+  being a stored column.
+
+`computeTodaysRecurringWindowUtc` (`apps/api/src/common/timezone.util.ts`)
+does the computation, reusing the exact same
+`Intl.DateTimeFormat`-based offset-derivation technique as
+`startOfTodayUtc` (format `now` through the organization's timezone,
+measure the drift from a UTC-naive guess, apply it) — extended to also
+resolve the local day-of-week and a specific start/end time-of-day. It
+returns `null` when today's local day-of-week isn't in the schedule at
+all. The extended `WHERE` clause:
+
+```sql
+  AND (
+    "recurrenceRuleId" IS NULL
+    OR now() BETWEEN $3::timestamptz AND $4::timestamptz
+  )
+```
+
+`$3`/`$4` are the computed `windowStart`/`windowEnd` — real JS `Date`
+instances (absolute instants), so they're compared against bare `now()`
+(itself `timestamptz`, timezone-independent internally) rather than
+against `(now() AT TIME ZONE 'UTC')` — the naive-timestamp comparison
+`validFrom`/`validUntil` use. Mixing the two conventions in one clause
+would reintroduce exactly the session-timezone skew bug the
+`AT TIME ZONE 'UTC'` rule above exists to prevent; explicit
+`::timestamptz` casts on both sides of this second comparison keep it
+unambiguous regardless of the Postgres session's configured `TimeZone`.
+A pass with no `recurrenceRuleId` (every `SINGLE_USE`/`DAY_PASS` pass)
+short-circuits the `OR` and is completely unaffected.
+
+The window is **recomputed fresh on every attempt, including a retried
+redemption** — never cached or stored — so there is no staleness
+window to reason about. This is a UX-correctness property, not a
+security one: a few seconds of clock drift at a day/time _boundary_ is
+an inconsequential edge case, unlike the double-redemption race the
+rest of this query protects against. The identical check (same helper,
+same organization timezone) also gates the read-only `scan()` pre-check
+and `confirmEntry`'s pre-check, both via `computeAccessDecision`, so a
+guard sees `OUTSIDE_RECURRING_SCHEDULE` (distinct from
+`OUTSIDE_VALIDITY` — see
+[database.md "AccessEvent"](./database.md#accessevent--implemented-phase-6))
+consistently across scan and entry, exactly like every other denial
+reason in this system.
+
 ### Idempotency
 
 Mobile networks are unreliable; a guard may tap "CONFIRMAR ENTRADA"
@@ -702,7 +770,7 @@ index.
 
 ### Single-use vs. day-pass redemption semantics
 
-See [database.md "Single-use vs. day-pass redemption semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit)
+See [database.md "Single-use vs. day-pass redemption semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit-recurrenceruleid-added-phase-8)
 for the schema-level mechanics. In short: `SINGLE_USE` (`maxUses = 1`)
 becomes `USED` on its first successful entry; `DAY_PASS` (`maxUses =
 null`) never becomes `USED` through ordinary entries and supports
@@ -721,7 +789,7 @@ a residential gate never check visitors on the way out — see
 [architecture.md](./architecture.md#current-status). A `DAY_PASS`'s
 "repeated entry within its validity window" (see [database.md
 "Single-use vs. day-pass redemption
-semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit))
+semantics"](./database.md#accesspass--implemented-phase-5-creation-phase-6-redemptionexit-recurrenceruleid-added-phase-8))
 is enforced purely by `maxUses = null` never becoming `USED` — it no
 longer depends on any exit event existing first.
 
@@ -803,7 +871,7 @@ time zone`, not `timestamptz`; Prisma's client always reads/writes
   are pure functions with no I/O, unit-tested directly against fixed
   instants for the exact time-boundary cases that are easy to get wrong:
   not-yet-active, expired, and the exact-boundary instant itself (is
-  `now === validUntil` still valid?). See [database.md](./database.md#invitation--implemented-phase-4-registeredat-added-phase-5)
+  `now === validUntil` still valid?). See [database.md](./database.md#invitation--implemented-phase-4-registeredat-added-phase-5-recurrenceruleid-added-phase-8)
   for why `EXPIRED`/"not active yet" are computed rather than stored.
 - `AccessPass.validFrom`/`validUntil`/`maxUses` (Phase 5) are copied
   directly from the invitation at registration time — the pass's

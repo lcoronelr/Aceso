@@ -60,7 +60,7 @@ export class VisitorRegistrationService {
 
     const invitation = await this.prisma.invitation.findUnique({
       where: { registrationTokenHash: hashToken(rawInvitationToken) },
-      include: { unit: true, organization: true },
+      include: { unit: true, organization: true, recurrenceRule: true },
     });
     if (!invitation) {
       throw new RegistrationTokenInvalidException();
@@ -118,6 +118,24 @@ export class VisitorRegistrationService {
         },
       });
 
+      // A fresh, independently-owned row — never a shared reference to
+      // the invitation's RecurrenceRule — matching this registration's
+      // existing "copy validFrom/validUntil/maxUses verbatim from
+      // invitation to pass" precedent exactly. Created first (like
+      // InvitationsService.create) since AccessPassUncheckedCreateInput
+      // only exposes recurrenceRuleId, not a nested create.
+      const passRecurrenceRule = invitation.recurrenceRule
+        ? await tx.recurrenceRule.create({
+            data: {
+              organizationId: invitation.organizationId,
+              daysOfWeek: invitation.recurrenceRule.daysOfWeek,
+              startTime: invitation.recurrenceRule.startTime,
+              endTime: invitation.recurrenceRule.endTime,
+              maxVisits: invitation.recurrenceRule.maxVisits,
+            },
+          })
+        : null;
+
       const createdPass = await tx.accessPass.create({
         data: {
           organizationId: invitation.organizationId,
@@ -130,8 +148,13 @@ export class VisitorRegistrationService {
           validUntil: invitation.validUntil,
           // Copied directly from the invitation — see docs/database.md
           // "AccessPass" for why registration never recomputes this.
-          maxUses: invitation.maxUses,
+          // For RECURRING, maxVisits (if set) IS the pass's total-entry
+          // cap — it reuses the exact same useCount/maxUses mechanism
+          // that already governs SINGLE_USE/DAY_PASS, rather than a
+          // parallel counter.
+          maxUses: invitation.recurrenceRule?.maxVisits ?? invitation.maxUses,
           vehiclePlate,
+          recurrenceRuleId: passRecurrenceRule?.id ?? null,
         },
       });
 

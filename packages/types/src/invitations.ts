@@ -1,6 +1,16 @@
 import type { AccessPassSummaryDto } from './access-pass.js';
 
-export type InvitationType = 'SINGLE_USE' | 'DAY_PASS';
+export type InvitationType = 'SINGLE_USE' | 'DAY_PASS' | 'RECURRING';
+
+/** Only present when type === 'RECURRING'. See RecurrenceRule's schema doc comment. */
+export interface RecurrenceScheduleDto {
+  /** 0=Sunday..6=Saturday. */
+  daysOfWeek: number[];
+  /** Organization-local wall-clock "HH:mm". */
+  startTime: string;
+  endTime: string;
+  maxVisits: number | null;
+}
 
 /**
  * The effective status a resident sees, computed server-side from stored
@@ -27,6 +37,8 @@ export interface InvitationDto {
   revokedAt: string | null;
   revocationReason: string | null;
   createdAt: string;
+  /** Present only when type === 'RECURRING'. */
+  recurrence: RecurrenceScheduleDto | null;
   /**
    * Present only once the invitation is REGISTERED. Deliberately just a
    * status summary — never the raw pass token or QR-worthy data. See
@@ -74,6 +86,8 @@ export interface TokenResolveResponseDto {
   visitorName?: string;
   /** The invitation's existing plate, if the resident set one — editable on the form only when `registration.allowVehiclePlate` is true. */
   vehiclePlate?: string | null;
+  /** Present only when type === 'RECURRING' — so the registration form can show the visitor when they're allowed in. */
+  recurrence?: RecurrenceScheduleDto | null;
   /**
    * Present only when `state` is VALID or NOT_ACTIVE_YET — tells the
    * registration form which fields the organization's policy requires,

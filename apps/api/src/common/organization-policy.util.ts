@@ -19,6 +19,9 @@ export interface ResolvedOrganizationPolicy {
   requireVisitorDateOfBirth: boolean;
   requireVisitorPhone: boolean;
   requireGateIdentityCheck: boolean;
+  allowRecurringAccess: boolean;
+  maxRecurringDurationDays: number;
+  maxRecurringVisitsCap: number;
 }
 
 /**
@@ -38,6 +41,9 @@ export const DEFAULT_ORGANIZATION_POLICY: ResolvedOrganizationPolicy = {
   requireVisitorDateOfBirth: false,
   requireVisitorPhone: false,
   requireGateIdentityCheck: true,
+  allowRecurringAccess: true,
+  maxRecurringDurationDays: 90,
+  maxRecurringVisitsCap: 500,
 };
 
 export async function resolveOrganizationPolicy(

@@ -15,6 +15,7 @@ import { confirmGateEntry, getMyGates, listGateEvents, scanGate } from '@/lib/re
 import { getErrorMessage } from '@/lib/error-messages';
 import { generateIdempotencyKey } from '@/lib/idempotency-key';
 import { formatInTimeZone } from '@/lib/timezone';
+import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { usePolling } from '@/lib/use-polling';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
 import { LoadingState } from '@/components/PageStates';
@@ -68,6 +69,8 @@ function reasonLabel(reason: AccessDecisionReason | undefined): string {
       return t.result.reasonPassUsed;
     case 'OUTSIDE_VALIDITY':
       return t.result.reasonOutsideValidity;
+    case 'OUTSIDE_RECURRING_SCHEDULE':
+      return t.result.reasonOutsideRecurringSchedule;
     case 'VISITOR_BLOCKED':
       return t.result.reasonVisitorBlocked;
     case 'IDENTITY_MISMATCH':
@@ -81,10 +84,15 @@ function reasonLabel(reason: AccessDecisionReason | undefined): string {
   }
 }
 
-function passTypeLabel(type: 'SINGLE_USE' | 'DAY_PASS'): string {
-  return type === 'SINGLE_USE'
-    ? dictionary.resident.newInvitation.typeSingleUse
-    : dictionary.resident.newInvitation.typeDayPass;
+function passTypeLabel(type: 'SINGLE_USE' | 'DAY_PASS' | 'RECURRING'): string {
+  switch (type) {
+    case 'SINGLE_USE':
+      return dictionary.resident.newInvitation.typeSingleUse;
+    case 'DAY_PASS':
+      return dictionary.resident.newInvitation.typeDayPass;
+    case 'RECURRING':
+      return dictionary.resident.newInvitation.typeRecurring;
+  }
 }
 
 /** Midnight in the browser's own local timezone — see EntryHistoryCard for why this (not the org's timezone) is good enough for a guard's own quick "today" filter. */
@@ -544,6 +552,17 @@ function EntryScanResultCard({
                   : result.pass.remainingUses}
               </dd>
             </div>
+            {result.pass.recurrence && (
+              <div className="flex justify-between py-2">
+                <dt className="text-slate-500">{t.result.recurrenceScheduleLabel}</dt>
+                <dd className="text-slate-900">
+                  {formatRecurrenceSchedule(
+                    result.pass.recurrence,
+                    dictionary.shared.daysOfWeekShort,
+                  )}
+                </dd>
+              </div>
+            )}
           </>
         )}
         {result.vehiclePlate && (

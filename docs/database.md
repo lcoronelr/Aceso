@@ -42,8 +42,9 @@ This diagram is the full **target** model from line 7 above, not a
 snapshot of `schema.prisma` today — as of this writing, `Device`,
 `BlockedEntity`, and `DataRetentionRecord` below are not yet
 materialized as Prisma models (no migration creates their tables).
-`Vehicle`/`VisitorVehicle`/`ResidentVehicle` _are_ now implemented
-(post-Phase-7) — see their own section below. See [Phase 1 schema
+`Vehicle`/`VisitorVehicle`/`ResidentVehicle` (post-Phase-7) and
+`RecurrenceRule` (Phase 8) _are_ now implemented — see their own
+sections below. See [Phase 1 schema
 scope](#schema-scope-by-phase) and each entity's own description
 below, which does correctly distinguish built vs. target.
 
@@ -76,6 +77,10 @@ erDiagram
     Invitation ||--o| Visitor : registers
     Visitor ||--o{ VisitorIdentity : has
     Invitation ||--|| AccessPass : produces
+
+    Organization ||--o{ RecurrenceRule : scopes
+    Invitation ||--o| RecurrenceRule : schedules
+    AccessPass ||--o| RecurrenceRule : schedules
 
     AccessPass ||--o{ AccessEvent : generates
     Gate ||--o{ AccessEvent : recorded_at
@@ -302,9 +307,9 @@ reviewed by local counsel before this identifier and its bound text can
 be considered legally sufficient — a checkbox alone is not legal
 compliance.
 
-### Invitation — implemented (Phase 4; `registeredAt` added Phase 5)
+### Invitation — implemented (Phase 4; `registeredAt` added Phase 5; `recurrenceRuleId` added Phase 8)
 
-`id, organizationId, unitId, createdByUserId, visitorName, visitorPhone (nullable), vehiclePlate (nullable), type (InvitationType), status (InvitationStatus), validFrom, validUntil, maxUses (nullable), registrationTokenHash, registrationTokenExpiresAt, revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), registeredAt (nullable), createdAt, updatedAt`
+`id, organizationId, unitId, createdByUserId, visitorName, visitorPhone (nullable), vehiclePlate (nullable), type (InvitationType), status (InvitationStatus), validFrom, validUntil, maxUses (nullable), recurrenceRuleId (nullable, unique), registrationTokenHash, registrationTokenExpiresAt, revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), registeredAt (nullable), createdAt, updatedAt`
 
 `registeredAt` is set exactly once, inside the atomic registration
 transaction (see [security.md "Registration transaction &
@@ -321,10 +326,23 @@ visitor actually submits is what's authoritative going forward.
 
 `InvitationType` has all 8 target values (`SINGLE_USE | MULTI_USE |
 DAY_PASS | DATE_RANGE | RECURRING | DELIVERY | EVENT | SERVICE_WORKER`)
-so later phases don't need an enum-widening migration, but the
-`createInvitationSchema` validation (`packages/validation`) only accepts
-`SINGLE_USE`/`DAY_PASS` in Phase 4 — creating any other type is rejected
-at the API boundary, not by the schema.
+so later phases don't need an enum-widening migration. Phase 4's
+`createInvitationSchema` validation (`packages/validation`) initially
+accepted only `SINGLE_USE`/`DAY_PASS`; Phase 8 widened it to also accept
+`RECURRING` — every other value is still rejected at the API boundary,
+not by the schema.
+
+**`RECURRING`** (Phase 8) repurposes `validFrom`/`validUntil` as the
+_outer_ date range the schedule applies within (e.g. "Sep 1 to Dec
+31"), not a single visit window — the per-visit day/time schedule
+itself lives on a linked `RecurrenceRule` row (`recurrenceRuleId`, see
+below), never as extra columns on `Invitation` directly. This follows
+[MASTER_SPEC.md](./MASTER_SPEC.md)'s explicit constraint to never
+create one row per future occurrence: a `RECURRING` invitation still
+produces exactly one `Invitation` → one `AccessPass`, exactly like
+`DAY_PASS`, with the schedule evaluated fresh against "now" at every
+scan/entry — see
+[security.md "Recurring redemption window"](./security.md#recurring-redemption-window).
 
 **`InvitationStatus` deliberately stores only three values**
 (`PENDING_REGISTRATION | REGISTERED | REVOKED`), not the full
@@ -373,9 +391,9 @@ membership). Creation-time ownership is proven by requiring an ACTIVE
 not one implying the other — resolved in a single query per docs/security.md
 "Database safety," never a fetch-by-id-then-check.
 
-### AccessPass — implemented (Phase 5 creation; Phase 6 redemption/exit)
+### AccessPass — implemented (Phase 5 creation; Phase 6 redemption/exit; `recurrenceRuleId` added Phase 8)
 
-`id, organizationId, invitationId (unique), visitorId, unitId, status (AccessPassStatus), tokenHash (unique), validFrom, validUntil, maxUses (nullable), useCount, vehiclePlate (nullable), revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), createdAt, updatedAt`
+`id, organizationId, invitationId (unique), visitorId, unitId, status (AccessPassStatus), tokenHash (unique), validFrom, validUntil, maxUses (nullable), useCount, recurrenceRuleId (nullable, unique), vehiclePlate (nullable), revokedAt (nullable), revokedByUserId (nullable), revocationReason (nullable), createdAt, updatedAt`
 
 **`invitationId` is `@unique`** — the schema itself enforces "exactly one
 `AccessPass` per `Invitation`," which is what makes the concurrent-
@@ -400,9 +418,22 @@ day-pass redemption semantics" below.
 access pass's validity window is defined to be the invitation's visit
 window; see [security.md "Time handling"](./security.md#time-handling)
 for why no additional conversion happens at copy time. `vehiclePlate`
-lives directly on `AccessPass` (not a new join-table model) since no
-`Vehicle` model exists yet to extend — see "Vehicle handling" in
-security.md.
+lives directly on `AccessPass` as a free-text snapshot, deliberately
+untouched by the separate `Vehicle`/`VisitorVehicle`/`ResidentVehicle`
+recognition registry added post-Phase-7 — see "Vehicle /
+VisitorVehicle / ResidentVehicle" below.
+
+**`recurrenceRuleId`** (Phase 8): for a pass created from a `RECURRING`
+invitation, `VisitorRegistrationService` copies the invitation's
+`RecurrenceRule` into a **fresh, independently-owned row** at
+registration time — never a shared reference to the invitation's own
+rule — matching the existing "copy `validFrom`/`validUntil`/`maxUses`
+verbatim" precedent exactly. When the rule sets `maxVisits`, that value
+becomes the pass's own `maxUses` (reusing the exact same
+`useCount`/`maxUses` redemption mechanism `SINGLE_USE`/`DAY_PASS`
+already use, rather than a parallel counter) — a rule with no
+`maxVisits` leaves `maxUses` `null`, unlimited entries within the daily
+schedule, same as `DAY_PASS`.
 
 **Token strategy**: `tokenHash` is a **completely separate** credential
 from `Invitation.registrationTokenHash` — a fresh CSPRNG token
@@ -433,6 +464,31 @@ favor of a real `null` = unlimited semantics. Exit confirmation never
 touches `useCount`/`status` at all — see "AccessEvent" below for how
 "currently inside" is derived instead.
 
+### RecurrenceRule — implemented (Phase 8)
+
+`id, organizationId, daysOfWeek (Int[]), startTime, endTime, maxVisits (nullable), createdAt`
+
+One row per `RECURRING` `Invitation` and, independently, one row per
+`RECURRING` `AccessPass` (see `recurrenceRuleId` on each above) — never
+shared between the two, and never one row per future occurrence (the
+[MASTER_SPEC.md](./MASTER_SPEC.md) constraint this whole design follows:
+"do not create millions of individual future passes"). `daysOfWeek` is
+`0`=Sunday..`6`=Saturday, matching JS `Date.getUTCDay()`/Postgres
+`EXTRACT(DOW)` convention. `startTime`/`endTime` are plain `"HH:mm"`
+strings in the **organization's own local wall-clock**, deliberately
+never converted to a fixed UTC instant client-side the way
+`validFrom`/`validUntil` are — a recurring schedule is inherently a
+local-time concept ("7am–4pm, Managua time"), re-evaluated fresh
+against the organization's timezone on every scan/entry rather than
+frozen at creation time. See
+[security.md "Recurring redemption window"](./security.md#recurring-redemption-window)
+for exactly how that evaluation works inside the atomic redemption
+transaction. `maxVisits` (optional) is a separate question from "is now
+within today's window" — it caps the _total_ number of entries across
+the whole recurring grant, and is copied onto the resulting
+`AccessPass.maxUses` at registration time rather than tracked as its
+own counter.
+
 ### AccessEvent — implemented (Phase 6)
 
 `id, organizationId, visitorId, accessPassId (nullable), invitationId (nullable), unitId, gateId, guardUserId (nullable), guardMembershipId (nullable), eventType (AccessEventType), occurredAt, decisionReason (nullable), identityCheckResult (nullable), vehiclePlate (nullable), metadata (jsonb, nullable), idempotencyKey (nullable), createdAt`
@@ -458,9 +514,15 @@ for the same reason.
 
 **`decisionReason`** (`AccessDecisionReason`: `IDENTITY_MISMATCH |
 IDENTITY_NOT_PRESENTED | PASS_EXPIRED | PASS_REVOKED | PASS_USED |
-OUTSIDE_VALIDITY | VISITOR_BLOCKED | GUARD_DENIED | OTHER`) is a
+OUTSIDE_VALIDITY | OUTSIDE_RECURRING_SCHEDULE | VISITOR_BLOCKED |
+GUARD_DENIED | OTHER`) is a
 structured, guard-selectable enum — never free text — set only on
-`DENIED` events. `identityCheckResult` (`NOT_REQUIRED | MATCHED |
+`DENIED` events. `OUTSIDE_RECURRING_SCHEDULE` (Phase 8) is kept
+distinct from `OUTSIDE_VALIDITY` on purpose: the former means "wrong
+day/time within an otherwise-active recurring grant," the latter means
+"the pass itself hasn't started yet or has already ended" — a guard
+seeing the two sees a different, more actionable fact each time.
+`identityCheckResult` (`NOT_REQUIRED | MATCHED |
 MISMATCH | NOT_PRESENTED`) records the guard's own physical-document
 comparison for an `ENTRY`/`DENIED` event; it is distinct from
 `VisitorIdentity.verificationStatus`, which describes how the document
@@ -578,9 +640,9 @@ a development log backs), same convention as a missing
 should always hear about their own pass being revoked; only the
 channel-level toggles (`inAppEnabled`/`emailEnabled`) gate it.
 
-### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields + Phase 6 gate field)
+### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields + Phase 6 gate field + Phase 8 recurring fields)
 
-`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, requireVisitorDocument, requireVisitorDateOfBirth, requireVisitorPhone, requireGateIdentityCheck, createdAt, updatedAt`
+`id, organizationId (unique), maxInvitationDurationHours, maxFutureInvitationDays, allowResidentVehiclePlate, allowDayPass, maxActiveInvitationsPerResident, requireVisitorDocument, requireVisitorDateOfBirth, requireVisitorPhone, requireGateIdentityCheck, allowRecurringAccess, maxRecurringDurationDays, maxRecurringVisitsCap, createdAt, updatedAt`
 
 A 1:1 table with `Organization` (not the many-fields settings-engine
 sketched in the original Phase 0 draft) — deliberately minimal: exactly
@@ -615,6 +677,16 @@ registration-editing time (Phase 5) — one policy question ("does this
 org care about vehicle plates"), not two near-duplicate ones.
 `requireDocumentPhoto`, `allowOfflineMode`, and `allowManualOverride`
 remain target fields for later phases — not yet columns today.
+
+**Phase 8 defaults**: `allowRecurringAccess = true` (permissive by
+default, consistent with `allowDayPass`'s own default — an admin can
+turn it off). `maxRecurringDurationDays = 90` bounds a `RECURRING`
+invitation's _outer_ date range independently from
+`maxInvitationDurationHours` — the latter stays meaningless for
+`RECURRING`, rather than being silently overloaded to mean something
+else for one invitation type. `maxRecurringVisitsCap = 500` bounds what
+a resident may set `RecurrenceRule.maxVisits` to — the same "never
+unbounded" rationale as every other policy field here.
 
 ### Device
 
@@ -651,12 +723,13 @@ on the columns the workflow actually filters by:
 | `ResidentUnitMembership` | `(unitId, userId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(unitId)`, `(userId)`                                                                                                                                                                                                                                                                                                                                   |
 | `GuardGateAssignment`    | `(membershipId, gateId)` unique, `(id, organizationId)` unique, `(organizationId)`, `(gateId)`, `(membershipId)`                                                                                                                                                                                                                                                                                                                       |
 | `ActivationToken`        | `(tokenHash)` unique, `(userId)`                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `Invitation`             | `(id, organizationId)` unique, `(registrationTokenHash)` unique, `(organizationId)`, `(unitId)`, `(createdByUserId)`, `(status)`, `(validFrom)`, `(validUntil)`, `(createdAt)`                                                                                                                                                                                                                                                         |
+| `Invitation`             | `(id, organizationId)` unique, `(registrationTokenHash)` unique, `(recurrenceRuleId)` unique, `(organizationId)`, `(unitId)`, `(createdByUserId)`, `(status)`, `(validFrom)`, `(validUntil)`, `(createdAt)`                                                                                                                                                                                                                            |
 | `OrganizationPolicy`     | `(organizationId)` unique                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Visitor`                | `(organizationId)`                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `VisitorIdentity`        | `(organizationId, documentLookupHash)` unique, `(organizationId)`, `(visitorId)`                                                                                                                                                                                                                                                                                                                                                       |
 | `ConsentRecord`          | `(organizationId)`, `(visitorId)`, `(invitationId)`                                                                                                                                                                                                                                                                                                                                                                                    |
-| `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                                                                                                                                                                                                                                                                                |
+| `RecurrenceRule`         | `(organizationId)`                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `AccessPass`             | `(id, organizationId)` unique, `(invitationId)` unique, `(tokenHash)` unique, `(recurrenceRuleId)` unique, `(organizationId)`, `(visitorId)`, `(unitId)`, `(status)`, `(validUntil)`                                                                                                                                                                                                                                                   |
 | `AccessEvent`            | `(accessPassId, eventType, idempotencyKey)` unique, `(organizationId)`, `(visitorId)`, `(accessPassId)`, `(gateId)`, `(unitId)`, `(eventType)`, `(occurredAt)`, `(organizationId, accessPassId, occurredAt)` — the last one added Phase 7 for the original `DISTINCT ON` current-visitors query, superseded post-Phase-7 (see below) but left in place; still a reasonable covering index for `(organizationId, accessPassId)` lookups |
 | `BlockedEntity`          | `(organizationId, type, value)`                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `AuditEvent`             | `(organizationId, timestamp)`, `(actorId)`, `(targetType, targetId)`                                                                                                                                                                                                                                                                                                                                                                   |
@@ -739,7 +812,14 @@ one large speculative migration:
   "Phase 8+" batch below, since it plugs directly into the already-live
   visitor-registration and resident-portal flows rather than depending
   on anything else in that batch.
-- **Phase 8+ (remaining)**: `Device`, `BlockedEntity`,
+- **Phase 8** (`20260908180500_add_recurring_access`): adds
+  `RecurrenceRule`; adds `Invitation.recurrenceRuleId` and
+  `AccessPass.recurrenceRuleId` (both nullable, unique — a fresh row
+  per side, never shared); adds `AccessDecisionReason.OUTSIDE_RECURRING_SCHEDULE`;
+  adds `OrganizationPolicy.allowRecurringAccess`/
+  `maxRecurringDurationDays`/`maxRecurringVisitsCap`. This is the schema
+  documented in full above.
+- **Phase 9+ (remaining)**: `Device`, `BlockedEntity`,
   `DataRetentionRecord`, and the remaining entities below, each
   migrated alongside the business logic that uses them.
 

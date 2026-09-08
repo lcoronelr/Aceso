@@ -20,6 +20,7 @@ import { AccessService } from '../access/access.service.js';
 import { resolveOrganizationPolicy } from '../common/organization-policy.util.js';
 import { computeAccessDecision } from './access-decision.util.js';
 import { GuardGateAccessResolver, type GuardGateContext } from './guard-gate-access.util.js';
+import { computeTodaysRecurringWindowUtc } from '../common/timezone.util.js';
 
 interface ActorContext {
   ipAddress?: string | null;
@@ -32,6 +33,7 @@ type PassWithRelations = Prisma.AccessPassGetPayload<{
     unit: true;
     invitation: true;
     organization: true;
+    recurrenceRule: true;
   };
 }>;
 
@@ -92,7 +94,7 @@ export class SecurityService {
     }
 
     const policy = await resolveOrganizationPolicy(this.prisma, context.organizationId);
-    const outcome = computeAccessDecision(pass, pass.visitor);
+    const outcome = computeAccessDecision(this.toDecisionInput(pass), pass.visitor);
 
     return {
       decision: outcome.decision,
@@ -140,7 +142,7 @@ export class SecurityService {
     }
 
     const policy = await resolveOrganizationPolicy(this.prisma, context.organizationId);
-    const preCheck = computeAccessDecision(pass, pass.visitor);
+    const preCheck = computeAccessDecision(this.toDecisionInput(pass), pass.visitor);
     if (preCheck.decision === 'DENIED') {
       const event = await this.recordDenial(pass, context, preCheck.reason, 'NOT_REQUIRED', actor);
       return this.buildEntryResult(pass, preCheck, event);
@@ -172,6 +174,21 @@ export class SecurityService {
       }
     }
 
+    // Computed fresh right before the transaction (and again on every
+    // retried attempt) from "now" — see computeTodaysRecurringWindowUtc's
+    // doc comment for why this is a UX-correctness computation, not a
+    // security one, unlike the double-redemption race the rest of this
+    // query protects against. `null` (no rule, or today isn't a
+    // scheduled day) becomes a window that can never match, which
+    // combined with the `recurrenceRuleId IS NULL` escape hatch below
+    // correctly denies a RECURRING pass outside its schedule while never
+    // affecting a non-recurring pass.
+    const recurringWindow = pass.recurrenceRule
+      ? computeTodaysRecurringWindowUtc(pass.recurrenceRule, pass.organization.timezone)
+      : null;
+    const recurringWindowStart = recurringWindow?.windowStart ?? new Date(0);
+    const recurringWindowEnd = recurringWindow?.windowEnd ?? new Date(0);
+
     const redemption = await this.prisma.$transaction(async (tx) => {
       // now() is evaluated server-side by Postgres in the session's
       // configured TimeZone (e.g. America/Managua locally, per
@@ -196,6 +213,17 @@ export class SecurityService {
           AND "validFrom" <= (now() AT TIME ZONE 'UTC')
           AND "validUntil" >= (now() AT TIME ZONE 'UTC')
           AND ("maxUses" IS NULL OR "useCount" < "maxUses")
+          AND (
+            "recurrenceRuleId" IS NULL
+            -- Unlike validFrom/validUntil above, these two bind
+            -- parameters are real Date instances (absolute instants,
+            -- not naive wall-clock values) — comparing them against
+            -- now() (timestamptz) directly, both cast explicitly to
+            -- timestamptz, keeps this comparison unambiguous
+            -- regardless of the session's configured TimeZone. See
+            -- computeTodaysRecurringWindowUtc's doc comment.
+            OR now() BETWEEN ${recurringWindowStart}::timestamptz AND ${recurringWindowEnd}::timestamptz
+          )
         RETURNING "id", "status", "useCount", "maxUses"
       `);
 
@@ -241,7 +269,9 @@ export class SecurityService {
       // concurrent redemption, or the validity window closed) between
       // the pre-check and the atomic UPDATE above.
       const fresh = await this.findPassByToken(body.token);
-      const outcome = fresh ? computeAccessDecision(fresh, fresh.visitor) : preCheck;
+      const outcome = fresh
+        ? computeAccessDecision(this.toDecisionInput(fresh), fresh.visitor)
+        : preCheck;
       const reason = outcome.decision === 'DENIED' ? outcome.reason : 'OTHER';
       const event = await this.recordDenial(
         fresh ?? pass,
@@ -292,8 +322,14 @@ export class SecurityService {
         unit: true,
         invitation: true,
         organization: true,
+        recurrenceRule: true,
       },
     });
+  }
+
+  /** Flattens the two fields computeAccessDecision needs for its recurring-window check onto the pass shape it expects. */
+  private toDecisionInput(pass: PassWithRelations): Parameters<typeof computeAccessDecision>[0] {
+    return { ...pass, organizationTimezone: pass.organization.timezone };
   }
 
   private async findIdempotentEvent(
@@ -372,6 +408,14 @@ export class SecurityService {
       validFrom: pass.validFrom.toISOString(),
       validUntil: pass.validUntil.toISOString(),
       remainingUses: pass.maxUses === null ? null : Math.max(0, pass.maxUses - pass.useCount),
+      recurrence: pass.recurrenceRule
+        ? {
+            daysOfWeek: pass.recurrenceRule.daysOfWeek,
+            startTime: pass.recurrenceRule.startTime,
+            endTime: pass.recurrenceRule.endTime,
+            maxVisits: pass.recurrenceRule.maxVisits,
+          }
+        : null,
     };
   }
 

@@ -59,11 +59,11 @@ enum ResidentRelationshipType {
   OTHER
 }
 
-/// V1 exposes only SINGLE_USE and DAY_PASS through the API/UI (Phase 4).
-/// The remaining values exist now so later phases (recurring visitors,
-/// event passes, etc.) don't need an enum-widening migration — but no
-/// workflow for them is implemented yet; creating one via the API is
-/// rejected by validation.
+/// V1 exposed only SINGLE_USE and DAY_PASS through the API/UI (Phase 4).
+/// RECURRING joined them post-Phase-7 (see RecurrenceRule). The
+/// remaining values exist now so later phases (event passes, etc.)
+/// don't need an enum-widening migration — but no workflow for them is
+/// implemented yet; creating one via the API is rejected by validation.
 enum InvitationType {
   SINGLE_USE
   DAY_PASS
@@ -161,6 +161,13 @@ enum AccessDecisionReason {
   PASS_REVOKED
   PASS_USED
   OUTSIDE_VALIDITY
+  /// A RECURRING pass, otherwise within its overall [validFrom,
+  /// validUntil] range, but "now" falls on a day/time outside the
+  /// attached RecurrenceRule's schedule — distinct from
+  /// OUTSIDE_VALIDITY so a guard sees "wrong day/time, come back
+  /// during the scheduled window" rather than "hasn't started/already
+  /// ended."
+  OUTSIDE_RECURRING_SCHEDULE
   VISITOR_BLOCKED
   GUARD_DENIED
   OTHER
@@ -280,6 +287,7 @@ model Organization {
   vehicles                Vehicle[]
   visitorVehicles         VisitorVehicle[]
   residentVehicles        ResidentVehicle[]
+  recurrenceRules         RecurrenceRule[]
 
   @@map("organizations")
 }
@@ -322,6 +330,19 @@ model OrganizationPolicy {
   /// check at the gate is the safer default for the initial Nicaragua
   /// gated-community use case. See docs/security.md "Identity check."
   requireGateIdentityCheck        Boolean  @default(true)
+  /// Post-Phase-7 (recurring access). Mirrors allowDayPass's own
+  /// permissive-default precedent — an admin can turn it off.
+  allowRecurringAccess            Boolean  @default(true)
+  /// Bounds a RECURRING invitation's OUTER date range (validFrom to
+  /// validUntil — e.g. "September 1 to December 31"). Deliberately a
+  /// separate field from maxInvitationDurationHours rather than
+  /// reinterpreting it: that field stays meaningless for RECURRING,
+  /// not silently overloaded to mean something else.
+  maxRecurringDurationDays        Int      @default(90)
+  /// Bounds what a resident may set RecurrenceRule.maxVisits to —
+  /// never 0 (unusable), never unbounded, same "operationally
+  /// meaningful boundaries" rationale as every other policy field here.
+  maxRecurringVisitsCap           Int      @default(500)
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 
@@ -343,6 +364,51 @@ model OrganizationPolicy {
 /// Phase 4 stops at producing the shareable link; visitor registration
 /// and QR-pass issuance (`Invitation ||--o| Visitor`, `AccessPass`) are
 /// Phase 5.
+
+/// A recurring schedule: which days of the week, and what daily time
+/// window, an otherwise-valid RECURRING pass is actually usable —
+/// layered on top of, never instead of, Invitation/AccessPass's own
+/// validFrom/validUntil (which stay the OUTER date range, e.g.
+/// "September 1 to December 31"). A dedicated table rather than raw
+/// JSON on Invitation/AccessPass, matching this schema's general
+/// preference for typed models over JSON blobs (JSON here is reserved
+/// for genuinely unstructured metadata — AuditEvent.metadata,
+/// Notification.payload — not a well-known shape like this one).
+///
+/// Deliberately does NOT change the "one Invitation -> one AccessPass"
+/// model to "one per occurrence" — per docs/MASTER_SPEC.md's explicit
+/// "do not create millions of individual future passes" directive, the
+/// schedule is evaluated fresh against `now` at every scan/entry
+/// (see computeTodaysRecurringWindowUtc,
+/// apps/api/src/common/timezone.util.ts), never pre-materialized.
+model RecurrenceRule {
+  id             String @id @default(cuid())
+  organizationId String
+  /// 0=Sunday..6=Saturday, matching JS Date.getUTCDay()/Postgres
+  /// EXTRACT(DOW) convention. Non-empty, enforced at the validation
+  /// layer (packages/validation), not the database.
+  daysOfWeek     Int[]
+  /// Organization-local wall-clock "HH:mm" — a recurring schedule is
+  /// inherently local time, evaluated fresh each day. Never converted
+  /// to a fixed UTC instant the way validFrom/validUntil are, since
+  /// there is no single instant to convert — it repeats.
+  startTime      String
+  endTime        String
+  /// Optional cap on total entries across the whole recurring grant —
+  /// same semantics/enforcement mechanism as AccessPass.maxUses
+  /// (the atomic redemption UPDATE), just named separately since "how
+  /// many total visits" is a different question from "is now within
+  /// today's window."
+  maxVisits      Int?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitation   Invitation?
+  accessPass   AccessPass?
+
+  @@index([organizationId])
+  @@map("recurrence_rules")
+}
 model Invitation {
   id              String @id @default(cuid())
   organizationId  String
@@ -369,6 +435,12 @@ model Invitation {
   /// Set the instant visitor registration succeeds (Phase 5). Null until
   /// then. Distinct from updatedAt, which also changes on revocation.
   registeredAt DateTime?
+  /// Only set when type = RECURRING. validFrom/validUntil above still
+  /// carry the OUTER date range ("Sep 1 to Dec 31") — this rule adds
+  /// the days-of-week + daily time window on top. See RecurrenceRule's
+  /// own doc comment for why this is a separate table rather than new
+  /// columns here.
+  recurrenceRuleId String? @unique
 
   /// SHA-256 hash only — see @acceso/security generateSecureToken/
   /// hashToken. The raw token exists solely in the create-response body
@@ -384,13 +456,14 @@ model Invitation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  unit           Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
-  createdBy      User            @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
-  revokedBy      User?           @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
-  accessPass     AccessPass?
-  consentRecords ConsentRecord[]
-  accessEvents   AccessEvent[]
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit            Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  createdBy       User            @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  revokedBy       User?           @relation("InvitationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  recurrenceRule  RecurrenceRule? @relation(fields: [recurrenceRuleId], references: [id], onDelete: SetNull)
+  accessPass      AccessPass?
+  consentRecords  ConsentRecord[]
+  accessEvents    AccessEvent[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -534,23 +607,32 @@ model AccessPass {
   /// redemption logic exists yet (Phase 6).
   useCount         Int              @default(0)
   /// Confirmed/edited vehicle plate for this specific visit, if the
-  /// organization's policy allows plate collection. Kept on the pass
-  /// itself rather than a new VisitorVehicle model — no Vehicle/
-  /// VisitorVehicle architecture exists yet in this codebase to extend,
-  /// and one plate per visit is all Phase 5 needs; see docs/database.md.
+  /// organization's policy allows plate collection. Deliberately still
+  /// a plain snapshot field, not a Vehicle FK, even though Vehicle/
+  /// VisitorVehicle now exists (post-Phase-7) — this column is
+  /// immutable per-visit history (like the rest of AccessPass/
+  /// AccessEvent), while Vehicle is a live, editable recognition
+  /// registry; see docs/database.md "Vehicle / VisitorVehicle /
+  /// ResidentVehicle."
   vehiclePlate     String?
+  /// A fresh copy of the invitation's RecurrenceRule, not a shared
+  /// reference — same "copy validFrom/validUntil/maxUses verbatim at
+  /// registration time" precedent as everything else on this model.
+  /// Only set when the invitation's type was RECURRING.
+  recurrenceRuleId String?   @unique
   revokedAt        DateTime?
   revokedByUserId  String?
   revocationReason String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  invitation   Invitation    @relation(fields: [invitationId], references: [id], onDelete: Cascade)
-  visitor      Visitor       @relation(fields: [visitorId], references: [id], onDelete: Cascade)
-  unit         Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
-  revokedBy    User?         @relation("AccessPassRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
-  accessEvents AccessEvent[]
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitation     Invitation      @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  visitor        Visitor         @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  unit           Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  revokedBy      User?           @relation("AccessPassRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  recurrenceRule RecurrenceRule? @relation(fields: [recurrenceRuleId], references: [id], onDelete: SetNull)
+  accessEvents   AccessEvent[]
 
   @@unique([id, organizationId])
   @@index([organizationId])

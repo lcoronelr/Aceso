@@ -198,6 +198,9 @@ export class OrganizationSettingsService {
         'requireVisitorDateOfBirth',
         'requireVisitorPhone',
         'requireGateIdentityCheck',
+        'allowRecurringAccess',
+        'maxRecurringDurationDays',
+        'maxRecurringVisitsCap',
       ]),
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
@@ -259,6 +262,9 @@ export class OrganizationSettingsService {
       requireVisitorDateOfBirth: policy.requireVisitorDateOfBirth,
       requireVisitorPhone: policy.requireVisitorPhone,
       requireGateIdentityCheck: policy.requireGateIdentityCheck,
+      allowRecurringAccess: policy.allowRecurringAccess,
+      maxRecurringDurationDays: policy.maxRecurringDurationDays,
+      maxRecurringVisitsCap: policy.maxRecurringVisitsCap,
     };
   }
 }

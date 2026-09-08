@@ -6,7 +6,11 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import { resetRateLimits } from './utils/reset-rate-limits.js';
-import { createInvitation, createResidentWithUnit } from './utils/fixtures.js';
+import {
+  createInvitation,
+  createRecurrenceRule,
+  createResidentWithUnit,
+} from './utils/fixtures.js';
 
 function minutesFromNow(minutes: number): Date {
   return new Date(Date.now() + minutes * 60 * 1000);
@@ -63,6 +67,48 @@ describe('Visitor Registration (e2e)', () => {
       const updated = await prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } });
       expect(updated.status).toBe('REGISTERED');
       expect(updated.registeredAt).not.toBeNull();
+    });
+
+    it('copies a fresh RecurrenceRule row onto the AccessPass for a RECURRING invitation', async () => {
+      const { organization, unit, user } = await createResidentWithUnit(prisma);
+      const recurrenceRule = await createRecurrenceRule(prisma, organization.id, {
+        daysOfWeek: [1, 3, 5],
+        startTime: '07:00',
+        endTime: '16:00',
+        maxVisits: 12,
+      });
+      const { rawToken } = await createInvitation(prisma, organization.id, unit.id, user.id, {
+        type: 'RECURRING',
+        maxUses: null,
+        recurrenceRuleId: recurrenceRule.id,
+      });
+
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/invitations/${rawToken}/register`)
+        .send({
+          fullName: 'Maria Visitante',
+          documentType: 'CEDULA',
+          documentNumber: '001-010190-0001A',
+          consentAccepted: true,
+        });
+
+      expect(response.status).toBe(201);
+
+      const passWithRule = await prisma.accessPass.findFirstOrThrow({
+        where: { visitor: { fullName: 'Maria Visitante' } },
+        include: { recurrenceRule: true },
+      });
+      expect(passWithRule.recurrenceRule).not.toBeNull();
+      // A fresh, independently-owned row — never the same id as the
+      // invitation's RecurrenceRule — per the "copy, don't share"
+      // precedent this follows (see visitor-registration.service.ts).
+      expect(passWithRule.recurrenceRule?.id).not.toBe(recurrenceRule.id);
+      expect(passWithRule.recurrenceRule?.daysOfWeek).toEqual([1, 3, 5]);
+      expect(passWithRule.recurrenceRule?.startTime).toBe('07:00');
+      expect(passWithRule.recurrenceRule?.endTime).toBe('16:00');
+      // maxVisits becomes the pass's own maxUses cap — the same
+      // useCount/maxUses mechanism DAY_PASS/SINGLE_USE already use.
+      expect(passWithRule.maxUses).toBe(12);
     });
 
     it('rejects an expired invitation', async () => {

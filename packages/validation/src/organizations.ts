@@ -62,6 +62,9 @@ export const updateOrganizationPolicySchema = z
     requireVisitorDateOfBirth: z.boolean().optional(),
     requireVisitorPhone: z.boolean().optional(),
     requireGateIdentityCheck: z.boolean().optional(),
+    allowRecurringAccess: z.boolean().optional(),
+    maxRecurringDurationDays: z.number().int().min(1).max(365).optional(),
+    maxRecurringVisitsCap: z.number().int().min(1).max(10_000).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'No fields to update.' });
 

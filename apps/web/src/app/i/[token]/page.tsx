@@ -11,6 +11,7 @@ import type {
 import { registerVisitor, resolveInvitationToken } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
+import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { FormField, inputClassName } from '@/components/FormField';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -130,6 +131,14 @@ export default function InvitationLookupPage() {
                   {formatInTimeZone(result.validUntil!, result.organizationTimezone!)}
                 </dd>
               </div>
+              {result.recurrence && (
+                <div className="flex justify-between gap-4">
+                  <dt className="shrink-0 text-slate-500">{t.recurrenceScheduleLabel}</dt>
+                  <dd className="text-right font-medium text-slate-900">
+                    {formatRecurrenceSchedule(result.recurrence, dictionary.shared.daysOfWeekShort)}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <h2 className="mt-4 text-base font-semibold text-slate-900">{tr.formTitle}</h2>

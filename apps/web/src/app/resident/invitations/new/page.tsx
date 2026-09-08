@@ -11,6 +11,7 @@ import { zonedTimeToUtcIso } from '@/lib/timezone';
 import { FormField, inputClassName } from '@/components/FormField';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 import { InvitationDetailCard } from '@/components/InvitationDetailCard';
+import { DayOfWeekPicker } from '@/components/DayOfWeekPicker';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
@@ -30,9 +31,13 @@ export default function NewInvitationPage() {
   const [visitorName, setVisitorName] = useState('');
   const [visitorPhone, setVisitorPhone] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
-  const [type, setType] = useState<'SINGLE_USE' | 'DAY_PASS'>('SINGLE_USE');
+  const [type, setType] = useState<'SINGLE_USE' | 'DAY_PASS' | 'RECURRING'>('SINGLE_USE');
   const [validFrom, setValidFrom] = useState(defaultDateTimeLocal(1));
   const [validUntil, setValidUntil] = useState(defaultDateTimeLocal(2));
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([]);
+  const [startTime, setStartTime] = useState('08:00');
+  const [endTime, setEndTime] = useState('18:00');
+  const [maxVisits, setMaxVisits] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreateInvitationResponseDto | null>(null);
@@ -66,6 +71,15 @@ export default function NewInvitationPage() {
         type,
         validFrom: zonedTimeToUtcIso(validFrom, timeZone),
         validUntil: zonedTimeToUtcIso(validUntil, timeZone),
+        recurrence:
+          type === 'RECURRING'
+            ? {
+                daysOfWeek,
+                startTime,
+                endTime,
+                maxVisits: maxVisits ? Number(maxVisits) : undefined,
+              }
+            : undefined,
       });
       setCreated(response);
     } catch (err) {
@@ -167,13 +181,18 @@ export default function NewInvitationPage() {
           <select
             id="type"
             value={type}
-            onChange={(event) => setType(event.target.value as 'SINGLE_USE' | 'DAY_PASS')}
+            onChange={(event) =>
+              setType(event.target.value as 'SINGLE_USE' | 'DAY_PASS' | 'RECURRING')
+            }
             className={inputClassName}
           >
             <option value="SINGLE_USE">{t.typeSingleUse}</option>
             <option value="DAY_PASS">{t.typeDayPass}</option>
+            <option value="RECURRING">{t.typeRecurring}</option>
           </select>
         </FormField>
+
+        {type === 'RECURRING' && <p className="text-xs text-slate-500">{t.recurringRangeHint}</p>}
 
         <FormField label={t.validFromLabel} htmlFor="validFrom">
           <input
@@ -197,6 +216,51 @@ export default function NewInvitationPage() {
           />
         </FormField>
 
+        {type === 'RECURRING' && (
+          <>
+            <FormField label={t.daysOfWeekLabel} htmlFor="daysOfWeek">
+              <DayOfWeekPicker
+                labels={dictionary.shared.daysOfWeekShort}
+                selected={daysOfWeek}
+                onChange={setDaysOfWeek}
+              />
+            </FormField>
+
+            <FormField label={t.startTimeLabel} htmlFor="startTime">
+              <input
+                id="startTime"
+                type="time"
+                required
+                value={startTime}
+                onChange={(event) => setStartTime(event.target.value)}
+                className={inputClassName}
+              />
+            </FormField>
+
+            <FormField label={t.endTimeLabel} htmlFor="endTime">
+              <input
+                id="endTime"
+                type="time"
+                required
+                value={endTime}
+                onChange={(event) => setEndTime(event.target.value)}
+                className={inputClassName}
+              />
+            </FormField>
+
+            <FormField label={t.maxVisitsLabel} htmlFor="maxVisits">
+              <input
+                id="maxVisits"
+                type="number"
+                min={1}
+                value={maxVisits}
+                onChange={(event) => setMaxVisits(event.target.value)}
+                className={inputClassName}
+              />
+            </FormField>
+          </>
+        )}
+
         {error && (
           <p role="alert" className="text-sm text-danger-600">
             {error}
@@ -210,7 +274,12 @@ export default function NewInvitationPage() {
           >
             {t.cancelButton}
           </Link>
-          <Button type="submit" disabled={submitting || !selectedUnit}>
+          <Button
+            type="submit"
+            disabled={
+              submitting || !selectedUnit || (type === 'RECURRING' && daysOfWeek.length === 0)
+            }
+          >
             {t.submitButton}
           </Button>
         </div>
