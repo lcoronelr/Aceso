@@ -38,6 +38,7 @@ export class AccessService {
 
     if (query.gateId) where.gateId = query.gateId;
     if (query.unitId) where.unitId = query.unitId;
+    if (query.visitorId) where.visitorId = query.visitorId;
     if (query.eventType) where.eventType = query.eventType;
     if (query.search) {
       where.visitor = { fullName: { contains: query.search, mode: 'insensitive' } };

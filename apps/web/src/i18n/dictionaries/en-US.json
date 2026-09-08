@@ -37,6 +37,7 @@
       "guards": "Security",
       "gates": "Gates",
       "access": "Access log",
+      "visitors": "Visitors",
       "settings": "Settings",
       "audit": "Audit log"
     },
@@ -58,6 +59,8 @@
       "statusActive": "Active",
       "statusInactive": "Inactive",
       "statusDisabled": "Disabled",
+      "statusBlocked": "Blocked",
+      "statusArchived": "Archived",
       "allStatuses": "All",
       "actions": "Actions",
       "save": "Save",
@@ -124,6 +127,20 @@
       "enableButton": "Enable",
       "notActivatedYet": "This person hasn't activated their account or set a password yet.",
       "resendActivationButton": "Generate a new activation link"
+    },
+    "visitors": {
+      "title": "Visitors",
+      "emptyTitle": "No visitors yet",
+      "emptyBody": "Visitors appear here once someone registers against an invitation.",
+      "name": "Name",
+      "phone": "Phone",
+      "backToList": "Back to visitors",
+      "recentActivityTitle": "Recent activity",
+      "noRecentActivity": "No recorded activity yet.",
+      "blockButton": "Block",
+      "unblockButton": "Unblock",
+      "confirmBlockBody": "This visitor will be denied at every gate until unblocked, regardless of any valid pass they hold.",
+      "confirmUnblockBody": "This visitor will be allowed through the gate again, subject to their pass's normal validity."
     },
     "gates": {
       "title": "Gates",

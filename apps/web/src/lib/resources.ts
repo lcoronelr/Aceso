@@ -32,6 +32,8 @@ import type {
   UnitDetailDto,
   UnitDto,
   UnreadNotificationCountDto,
+  VisitorDetailDto,
+  VisitorDto,
 } from '@acceso/types';
 import { apiFetch, setAccessToken } from './api';
 
@@ -214,6 +216,29 @@ export function resendResidentActivation(organizationId: string, membershipId: s
     `/organizations/${organizationId}/residents/${membershipId}/resend-activation`,
     { method: 'POST' },
   );
+}
+
+// ---- Visitors ----
+
+export function listVisitors(organizationId: string, params?: ListParams) {
+  return apiFetch<PaginatedDto<VisitorDto>>(
+    `/organizations/${organizationId}/visitors${toQuery(params)}`,
+  );
+}
+
+export function getVisitor(organizationId: string, visitorId: string) {
+  return apiFetch<VisitorDetailDto>(`/organizations/${organizationId}/visitors/${visitorId}`);
+}
+
+export function updateVisitorStatus(
+  organizationId: string,
+  visitorId: string,
+  status: 'ACTIVE' | 'BLOCKED',
+) {
+  return apiFetch<VisitorDetailDto>(`/organizations/${organizationId}/visitors/${visitorId}`, {
+    method: 'PATCH',
+    body: { status },
+  });
 }
 
 // ---- Guards ----

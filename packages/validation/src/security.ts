@@ -44,6 +44,7 @@ export const listAccessEventsQuerySchema = paginationQuerySchema.extend({
   gateId: z.string().trim().min(1).optional(),
   eventType: z.enum(['ENTRY', 'EXIT', 'DENIED', 'MANUAL_ENTRY', 'MANUAL_EXIT']).optional(),
   unitId: z.string().trim().min(1).optional(),
+  visitorId: z.string().trim().min(1).optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
 });

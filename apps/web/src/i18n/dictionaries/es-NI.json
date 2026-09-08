@@ -37,6 +37,7 @@
       "guards": "Seguridad",
       "gates": "Entradas",
       "access": "Historial de acceso",
+      "visitors": "Visitantes",
       "settings": "Configuración",
       "audit": "Auditoría"
     },
@@ -58,6 +59,8 @@
       "statusActive": "Activo",
       "statusInactive": "Inactivo",
       "statusDisabled": "Deshabilitado",
+      "statusBlocked": "Bloqueado",
+      "statusArchived": "Archivado",
       "allStatuses": "Todos",
       "actions": "Acciones",
       "save": "Guardar",
@@ -124,6 +127,20 @@
       "enableButton": "Habilitar",
       "notActivatedYet": "Esta persona todavía no ha activado su cuenta ni definido su contraseña.",
       "resendActivationButton": "Generar nuevo enlace de activación"
+    },
+    "visitors": {
+      "title": "Visitantes",
+      "emptyTitle": "Todavía no hay visitantes",
+      "emptyBody": "Los visitantes aparecen aquí cuando alguien se registra con una invitación.",
+      "name": "Nombre",
+      "phone": "Teléfono",
+      "backToList": "Volver a visitantes",
+      "recentActivityTitle": "Actividad reciente",
+      "noRecentActivity": "Todavía no hay actividad registrada.",
+      "blockButton": "Bloquear",
+      "unblockButton": "Desbloquear",
+      "confirmBlockBody": "Este visitante será rechazado en cualquier entrada hasta que se desbloquee, sin importar si tiene un pase válido.",
+      "confirmUnblockBody": "Este visitante podrá volver a entrar, sujeto a la validez normal de su pase."
     },
     "gates": {
       "title": "Entradas",
