@@ -18,6 +18,6 @@
     "@acceso/eslint-config": "workspace:*",
     "@acceso/typescript-config": "workspace:*",
     "vite": "8",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.11"
   }
 }
