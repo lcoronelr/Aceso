@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { InstallAppButton } from '@/components/InstallAppButton';
 import { BrandMark } from '@/components/BrandMark';
+import { ConnectionNotice } from '@/components/ConnectionNotice';
 
 const dictionary = getDictionary();
 
@@ -41,17 +42,13 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
           Acceso
         </span>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-success-700 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-success-500" aria-hidden="true" />
-            {dictionary.security.header.onlineStatus}
-          </span>
           <InstallAppButton
             label={dictionary.install.buttonLabel}
             title={dictionary.install.modalTitle}
             iosInstructions={dictionary.install.iosInstructions}
             androidInstructions={dictionary.install.androidInstructions}
             closeLabel={dictionary.install.closeButton}
-            className="hidden whitespace-nowrap text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline sm:inline"
+            className="min-h-11 text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline"
           />
           <Button
             type="button"
@@ -62,6 +59,7 @@ export default function SecurityLayout({ children }: { children: React.ReactNode
           </Button>
         </div>
       </header>
+      <ConnectionNotice />
       <main className="flex flex-1 flex-col p-4">{children}</main>
     </div>
   );

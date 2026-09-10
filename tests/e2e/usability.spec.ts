@@ -1,0 +1,224 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+// Deterministic browser-level failures exercise the actual UI without changing shared demo data.
+const unit = {
+  unitId: 'unit',
+  organizationId: 'org',
+  organizationName: 'Comunidad de prueba',
+  organizationTimezone: 'America/Managua',
+  displayName: 'Casa 12',
+  code: '12',
+  relationshipType: 'OWNER',
+  isPrimary: true,
+};
+const gate = {
+  gateId: 'gate',
+  organizationId: 'org',
+  organizationName: 'Comunidad de prueba',
+  name: 'Entrada principal',
+  code: 'MAIN',
+};
+const scan = {
+  decision: 'AUTHORIZED',
+  identityCheckRequired: true,
+  organizationTimezone: 'America/Managua',
+  visitor: { name: 'Visita de prueba', document: null },
+  destination: { label: 'Casa 12' },
+  pass: {
+    type: 'DAY_PASS',
+    validFrom: '2026-09-10T00:00:00Z',
+    validUntil: '2026-09-11T23:00:00Z',
+    remainingUses: null,
+    recurrence: null,
+  },
+};
+const summary = {
+  units: 1,
+  residents: 1,
+  guards: 1,
+  gates: 1,
+  activeInvitations: 2,
+  visitorsCurrentlyInside: 1,
+  entriesToday: 7,
+  deniedEntriesToday: 0,
+};
+const emptyList = { data: [], pagination: { page: 1, limit: 5, total: 0, totalPages: 0 } };
+
+async function mockSession(
+  page: Page,
+  role: string,
+  override?: (route: Route, path: string) => Promise<boolean>,
+) {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (override && (await override(route, path))) return;
+    const responses: Record<string, unknown> = {
+      '/auth/refresh': { accessToken: 'browser-test-token' },
+      '/auth/me': {
+        id: 'user',
+        email: 'person@example.test',
+        fullName: 'Persona de prueba',
+        platformRole: null,
+        memberships: [{ organizationId: 'org', organizationName: 'Comunidad de prueba', role }],
+      },
+      '/me/units': [unit],
+      '/me/gates': [gate],
+      '/me/invitations': emptyList,
+      '/me/notifications': emptyList,
+      '/me/notifications/unread-count': { count: 2 },
+      '/organizations/org/dashboard': summary,
+      '/organizations/org/access': emptyList,
+      '/security/gates/gate/scan': scan,
+    };
+    const payload = responses[path];
+    await route.fulfill({
+      status: payload === undefined ? 404 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payload ?? { error: { code: 'NOT_FOUND' } }),
+    });
+  });
+}
+
+test('a failed confirmation leaves eligibility and retries the original action', async ({
+  page,
+}) => {
+  const requests: unknown[] = [];
+  await mockSession(page, 'SECURITY_GUARD', async (route, path) => {
+    if (!path.endsWith('/entries')) return false;
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: requests.length === 1 ? 503 : 201,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        requests.length === 1
+          ? { error: { code: 'INTERNAL_ERROR', message: 'Unavailable' } }
+          : { ...scan, event: { id: 'entry', occurredAt: '2026-09-10T15:00:00Z' } },
+      ),
+    });
+    return true;
+  });
+  await page.goto('/security');
+  await page.getByRole('button', { name: /ingresar código|enter code/i }).click();
+  await page.locator('form input').fill('https://example.test/p/visitor-token');
+  await page.getByRole('button', { name: /^buscar$|^look up$/i }).click();
+  await expect(page.getByText(/pase válido|valid pass/i)).toBeVisible();
+  await expect(page.getByText(/entrada registrada|entry recorded/i)).toHaveCount(0);
+  await page.getByRole('button', { name: /documento coincide|document matches/i }).click();
+  await page.getByRole('button', { name: /confirmar entrada|confirm entry/i }).click();
+  await expect(
+    page.getByRole('heading', { name: /confirmación pendiente|confirmation pending/i }),
+  ).toBeVisible();
+  await expect(page.getByText(/pase válido|valid pass/i)).toHaveCount(0);
+  await page.getByRole('button', { name: /comprobar resultado|check result/i }).click();
+  await expect(page.getByText(/entrada registrada|entry recorded/i)).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[0]).toMatchObject({ token: 'visitor-token', identityCheck: 'MATCHED' });
+});
+
+test('mobile navigation remains reachable and the menu restores keyboard focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSession(page, 'RESIDENT');
+  await page.goto('/resident');
+  await expect(
+    page.getByRole('link', { name: /invitar visitante|invite a visitor/i }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: /mis invitaciones|my invitations/i })).toBeVisible();
+  await expect(page.getByRole('link', { name: /notificaciones|notifications/i })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  const menuButton = page.getByRole('button', { name: /^menú$|^menu$/i });
+  await menuButton.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(menuButton).toBeFocused();
+});
+
+test('admin refresh failure preserves the last successful dashboard', async ({ page }) => {
+  let loads = 0;
+  await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
+    if (path !== '/organizations/org/dashboard') return false;
+    loads++;
+    await route.fulfill({
+      status: loads === 1 ? 200 : 503,
+      contentType: 'application/json',
+      body: JSON.stringify(loads === 1 ? summary : { error: { code: 'INTERNAL_ERROR' } }),
+    });
+    return true;
+  });
+  await page.goto('/admin');
+  const entriesCard = page
+    .getByRole('link')
+    .filter({ hasText: /entradas (de )?hoy|entries today/i });
+  await expect(entriesCard).toContainText('7');
+  await page.getByRole('button', { name: /^actualizar$|^refresh$/i }).click();
+  await expect(
+    page.getByText(/última información disponible|last available information/i),
+  ).toBeVisible();
+  await expect(entriesCard).toContainText('7');
+  await expect(page.locator('a[href^="/resident"]')).toHaveCount(0);
+});
+
+test('invitation shortcuts use the community time zone and reject an inverted window', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-09-10T12:00:00Z'));
+  await mockSession(page, 'RESIDENT');
+  await page.goto('/resident/invitations/new');
+  await expect(page.locator('#validFrom')).toHaveValue('2026-09-10T07:00');
+  await page.getByRole('button', { name: /desde ahora|from now/i }).click();
+  await expect(page.locator('#validFrom')).toHaveValue('2026-09-10T06:00');
+  await expect(page.locator('#validUntil')).toHaveValue('2026-09-10T08:00');
+  await page.locator('#visitorName').fill('Visita');
+  await page.locator('#validUntil').fill('2026-09-10T05:00');
+  await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText(
+    /posterior al inicio|later than the start/i,
+  );
+});
+
+test('a visitor can retry a connection failure and enlarge the recovered QR', async ({ page }) => {
+  let loads = 0;
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (!path.startsWith('/access-passes/resolve/')) return false;
+    loads++;
+    await route.fulfill({
+      status: loads === 1 ? 503 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        loads === 1
+          ? { error: { code: 'INTERNAL_ERROR' } }
+          : {
+              state: 'VALID',
+              organizationName: 'Comunidad de prueba',
+              organizationTimezone: 'America/Managua',
+              unitLabel: 'Casa 12',
+              visitorName: 'Visita de prueba',
+              validFrom: scan.pass.validFrom,
+              validUntil: scan.pass.validUntil,
+            },
+      ),
+    });
+    return true;
+  });
+  await page.goto('/p/visitor-token');
+  await expect(
+    page.getByText(/no pudimos consultar tu pase|unable to check your pass/i),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /reintentar|try again/i }).click();
+  await expect(page.getByText('Visita de prueba')).toBeVisible();
+  await page.getByRole('button', { name: /ampliar código qr|enlarge qr code/i }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').locator('svg').last()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+});

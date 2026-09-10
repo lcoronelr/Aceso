@@ -154,7 +154,9 @@ export function CameraQrScanner({
       } catch {
         if (!cancelled) setState('denied');
       }
-    })();
+    })().catch(() => {
+      if (!cancelled) setState('unavailable');
+    });
 
     return () => {
       cancelled = true;
@@ -170,8 +172,11 @@ export function CameraQrScanner({
 
   if (state === 'unavailable') {
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col items-center gap-2">
         <p className="py-8 text-center text-sm text-slate-600">{cameraNotAvailableLabel}</p>
+        <Button type="button" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
+          {retryLabel}
+        </Button>
         {panel}
       </div>
     );

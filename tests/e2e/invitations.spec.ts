@@ -269,7 +269,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   await guardPage.getByLabel(/código del pase|pass code/i).fill(passToken);
   await guardPage.getByRole('button', { name: /^buscar$|^look up$/i }).click();
 
-  await expect(guardPage.getByText(/autorizado|authorized/i).first()).toBeVisible();
+  await expect(guardPage.getByText(/pase válido|valid pass/i).first()).toBeVisible();
   await expect(guardPage.getByText(visitorName)).toBeVisible();
   await guardPage.getByRole('button', { name: /documento coincide|document matches/i }).click();
   await guardPage.getByRole('button', { name: /confirmar entrada|confirm entry/i }).click();
@@ -307,6 +307,8 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   await adminPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
   await adminPage.getByRole('button', { name: /entrar|sign in/i }).click();
   await expect(adminPage).toHaveURL(/\/admin$/);
+  const adminMenu = adminPage.getByRole('button', { name: /^menú$|^menu$/i });
+  if (await adminMenu.isVisible()) await adminMenu.click();
   await adminPage.getByRole('link', { name: /historial de acceso|access log/i }).click();
   await expect(adminPage).toHaveURL(/\/admin\/access$/);
   await expect(adminPage.getByText(visitorName).first()).toBeVisible();
@@ -334,6 +336,8 @@ test('admin loads settings, changes a safe policy value, and restores it', async
   await page.getByRole('button', { name: /entrar|sign in/i }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
+  const adminMenu = page.getByRole('button', { name: /^menú$|^menu$/i });
+  if (await adminMenu.isVisible()) await adminMenu.click();
   await page.getByRole('link', { name: /configuración|settings/i }).click();
   await expect(page).toHaveURL(/\/admin\/settings$/);
 

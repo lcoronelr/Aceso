@@ -403,6 +403,7 @@ export function scanGate(gateId: string, token: string) {
   return apiFetch<ScanResultDto>(`/security/gates/${gateId}/scan`, {
     method: 'POST',
     body: { token },
+    timeoutMs: 15_000,
   });
 }
 
@@ -418,6 +419,7 @@ export function confirmGateEntry(
   return apiFetch<EntryConfirmationResultDto>(`/security/gates/${gateId}/entries`, {
     method: 'POST',
     body,
+    timeoutMs: 15_000,
   });
 }
 

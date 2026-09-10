@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatInTimeZone, zonedTimeToUtcIso } from '@/lib/timezone';
+import { formatInTimeZone, toDateTimeInput, zonedTimeToUtcIso } from '@/lib/timezone';
 
 describe('zonedTimeToUtcIso', () => {
   it('converts America/Managua (fixed UTC-06:00, no DST) wall-clock time to UTC', () => {
@@ -52,5 +52,19 @@ describe('formatInTimeZone', () => {
     // that must appear for 20:30 UTC to read as 2:30pm in UTC-06:00.
     expect(formatted).toContain('20');
     expect(formatted).toMatch(/2:30|14:30/);
+  });
+});
+
+describe('invitation datetime input defaults', () => {
+  it('uses the community day at a UTC date boundary', () => {
+    expect(toDateTimeInput(new Date('2026-09-10T02:30:00Z'), 'America/Managua')).toBe(
+      '2026-09-09T20:30',
+    );
+  });
+
+  it('formats midnight as 00:00 and round-trips the intended instant', () => {
+    const input = toDateTimeInput(new Date('2026-09-10T06:00:00Z'), 'America/Managua');
+    expect(input).toBe('2026-09-10T00:00');
+    expect(zonedTimeToUtcIso(input, 'America/Managua')).toBe('2026-09-10T06:00:00.000Z');
   });
 });

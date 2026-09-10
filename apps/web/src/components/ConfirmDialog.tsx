@@ -40,7 +40,7 @@ export function ConfirmDialog({
   }
 
   return (
-    <Modal open={open} onClose={onCancel} title={title}>
+    <Modal open={open} onClose={onCancel} title={title} dismissible={!submitting}>
       <p className="text-sm text-slate-600">{body}</p>
       <div className="mt-6 flex justify-end gap-3">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>

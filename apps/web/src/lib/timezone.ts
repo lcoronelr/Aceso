@@ -45,6 +45,22 @@ export function formatInTimeZone(isoString: string, timeZone: string, locale = '
   }).format(new Date(isoString));
 }
 
+/** A datetime-local input value in the community's zone, independent of the device zone. */
+export function toDateTimeInput(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((value) => value.type === type)?.value ?? '00';
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+}
+
 function offsetDriftMs(
   guessUtcMs: number,
   timeZone: string,

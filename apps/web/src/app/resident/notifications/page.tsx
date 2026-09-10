@@ -12,39 +12,12 @@ import {
   updateNotificationPreferences,
 } from '@/lib/resources';
 import { formatInTimeZone } from '@/lib/timezone';
+import { renderNotificationMessage } from '@/lib/notification-message';
 import { LoadingState, ErrorState, EmptyState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
 const t = dictionary.resident.notifications;
 const tc = dictionary.resident.common;
-
-function renderMessage(notification: NotificationDto): string {
-  const payload = notification.payload as Record<string, string>;
-  const time = payload.occurredAt
-    ? formatInTimeZone(payload.occurredAt, notification.organizationTimezone)
-    : '';
-
-  switch (notification.type) {
-    case 'VISITOR_REGISTERED':
-      return t.messageVisitorRegistered
-        .replace('{visitorName}', payload.visitorName ?? '')
-        .replace('{unitLabel}', payload.unitLabel ?? '');
-    case 'VISITOR_ENTERED':
-      return t.messageVisitorEntered
-        .replace('{visitorName}', payload.visitorName ?? '')
-        .replace('{gateName}', payload.gateName ?? '')
-        .replace('{time}', time);
-    case 'VISITOR_EXITED':
-      return t.messageVisitorExited
-        .replace('{visitorName}', payload.visitorName ?? '')
-        .replace('{gateName}', payload.gateName ?? '')
-        .replace('{time}', time);
-    case 'ACCESS_PASS_REVOKED':
-      return t.messageAccessPassRevoked.replace('{visitorName}', payload.visitorName ?? '');
-    default:
-      return '';
-  }
-}
 
 function PreferenceToggle({
   id,
@@ -152,7 +125,7 @@ export default function ResidentNotificationsPage() {
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <p className="text-slate-800">{renderMessage(notification)}</p>
+                <p className="text-slate-800">{renderNotificationMessage(notification)}</p>
                 {!notification.readAt && (
                   <button
                     type="button"

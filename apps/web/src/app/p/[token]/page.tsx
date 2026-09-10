@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
-import { StatusBadge, type StatusTone } from '@acceso/ui';
+import { Button, StatusBadge, type StatusTone } from '@acceso/ui';
 import type { PassResolveResponseDto } from '@acceso/types';
 import { resolveAccessPassToken } from '@/lib/resources';
 import { formatInTimeZone } from '@/lib/timezone';
 import { BrandMark } from '@/components/BrandMark';
+import { Modal } from '@/components/Modal';
+import { ErrorState } from '@/components/PageStates';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
@@ -43,32 +45,26 @@ export default function AccessPassPage() {
   const params = useParams<{ token: string }>();
   const [result, setResult] = useState<PassResolveResponseDto | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [copyFeedback, setCopyFeedback] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     resolveAccessPassToken(params.token)
       .then((response) => {
-        if (!cancelled) setResult(response);
+        if (!cancelled) {
+          setResult(response);
+          setLoadError(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setResult({ state: 'INVALID' });
+        if (!cancelled) setLoadError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [params.token]);
-
-  async function toggleFullscreen() {
-    if (!cardRef.current) return;
-    if (!document.fullscreenElement) {
-      await cardRef.current.requestFullscreen().catch(() => undefined);
-      setFullscreen(true);
-    } else {
-      await document.exitFullscreen().catch(() => undefined);
-      setFullscreen(false);
-    }
-  }
+  }, [params.token, attempt]);
 
   const qrValue =
     typeof window !== 'undefined' ? `${window.location.origin}/p/${params.token}` : '';
@@ -79,6 +75,21 @@ export default function AccessPassPage() {
   // 375px), so it renders first, right under a minimal header, ahead of
   // any status copy or metadata. States with no QR (expired/revoked/used/
   // invalid) fall back to the plain centered message layout below.
+  if (loadError) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
+        <ErrorState
+          title={dictionary.experience.passLoadError}
+          retryLabel={dictionary.experience.retry}
+          onRetry={() => {
+            setLoadError(false);
+            setAttempt((value) => value + 1);
+          }}
+        />
+      </main>
+    );
+  }
+
   if (hasQr) {
     return (
       <main className="flex min-h-screen flex-col items-center px-4 pb-10 pt-5">
@@ -92,10 +103,7 @@ export default function AccessPassPage() {
 
           {result && (
             <>
-              <div
-                ref={cardRef}
-                className="mt-3 flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-              >
+              <div className="mt-3 flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <QRCodeSVG value={qrValue} size={224} level="M" marginSize={4} />
               </div>
 
@@ -105,11 +113,41 @@ export default function AccessPassPage() {
               <p className="mt-1 text-center text-xs text-slate-500">{t.brightnessHint}</p>
               <button
                 type="button"
-                onClick={() => void toggleFullscreen()}
-                className="mt-2 text-xs font-medium text-slate-700 underline underline-offset-2"
+                onClick={() => setFullscreen(true)}
+                className="mt-2 min-h-11 rounded-control px-3 text-sm font-medium text-slate-700 underline underline-offset-2"
               >
-                {fullscreen ? t.exitFullscreenButton : t.fullscreenButton}
+                {t.fullscreenButton}
               </button>
+
+              <Modal open={fullscreen} onClose={() => setFullscreen(false)} title={t.title}>
+                <QRCodeSVG
+                  value={qrValue}
+                  size={360}
+                  level="M"
+                  marginSize={4}
+                  className="h-auto w-full"
+                />
+              </Modal>
+              <Button
+                type="button"
+                variant="secondary"
+                className="mt-2"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(qrValue)
+                    .then(() => setCopyFeedback(dictionary.experience.copied))
+                    .catch(() => setCopyFeedback(dictionary.experience.copyFailed));
+                  if (!navigator.clipboard) setCopyFeedback(dictionary.experience.copyFailed);
+                }}
+              >
+                {dictionary.experience.copyPass}
+              </Button>
+              <p
+                className="mt-2 max-w-xs text-center text-xs leading-5 text-slate-500"
+                role="status"
+              >
+                {copyFeedback || dictionary.experience.keepPass}
+              </p>
 
               <dl className="mt-6 flex w-full flex-col gap-2 border-t border-slate-100 pt-4 text-left text-sm">
                 <div className="flex justify-between">

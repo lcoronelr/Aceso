@@ -1,68 +1,193 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Card } from '@acceso/ui';
+import { ArrowUpRight, Bell, House, Plus, Ticket } from 'lucide-react';
+import { StatusBadge } from '@acceso/ui';
+import type { InvitationDto } from '@acceso/types';
 import { useAuth } from '@/lib/auth-context';
 import { getDictionary } from '@/i18n/get-dictionary';
-import { getMyUnits, listInvitations } from '@/lib/resources';
-import { usePolling } from '@/lib/use-polling';
+import { getMyUnits, listInvitations, listNotifications } from '@/lib/resources';
+import { useLiveResource } from '@/lib/use-live-resource';
+import { renderNotificationMessage } from '@/lib/notification-message';
+import { formatInTimeZone } from '@/lib/timezone';
+import { RefreshStatus } from '@/components/RefreshStatus';
+import { LoadingState, ErrorState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
+const t = dictionary.experience;
 
-interface Counts {
-  activeInvitations: number;
-  units: number;
+async function loadHome() {
+  const [invitations, units, notifications] = await Promise.all([
+    listInvitations({ limit: 5 }),
+    getMyUnits(),
+    listNotifications({ limit: 4 }),
+  ]);
+  return { invitations, units, notifications };
+}
+
+function InvitationStatus({ invitation }: { invitation: InvitationDto }) {
+  const status = invitation.accessPass?.status ?? invitation.status;
+  const labels: Record<string, string> = {
+    ACTIVE: dictionary.resident.detail.passStatusActive,
+    USED: dictionary.resident.detail.passStatusUsed,
+    REGISTERED: dictionary.resident.invitations.statusRegistered,
+    PENDING_REGISTRATION: dictionary.resident.invitations.statusPendingRegistration,
+    NOT_ACTIVE_YET: dictionary.resident.invitations.statusNotActiveYet,
+    EXPIRED: dictionary.resident.invitations.statusExpired,
+    REVOKED: dictionary.resident.invitations.statusRevoked,
+  };
+  return (
+    <StatusBadge
+      label={labels[status] ?? status}
+      tone={status === 'REVOKED' ? 'denied' : status === 'ACTIVE' ? 'authorized' : 'neutral'}
+    />
+  );
 }
 
 export default function ResidentHomePage() {
   const { user } = useAuth();
-  const [counts, setCounts] = useState<Counts | null>(null);
-
-  function load() {
-    let cancelled = false;
-    Promise.all([listInvitations({ limit: 1, status: 'PENDING_REGISTRATION' }), getMyUnits()]).then(
-      ([invitations, units]) => {
-        if (cancelled) return;
-        setCounts({ activeInvitations: invitations.pagination.total, units: units.length });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }
-
-  useEffect(load, []);
-  usePolling(load);
-
+  const resource = useLiveResource(loadHome);
+  const { data } = resource;
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-slate-900">{dictionary.resident.home.title}</h1>
-      <p className="mt-1 text-slate-600">
-        {dictionary.resident.home.welcome}, {user?.fullName}
-      </p>
-
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Card as={Link} href="/resident/invitations">
-          <p className="text-sm font-medium text-slate-500">
-            {dictionary.resident.home.activeInvitationsCard}
-          </p>
-          <p className="mt-2 text-3xl font-bold text-slate-900">
-            {counts?.activeInvitations ?? '—'}
-          </p>
-        </Card>
-        <Card>
-          <p className="text-sm font-medium text-slate-500">{dictionary.resident.home.unitsCard}</p>
-          <p className="mt-2 text-3xl font-bold text-slate-900">{counts?.units ?? '—'}</p>
-        </Card>
-      </div>
-
-      <Link
-        href="/resident/invitations/new"
-        className="mt-6 inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800"
-      >
-        {dictionary.resident.home.newInvitationButton}
-      </Link>
+    <div className="space-y-6">
+      <section className="relative overflow-hidden rounded-2xl bg-slate-900 p-6 text-white sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full border-[32px] border-emerald-400/10"
+        />
+        <p className="relative text-sm text-slate-300">
+          {dictionary.resident.home.welcome}, {user?.fullName}
+        </p>
+        <h1 className="relative mt-3 max-w-lg text-3xl font-semibold tracking-tight sm:text-4xl">
+          {t.residentTitle}
+        </h1>
+        <p className="relative mt-3 max-w-md text-sm leading-6 text-slate-300">
+          {t.residentDescription}
+        </p>
+        {data?.units.length !== 0 && (
+          <Link
+            href="/resident/invitations/new"
+            className="relative mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-emerald-400 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-emerald-300"
+          >
+            <Plus size={19} aria-hidden="true" />
+            {dictionary.resident.home.newInvitationButton}
+          </Link>
+        )}
+      </section>
+      <RefreshStatus {...resource} onRefresh={resource.refresh} />
+      {!data && resource.error && (
+        <ErrorState
+          title={dictionary.resident.common.errorTitle}
+          retryLabel={t.retry}
+          onRetry={resource.refresh}
+        />
+      )}
+      {!data && !resource.error && <LoadingState label={dictionary.resident.common.loading} />}
+      {data && (
+        <>
+          <section className="flex flex-wrap items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
+            <House size={20} className="text-slate-400" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                {data.units.length ? t.yourHomes : t.noUnits}
+              </h2>
+              <p className="mt-1 text-sm text-slate-700">
+                {data.units.length
+                  ? data.units
+                      .map((unit) => `${unit.displayName} · ${unit.organizationName}`)
+                      .join(' / ')
+                  : t.noUnitsBody}
+              </p>
+            </div>
+          </section>
+          <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+            <section className="overflow-hidden rounded-card border border-slate-200 bg-white">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
+                <h2 className="font-semibold text-slate-900">{t.recentInvitations}</h2>
+                <Link
+                  href="/resident/invitations"
+                  className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                >
+                  {t.viewAll}
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+              {data.invitations.data.length ? (
+                <ul className="divide-y divide-slate-100">
+                  {data.invitations.data.map((invitation) => (
+                    <li key={invitation.id}>
+                      <Link
+                        href={`/resident/invitations/${invitation.id}`}
+                        className="flex flex-wrap items-center justify-between gap-3 p-5 transition-colors hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-semibold text-slate-900">
+                            {invitation.visitorName}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {invitation.unitDisplayName} ·{' '}
+                            {formatInTimeZone(
+                              invitation.validFrom,
+                              invitation.organizationTimezone,
+                            )}
+                          </p>
+                        </div>
+                        <InvitationStatus invitation={invitation} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="p-8 text-center">
+                  <Ticket size={28} className="mx-auto text-slate-300" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-slate-700">{t.noInvitations}</p>
+                  <p className="mt-2 text-sm text-slate-500">{t.noInvitationsBody}</p>
+                </div>
+              )}
+            </section>
+            <section className="overflow-hidden rounded-card border border-slate-200 bg-white">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
+                <h2 className="font-semibold text-slate-900">{t.recentActivity}</h2>
+                <Link
+                  href="/resident/notifications"
+                  className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                >
+                  {t.viewAll}
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+              {data.notifications.data.length ? (
+                <ul className="divide-y divide-slate-100">
+                  {data.notifications.data.map((notification) => (
+                    <li key={notification.id} className="flex gap-3 p-5">
+                      <span
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.readAt ? 'bg-slate-200' : 'bg-emerald-500'}`}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-sm leading-6 text-slate-700">
+                          {renderNotificationMessage(notification)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {formatInTimeZone(
+                            notification.createdAt,
+                            notification.organizationTimezone,
+                          )}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="p-8 text-center">
+                  <Bell size={28} className="mx-auto text-slate-300" aria-hidden="true" />
+                  <p className="mt-3 text-sm text-slate-500">{t.noActivity}</p>
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }

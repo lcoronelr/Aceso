@@ -1,54 +1,89 @@
 'use client';
 
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { getDictionary } from '@/i18n/get-dictionary';
 
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
+  dismissible?: boolean;
 }
 
-/**
- * Minimal accessible dialog: traps Escape-to-close, labels itself via
- * aria-labelledby, and returns focus to the trigger on close is left to
- * the caller (native focus restoration on unmount is good enough here).
- */
-export function Modal({ open, onClose, title, children }: ModalProps) {
+/** Native modal behavior keeps focus inside, makes the background inert, and restores focus. */
+export function Modal({ open, onClose, title, children, dismissible = true }: ModalProps) {
   const headingId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) {
-    return null;
-  }
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button
-        type="button"
-        aria-label="Cerrar"
-        className="absolute inset-0 bg-slate-900/50"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card bg-white p-6 shadow-xl"
-      >
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={headingId}
+      className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-card border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/60 sm:p-6"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (dismissible) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Tab' ||
+          (event.target as HTMLElement).closest('dialog') !== event.currentTarget
+        )
+          return;
+        const focusable = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((element) => element.getClientRects().length > 0 && element.tabIndex >= 0);
+        if (!focusable.length) return;
+        event.preventDefault();
+        const current = focusable.indexOf(document.activeElement as HTMLElement);
+        const next = event.shiftKey
+          ? (current <= 0 ? focusable.length : current) - 1
+          : (current + 1) % focusable.length;
+        focusable[next]?.focus();
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || !dismissible) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        )
+          onClose();
+      }}
+    >
+      <div className="flex items-center justify-between gap-4">
         <h2 id={headingId} className="text-lg font-semibold text-slate-900">
           {title}
         </h2>
-        <div className="mt-4">{children}</div>
+        <button
+          type="button"
+          disabled={!dismissible}
+          onClick={onClose}
+          aria-label={getDictionary().experience.close}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
       </div>
-    </div>
+      {open && <div className="mt-4">{children}</div>}
+    </dialog>
   );
 }

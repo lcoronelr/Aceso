@@ -1,7 +1,14 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDownToLine, CircleCheck, CircleX } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  ArrowDownToLine,
+  CircleCheck,
+  CircleX,
+  CircleAlert,
+  ShieldCheck,
+  LoaderCircle,
+} from 'lucide-react';
 import { Button } from '@acceso/ui';
 import type {
   AccessDecisionReason,
@@ -18,7 +25,7 @@ import { formatInTimeZone } from '@/lib/timezone';
 import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { usePolling } from '@/lib/use-polling';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
-import { LoadingState } from '@/components/PageStates';
+import { ErrorState, LoadingState } from '@/components/PageStates';
 import { Pagination } from '@/components/Pagination';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -55,6 +62,13 @@ type Screen =
       result: ScanResultDto;
       rawToken: string;
       idempotencyKey: string;
+    }
+  | {
+      type: 'confirmationUncertain';
+      rawToken: string;
+      idempotencyKey: string;
+      gateId: string;
+      body: { identityCheck?: ClientIdentityCheck; reject?: true };
     }
   | { type: 'entryResult'; result: EntryConfirmationResultDto }
   | { type: 'history' };
@@ -110,27 +124,39 @@ export default function SecurityScannerPage() {
   const [manualToken, setManualToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gateLoadError, setGateLoadError] = useState(false);
+  const [gateLoadAttempt, setGateLoadAttempt] = useState(0);
+  const [scannerAttempt, setScannerAttempt] = useState(0);
+  const inFlight = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       try {
         const myGates = await getMyGates();
+        if (cancelled) return;
+        setGateLoadError(false);
         setGates(myGates);
         if (myGates.length > 0) setGateId(myGates[0]!.gateId);
       } catch {
-        setGates([]);
+        if (!cancelled) setGateLoadError(true);
       }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [gateLoadAttempt]);
 
   function reset() {
     setError(null);
     setScreen({ type: 'scan' });
+    setScannerAttempt((attempt) => attempt + 1);
   }
 
   async function handleDecode(rawScan: string) {
     const token = extractPassToken(rawScan);
-    if (!gateId || submitting) return;
+    if (!gateId || inFlight.current) return;
+    inFlight.current = true;
     setError(null);
     setSubmitting(true);
     try {
@@ -142,9 +168,11 @@ export default function SecurityScannerPage() {
         idempotencyKey: generateIdempotencyKey(),
       });
     } catch (err) {
-      setError(getErrorMessage(err, dictionary));
+      setError(`${dictionary.experience.scanError} ${getErrorMessage(err, dictionary)}`);
       setScreen({ type: 'scan' });
+      setScannerAttempt((attempt) => attempt + 1);
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -162,21 +190,44 @@ export default function SecurityScannerPage() {
     rawToken: string,
     idempotencyKey: string,
     body: { identityCheck?: ClientIdentityCheck; reject?: true },
+    confirmedGateId = gateId,
   ) {
-    if (!gateId || submitting) return;
+    if (!confirmedGateId || inFlight.current) return;
+    inFlight.current = true;
+    setError(null);
     setSubmitting(true);
     try {
-      const result = await confirmGateEntry(gateId, {
+      const result = await confirmGateEntry(confirmedGateId, {
         token: rawToken,
         idempotencyKey,
         ...body,
       });
       setScreen({ type: 'entryResult', result });
-    } catch (err) {
-      setError(getErrorMessage(err, dictionary));
+    } catch {
+      setScreen({
+        type: 'confirmationUncertain',
+        rawToken,
+        idempotencyKey,
+        gateId: confirmedGateId,
+        body,
+      });
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
+  }
+
+  if (gateLoadError) {
+    return (
+      <ErrorState
+        title={dictionary.experience.gateLoadError}
+        retryLabel={dictionary.experience.retry}
+        onRetry={() => {
+          setGateLoadError(false);
+          setGateLoadAttempt((attempt) => attempt + 1);
+        }}
+      />
+    );
   }
 
   if (gates === null) {
@@ -194,6 +245,7 @@ export default function SecurityScannerPage() {
           {t.gateSelector.title}
           <select
             value={gateId ?? ''}
+            disabled={submitting || screen.type === 'confirmationUncertain'}
             onChange={(event) => {
               setGateId(event.target.value);
               reset();
@@ -209,11 +261,22 @@ export default function SecurityScannerPage() {
         </label>
       )}
 
+      {gates.length === 1 && (
+        <p className="text-center text-xs font-medium text-slate-500">
+          {gates[0]?.organizationName} · {gates[0]?.name}
+        </p>
+      )}
+
       {screen.type === 'scan' && (
         <div className="flex flex-col gap-4">
           <h1 className="text-center text-lg font-bold text-slate-900">{t.scanner.title}</h1>
 
-          <Button type="button" variant="secondary" onClick={() => setScreen({ type: 'history' })}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting}
+            onClick={() => setScreen({ type: 'history' })}
+          >
             {t.header.historyButton}
           </Button>
 
@@ -226,10 +289,24 @@ export default function SecurityScannerPage() {
             </p>
           )}
 
-          {!manualMode && (
+          {submitting && (
+            <p
+              role="status"
+              className="flex items-center justify-center gap-2 py-3 text-sm text-slate-600"
+            >
+              <LoaderCircle
+                size={18}
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              {dictionary.experience.checkingPass}
+            </p>
+          )}
+          {!manualMode && !submitting && (
             <CameraQrScanner
+              key={scannerAttempt}
               onDecode={(data) => void handleDecode(data)}
-              cameraNotAvailableLabel={t.scanner.cameraNotAvailable}
+              cameraNotAvailableLabel={dictionary.experience.noCamera}
               cameraPermissionDeniedLabel={t.scanner.cameraPermissionDenied}
               retryLabel={t.scanner.retryCamera}
               diagnosticsLabels={t.scanner.diagnostics}
@@ -258,7 +335,12 @@ export default function SecurityScannerPage() {
               </Button>
             </form>
           ) : (
-            <Button type="button" variant="secondary" onClick={() => setManualMode(true)}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => setManualMode(true)}
+            >
               {t.scanner.manualEntryToggle}
             </Button>
           )}
@@ -274,6 +356,35 @@ export default function SecurityScannerPage() {
           onScanAnother={reset}
           submitting={submitting}
         />
+      )}
+
+      {screen.type === 'confirmationUncertain' && (
+        <div
+          role="alert"
+          className="flex flex-col gap-5 rounded-card border-2 border-warning-300 bg-warning-50 p-6 text-center"
+        >
+          <CircleAlert size={40} className="mx-auto text-warning-700" aria-hidden="true" />
+          <h1 className="text-xl font-bold text-warning-900">{dictionary.experience.uncertain}</h1>
+          <p className="text-sm leading-6 text-warning-900">
+            {dictionary.experience.uncertainBody}
+          </p>
+          <Button
+            type="button"
+            disabled={submitting}
+            onClick={() =>
+              void handleEntryDecision(
+                screen.rawToken,
+                screen.idempotencyKey,
+                screen.body,
+                screen.gateId,
+              )
+            }
+          >
+            {submitting
+              ? dictionary.experience.retryingConfirmation
+              : dictionary.experience.retryConfirmation}
+          </Button>
+        </div>
       )}
 
       {screen.type === 'entryResult' && (
@@ -426,33 +537,41 @@ function ResultCardShell({
   headline,
   children,
 }: {
-  tone: 'success' | 'danger';
+  tone: 'success' | 'danger' | 'neutral';
   icon: ReactNode;
   headline: string;
   children: ReactNode;
 }) {
   const tones =
-    tone === 'success'
+    tone === 'neutral'
       ? {
-          border: 'border-success-200',
-          bg: 'bg-success-50',
-          badge: 'bg-success-500',
-          badgeIcon: 'text-white',
-          headline: 'text-success-700',
+          border: 'border-slate-200',
+          bg: 'bg-white',
+          badge: 'bg-slate-100',
+          badgeIcon: 'text-slate-700',
+          headline: 'text-slate-900',
         }
-      : {
-          border: 'border-danger-200',
-          bg: 'bg-danger-50',
-          badge: 'bg-danger-600',
-          badgeIcon: 'text-white',
-          headline: 'text-danger-700',
-        };
+      : tone === 'success'
+        ? {
+            border: 'border-success-200',
+            bg: 'bg-success-50',
+            badge: 'bg-success-500',
+            badgeIcon: 'text-white',
+            headline: 'text-success-700',
+          }
+        : {
+            border: 'border-danger-200',
+            bg: 'bg-danger-50',
+            badge: 'bg-danger-600',
+            badgeIcon: 'text-white',
+            headline: 'text-danger-700',
+          };
 
   return (
     <div
       className={`flex flex-col gap-4 rounded-card border-2 shadow-card ${tones.border} ${tones.bg} p-4`}
     >
-      <EntryTag />
+      {tone === 'success' && <EntryTag />}
       <div className="flex flex-col items-center gap-2">
         <span
           className={`flex h-14 w-14 items-center justify-center rounded-full ${tones.badge} ${tones.badgeIcon}`}
@@ -518,10 +637,13 @@ function EntryScanResultCard({
 
   return (
     <ResultCardShell
-      tone="success"
-      icon={<CircleCheck size={32} />}
-      headline={t.result.authorizedTitle}
+      tone="neutral"
+      icon={<ShieldCheck size={32} />}
+      headline={dictionary.experience.eligible}
     >
+      <p className="text-center text-sm leading-6 text-slate-500">
+        {dictionary.experience.eligibleHint}
+      </p>
       <dl className="flex flex-col divide-y divide-slate-200 text-sm">
         <div className="flex justify-between py-2 first:pt-0">
           <dt className="text-slate-500">{t.result.visitorLabel}</dt>
@@ -589,6 +711,7 @@ function EntryScanResultCard({
           <p className="text-center text-sm text-success-700">{t.result.identityCheckPrompt}</p>
           <Button
             type="button"
+            disabled={submitting}
             onClick={() => setIdentityCheck('MATCHED')}
             variant={identityCheck === 'MATCHED' ? 'primary' : 'secondary'}
           >
@@ -635,7 +758,13 @@ function EntryScanResultCard({
           >
             {t.result.rejectButton}
           </Button>
-          <Button type="button" variant="secondary" className="flex-1" onClick={onScanAnother}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="flex-1"
+            disabled={submitting}
+            onClick={onScanAnother}
+          >
             {t.scanner.scanAnother}
           </Button>
         </div>
