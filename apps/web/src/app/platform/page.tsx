@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@acceso/ui';
-import type { PlatformOrganizationSummaryDto } from '@acceso/types';
+import type { PlatformOrganizationSummaryDto, ActivationInfoDto } from '@acceso/types';
 import { createPlatformOrganization, listPlatformOrganizations } from '@/lib/resources';
 import { usePolling } from '@/lib/use-polling';
-import { getErrorMessage } from '@/lib/error-messages';
+import { ApiError } from '@/lib/api';
+import { ActivationDelivery } from '@/components/ActivationDelivery';
+import { getEmailStatus } from '@/lib/resources';
 import { DataTable } from '@/components/DataTable';
 import { Modal } from '@/components/Modal';
 import { FormField, inputClassName } from '@/components/FormField';
@@ -21,6 +24,14 @@ export default function PlatformBoardPage() {
   const [organizations, setOrganizations] = useState<PlatformOrganizationSummaryDto[] | null>(null);
   const [error, setError] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<Awaited<ReturnType<typeof getEmailStatus>> | null>(
+    null,
+  );
+  useEffect(() => {
+    void getEmailStatus()
+      .then(setEmailStatus)
+      .catch(() => setEmailStatus(null));
+  }, []);
 
   function load() {
     listPlatformOrganizations()
@@ -43,6 +54,16 @@ export default function PlatformBoardPage() {
         </Button>
       </div>
 
+      <p
+        className="mt-4 rounded-control border border-slate-200 bg-white p-3 text-sm text-slate-600"
+        role="status"
+      >
+        {emailStatus?.mode === 'RESEND'
+          ? `${dictionary.onboarding.emailReady}: ${emailStatus.sender}`
+          : emailStatus
+            ? dictionary.onboarding.emailSetup
+            : dictionary.onboarding.emailUnknown}
+      </p>
       <div className="mt-4">
         {organizations === null && !error && <LoadingState label={t.common.loading} />}
         {error && (
@@ -92,10 +113,13 @@ function AddOrganizationModal({
   const [name, setName] = useState('');
   const [adminFullName, setAdminFullName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
+  const [adminAccountMode, setAdminAccountMode] = useState<'NEW' | 'EXISTING'>('NEW');
+  const [timezone, setTimezone] = useState('America/Managua');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{
-    activationUrl?: string;
+    activation: ActivationInfoDto;
+    organizationId: string;
     adminFullName: string;
     adminEmail: string;
   } | null>(null);
@@ -104,6 +128,8 @@ function AddOrganizationModal({
     setName('');
     setAdminFullName('');
     setAdminEmail('');
+    setAdminAccountMode('NEW');
+    setTimezone('America/Managua');
     setResult(null);
     setError(null);
   }
@@ -113,15 +139,27 @@ function AddOrganizationModal({
     setError(null);
     setSubmitting(true);
     try {
-      const response = await createPlatformOrganization({ name, adminFullName, adminEmail });
+      const response = await createPlatformOrganization({
+        name,
+        adminFullName,
+        adminEmail,
+        adminAccountMode,
+        timezone,
+      });
       setResult({
-        activationUrl: response.activation.activationUrl,
+        activation: response.activation,
+        organizationId: response.organization.id,
         adminFullName: response.admin.fullName,
         adminEmail: response.admin.email,
       });
       onCreated();
     } catch (err) {
-      setError(getErrorMessage(err, dictionary));
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? dictionary.onboarding.conflict
+          : dictionary.onboarding.createUncertain,
+      );
+      onCreated();
     } finally {
       setSubmitting(false);
     }
@@ -133,21 +171,17 @@ function AddOrganizationModal({
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title={t.board.addTitle}>
+    <Modal open={open} onClose={handleClose} title={t.board.addTitle} dismissible={!submitting}>
       {result ? (
         <div className="flex flex-col gap-4">
           <p className="text-sm text-slate-700">{t.board.activationCreated}</p>
           <p className="text-sm text-slate-700">
             {t.board.newAdminLabel} <strong>{result.adminFullName}</strong> ({result.adminEmail})
           </p>
-          {result.activationUrl && (
-            <div>
-              <p className="text-xs font-medium text-slate-500">{t.board.activationLinkLabel}</p>
-              <p className="mt-1 break-all rounded bg-slate-100 p-2 text-xs text-slate-700">
-                {result.activationUrl}
-              </p>
-            </div>
-          )}
+          <ActivationDelivery activation={result.activation} />
+          <Link className="text-sm underline" href={`/platform/${result.organizationId}`}>
+            {dictionary.onboarding.manage}
+          </Link>
           <div className="flex justify-end">
             <Button type="button" onClick={handleClose}>
               {t.common.close}
@@ -165,6 +199,32 @@ function AddOrganizationModal({
               className={inputClassName}
             />
           </FormField>
+          <FormField label={dictionary.onboarding.timezone} htmlFor="org-timezone">
+            <select
+              id="org-timezone"
+              className={inputClassName}
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+            >
+              {Intl.supportedValuesOf('timeZone').map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label={dictionary.onboarding.accountMode} htmlFor="org-account-mode">
+            <select
+              id="org-account-mode"
+              className={inputClassName}
+              value={adminAccountMode}
+              onChange={(e) => setAdminAccountMode(e.target.value as 'NEW' | 'EXISTING')}
+            >
+              <option value="NEW">{dictionary.onboarding.newAccount}</option>
+              <option value="EXISTING">{dictionary.onboarding.existingAccount}</option>
+            </select>
+          </FormField>
+          <p className="text-sm text-slate-500">{dictionary.onboarding.accountHelp}</p>
           <FormField label={t.board.adminFullName} htmlFor="org-admin-name">
             <input
               id="org-admin-name"

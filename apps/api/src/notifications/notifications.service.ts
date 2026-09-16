@@ -155,8 +155,9 @@ export class NotificationsService {
     userId: string,
     query: ListNotificationsQuery,
   ): Promise<PaginatedDto<NotificationDto>> {
-    const where = {
+    const where: Prisma.NotificationWhereInput = {
       recipientUserId: userId,
+      organization: { memberships: { some: { userId, status: 'ACTIVE' } } },
       channel: 'IN_APP' as const,
       ...(query.unreadOnly ? { readAt: null } : {}),
     };
@@ -193,7 +194,12 @@ export class NotificationsService {
 
   async markRead(userId: string, notificationId: string): Promise<void> {
     const result = await this.prisma.notification.updateMany({
-      where: { id: notificationId, recipientUserId: userId, channel: 'IN_APP' },
+      where: {
+        id: notificationId,
+        recipientUserId: userId,
+        channel: 'IN_APP',
+        organization: { memberships: { some: { userId, status: 'ACTIVE' } } },
+      },
       data: { readAt: new Date() },
     });
     if (result.count === 0) {
@@ -206,14 +212,24 @@ export class NotificationsService {
 
   async markAllRead(userId: string): Promise<void> {
     await this.prisma.notification.updateMany({
-      where: { recipientUserId: userId, channel: 'IN_APP', readAt: null },
+      where: {
+        recipientUserId: userId,
+        channel: 'IN_APP',
+        readAt: null,
+        organization: { memberships: { some: { userId, status: 'ACTIVE' } } },
+      },
       data: { readAt: new Date() },
     });
   }
 
   async getUnreadCount(userId: string): Promise<number> {
     return this.prisma.notification.count({
-      where: { recipientUserId: userId, channel: 'IN_APP', readAt: null },
+      where: {
+        recipientUserId: userId,
+        channel: 'IN_APP',
+        readAt: null,
+        organization: { memberships: { some: { userId, status: 'ACTIVE' } } },
+      },
     });
   }
 

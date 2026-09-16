@@ -216,38 +216,104 @@ export class AuthService {
     });
   }
 
-  /**
-   * Completes admin-provisioned onboarding: sets a password for a User
-   * created with passwordHash=null (see ProvisioningService). Claiming the
-   * token is atomic (updateMany on usedAt: null) so two concurrent
-   * activation attempts with the same token can't both succeed — the same
-   * race-safety pattern as refresh-token rotation.
-   */
-  async activate(rawToken: string, newPassword: string, context: RequestContext): Promise<void> {
-    const tokenHash = hashToken(rawToken);
-    const activation = await this.prisma.activationToken.findUnique({ where: { tokenHash } });
-
-    if (!activation || activation.expiresAt.getTime() < Date.now()) {
-      throw new ActivationTokenInvalidException();
-    }
-
-    const claim = await this.prisma.activationToken.updateMany({
-      where: { id: activation.id, usedAt: null },
-      data: { usedAt: new Date() },
+  async inspectInvitation(rawToken: string) {
+    const token = await this.prisma.activationToken.findUnique({
+      where: { tokenHash: hashToken(rawToken) },
+      include: { user: true, membership: { include: { organization: true } } },
     });
-    if (claim.count === 0) {
+    if (
+      !token ||
+      token.usedAt ||
+      token.revokedAt ||
+      token.expiresAt <= new Date() ||
+      token.user.status !== 'ACTIVE' ||
+      !token.membership ||
+      token.membership.userId !== token.userId ||
+      (token.membership.role !== 'ORGANIZATION_ADMIN' &&
+        (token.membership.status !== 'ACTIVE' || token.user.passwordHash))
+    )
       throw new ActivationTokenInvalidException();
-    }
+    return {
+      organizationId: token.membership.organizationId,
+      organizationName: token.membership.organization.name,
+      email: token.user.email,
+      requiresPassword: !token.user.passwordHash,
+    };
+  }
 
+  async activate(rawToken: string, newPassword: string, context: RequestContext): Promise<void> {
+    await this.inspectInvitation(rawToken);
     const passwordHash = await hashPassword(newPassword);
-    await this.prisma.user.update({ where: { id: activation.userId }, data: { passwordHash } });
+    await this.consumeInvitation(rawToken, context, { passwordHash });
+  }
 
+  async acceptInvitation(rawToken: string, userId: string, context: RequestContext): Promise<void> {
+    await this.consumeInvitation(rawToken, context, { userId });
+  }
+
+  private async consumeInvitation(
+    rawToken: string,
+    context: RequestContext,
+    action: { passwordHash?: string; userId?: string },
+  ): Promise<void> {
+    const tokenHash = hashToken(rawToken);
+    const initial = await this.prisma.activationToken.findUnique({ where: { tokenHash } });
+    if (!initial) throw new ActivationTokenInvalidException();
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Shared lock order with resend/revoke: serialize all changes to this identity.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${initial.userId} FOR UPDATE`;
+      if (initial.membershipId)
+        await tx.$queryRaw`SELECT id FROM organization_memberships WHERE id = ${initial.membershipId} FOR UPDATE`;
+      const token = await tx.activationToken.findUnique({
+        where: { tokenHash },
+        include: { user: true, membership: true },
+      });
+      if (
+        !token ||
+        token.usedAt ||
+        token.revokedAt ||
+        token.expiresAt <= new Date() ||
+        token.user.status !== 'ACTIVE' ||
+        !token.membership ||
+        token.membership.userId !== token.userId
+      )
+        throw new ActivationTokenInvalidException();
+      if (token.membership.role !== 'ORGANIZATION_ADMIN' && token.membership.status !== 'ACTIVE')
+        throw new ActivationTokenInvalidException();
+      if (action.passwordHash) {
+        const claimed = await tx.user.updateMany({
+          where: { id: token.userId, passwordHash: null, status: 'ACTIVE' },
+          data: { passwordHash: action.passwordHash },
+        });
+        if (claimed.count !== 1) throw new ActivationTokenInvalidException();
+        // Every sibling first-password link becomes unusable, including legacy links.
+        await tx.activationToken.updateMany({
+          where: { userId: token.userId, id: { not: token.id }, usedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      } else if (
+        action.userId !== token.userId ||
+        !token.user.passwordHash ||
+        token.membership.role !== 'ORGANIZATION_ADMIN' ||
+        token.membership.status !== 'DISABLED'
+      ) {
+        throw new ActivationTokenInvalidException();
+      }
+      await tx.activationToken.update({ where: { id: token.id }, data: { usedAt: new Date() } });
+      if (token.membership.role === 'ORGANIZATION_ADMIN')
+        await tx.organizationMembership.update({
+          where: { id: token.membership.id },
+          data: { status: 'ACTIVE' },
+        });
+      return token;
+    });
     await this.audit.record({
+      organizationId: result.membership!.organizationId,
       actorType: 'USER',
-      actorId: activation.userId,
-      action: 'USER_ACTIVATED',
-      targetType: 'User',
-      targetId: activation.userId,
+      actorId: result.userId,
+      action: action.passwordHash ? 'USER_ACTIVATED' : 'ADMIN_INVITATION_ACCEPTED',
+      targetType: 'OrganizationMembership',
+      targetId: result.membershipId,
       ipAddress: context.ipAddress,
       requestId: context.requestId,
     });

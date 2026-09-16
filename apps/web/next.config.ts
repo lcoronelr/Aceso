@@ -69,7 +69,16 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@acceso/ui', '@acceso/types'],
   output: 'standalone',
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      {
+        source: '/activate',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ];
   },
   // Same-origin API proxy: when API_INTERNAL_URL is set (a server-only
   // var, never exposed to the browser — Railway's private-network

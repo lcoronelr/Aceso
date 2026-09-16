@@ -122,7 +122,10 @@ export class VehiclesService {
   /** GET /me/vehicles — every vehicle the caller has registered, across every organization they're a resident of. */
   async listForResident(userId: string): Promise<MyVehicleDto[]> {
     const links = await this.prisma.residentVehicle.findMany({
-      where: { userId },
+      where: {
+        userId,
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: { vehicle: true, organization: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -151,7 +154,13 @@ export class VehiclesService {
     actor: ActorContext,
   ): Promise<MyVehicleDto> {
     const link = await this.prisma.residentUnitMembership.findFirst({
-      where: { userId, unitId: body.unitId, status: 'ACTIVE', unit: { status: 'ACTIVE' } },
+      where: {
+        userId,
+        unitId: body.unitId,
+        status: 'ACTIVE',
+        unit: { status: 'ACTIVE' },
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: { unit: true, organization: true },
     });
     if (!link) {

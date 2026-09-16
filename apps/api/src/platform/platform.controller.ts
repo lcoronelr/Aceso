@@ -1,7 +1,11 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Env } from '@acceso/config';
+import { ENV } from '../config/env.module.js';
 import type { Request } from 'express';
 import {
   createOrganizationSchema,
+  inviteAdministratorSchema,
+  type InviteAdministratorRequest,
   listAccessEventsQuerySchema,
   listUnitsQuerySchema,
   type CreateOrganizationRequest,
@@ -17,6 +21,8 @@ import type {
   PlatformOrganizationSummaryDto,
   UnitDto,
 } from '@acceso/types';
+import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard.js';
 import { PlatformSuperAdminGuard } from '../common/guards/platform-super-admin.guard.js';
 import { RequirePlatformSuperAdmin } from '../common/decorators/platform-super-admin.decorator.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -47,6 +53,7 @@ import { PlatformService } from './platform.service.js';
 export class PlatformController {
   constructor(
     private readonly platformService: PlatformService,
+    @Inject(ENV) private readonly env: Env,
     private readonly organizationSettingsService: OrganizationSettingsService,
     private readonly unitsService: UnitsService,
     private readonly accessService: AccessService,
@@ -57,7 +64,17 @@ export class PlatformController {
     return this.platformService.listOrganizations();
   }
 
+  @Get('email-status')
+  emailStatus() {
+    return {
+      mode: this.env.EMAIL_PROVIDER === 'resend' ? 'RESEND' : 'DEVELOPMENT',
+      sender: this.env.EMAIL_FROM || null,
+    };
+  }
+
   @Post()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'organization-create', limit: 10, windowSeconds: 300 })
   async createOrganization(
     @Body(new ZodValidationPipe(createOrganizationSchema)) body: CreateOrganizationRequest,
     @CurrentUser() user: AuthContext,
@@ -68,6 +85,52 @@ export class PlatformController {
       ipAddress: req.ip,
       requestId: req.id,
     });
+  }
+
+  @Get(':organizationId/administrators')
+  listAdministrators(@Param('organizationId') organizationId: string) {
+    return this.platformService.listAdminInvitations(organizationId);
+  }
+
+  @Post(':organizationId/administrators')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'admin-invitation-create', limit: 10, windowSeconds: 300 })
+  inviteAdministrator(
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(inviteAdministratorSchema)) body: InviteAdministratorRequest,
+    @CurrentUser() user: AuthContext,
+  ) {
+    return this.platformService.inviteAdministrator(organizationId, body, user.userId);
+  }
+
+  @Post(':organizationId/administrators/:membershipId/resend')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'admin-invitation-resend', limit: 10, windowSeconds: 300 })
+  resendAdministrator(
+    @Param('organizationId') organizationId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() user: AuthContext,
+  ) {
+    return this.platformService.manageAdminInvitation(
+      organizationId,
+      membershipId,
+      'resend',
+      user.userId,
+    );
+  }
+
+  @Post(':organizationId/administrators/:membershipId/revoke')
+  revokeAdministrator(
+    @Param('organizationId') organizationId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() user: AuthContext,
+  ) {
+    return this.platformService.manageAdminInvitation(
+      organizationId,
+      membershipId,
+      'revoke',
+      user.userId,
+    );
   }
 
   @Get(':organizationId/dashboard')

@@ -26,9 +26,8 @@ function isWeakSecret(value: string): boolean {
  * storage) are declared now so `.env.example` stays authoritative, but
  * stay optional until the phase that consumes them lands and tightens the
  * schema. EMAIL_PROVIDER/EMAIL_FROM became consumed in Phase 7 (see
- * apps/api/src/notifications) but remain optional: the platform runs
- * correctly with no real email provider configured, logging to the
- * development provider instead.
+ * apps/api/src/notifications) and are required in deployed environments. Local development and tests
+ * may use the development provider.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
@@ -82,6 +81,37 @@ const envSchema = z.object({
  * stays readable per-field first, environment-appropriateness second.
  */
 function checkProductionSafety(data: z.infer<typeof envSchema>, ctx: z.RefinementCtx): void {
+  const deployed = data.NODE_ENV === 'production' || data.NODE_ENV === 'staging';
+  if (deployed && data.EMAIL_PROVIDER !== 'resend')
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_PROVIDER'],
+      message:
+        'Production and staging require EMAIL_PROVIDER=resend. Development delivery is disabled.',
+    });
+  if (data.EMAIL_PROVIDER && !['resend', 'dev'].includes(data.EMAIL_PROVIDER))
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_PROVIDER'],
+      message: 'Use resend or dev.',
+    });
+  if (data.EMAIL_PROVIDER === 'resend') {
+    if (!data.RESEND_API_KEY?.trim())
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RESEND_API_KEY'],
+        message: 'Set the Resend API key in the hosting secrets.',
+      });
+    const from = data.EMAIL_FROM?.trim() ?? '';
+    const address = from.match(/^[^<>\r\n]+<([^<>]+)>$/)?.[1] ?? from;
+    if (!z.string().email().safeParse(address).success || /[\r\n]/.test(from))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_FROM'],
+        message: 'Set an email address on a verified sending domain, optionally Name <email>.',
+      });
+  }
+
   if (data.NODE_ENV !== 'production' && data.NODE_ENV !== 'staging') {
     return;
   }

@@ -9,10 +9,12 @@ import {
   Res,
   UseGuards,
   Get,
+  Header,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
   activateAccountSchema,
+  invitationTokenSchema,
   loginRequestSchema,
   type ActivateAccountRequest,
 } from '@acceso/validation';
@@ -106,6 +108,31 @@ export class AuthController {
     await this.authService.activate(body.token, body.password, {
       ipAddress: req.ip,
       userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+  }
+
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'invitation-inspect', limit: 30, windowSeconds: 300 })
+  @Post('invitation')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  inspectInvitation(@Body(new ZodValidationPipe(invitationTokenSchema)) body: { token: string }) {
+    return this.authService.inspectInvitation(body.token);
+  }
+
+  @Post('accept-invitation')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'invitation-accept', limit: 10, windowSeconds: 300 })
+  acceptInvitation(
+    @Body(new ZodValidationPipe(invitationTokenSchema)) body: { token: string },
+    @CurrentUser() user: AuthContext,
+    @Req() req: Request,
+  ) {
+    return this.authService.acceptInvitation(body.token, user.userId, {
+      ipAddress: req.ip,
       requestId: req.id,
     });
   }

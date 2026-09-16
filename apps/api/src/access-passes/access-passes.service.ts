@@ -46,7 +46,11 @@ export class AccessPassesService {
     actor: ActorContext,
   ): Promise<AccessPassSummaryDto> {
     const invitation = await this.prisma.invitation.findFirst({
-      where: { id: invitationId, createdByUserId: userId },
+      where: {
+        id: invitationId,
+        createdByUserId: userId,
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: { accessPass: { include: { accessEvents: true } } },
     });
     if (!invitation) {

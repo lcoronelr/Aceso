@@ -71,11 +71,22 @@ describe('loadEnv', () => {
     const validProdEnv = {
       ...validEnv,
       NODE_ENV: 'production',
+      EMAIL_PROVIDER: 'resend',
+      EMAIL_FROM: 'Acceso <invites@example.com>',
+      RESEND_API_KEY: 'test-fixture-resend-key',
       SESSION_SECRET: fakeSecret('test-fixture-session-secret'),
       IDENTITY_HASH_SECRET: fakeSecret('test-fixture-identity-hash-secret'),
       APP_URL: 'https://app.example.com',
       API_URL: 'https://api.example.com',
     };
+
+    it('rejects development email and missing credentials in production', () => {
+      expect(() => loadEnv({ ...validProdEnv, EMAIL_PROVIDER: 'dev' })).toThrow(/EMAIL_PROVIDER/);
+      resetEnvCache();
+      expect(() => loadEnv({ ...validProdEnv, RESEND_API_KEY: '' })).toThrow(/RESEND_API_KEY/);
+      resetEnvCache();
+      expect(() => loadEnv({ ...validProdEnv, EMAIL_FROM: 'invalid' })).toThrow(/EMAIL_FROM/);
+    });
 
     it('accepts a real-looking production configuration', () => {
       expect(() => loadEnv(validProdEnv as NodeJS.ProcessEnv)).not.toThrow();

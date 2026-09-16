@@ -571,6 +571,7 @@ export function createPlatformOrganization(body: {
   timezone?: string;
   adminFullName: string;
   adminEmail: string;
+  adminAccountMode?: 'NEW' | 'EXISTING';
 }) {
   return apiFetch<CreateOrganizationResponseDto>('/platform/organizations', {
     method: 'POST',
@@ -606,4 +607,43 @@ export function listPlatformOrganizationAccess(organizationId: string, params?: 
 
 export function getPlatformOrganizationCurrentVisitors(organizationId: string) {
   return apiFetch<CurrentVisitorDto[]>(`/platform/organizations/${organizationId}/access/current`);
+}
+
+export function inspectAccountInvitation(token: string) {
+  return apiFetch<import('@acceso/types').AccountInvitationDto>('/auth/invitation', {
+    method: 'POST',
+    body: { token },
+  });
+}
+export function acceptAccountInvitation(token: string) {
+  return apiFetch<void>('/auth/accept-invitation', { method: 'POST', body: { token } });
+}
+export function listAdministratorInvitations(organizationId: string) {
+  return apiFetch<import('@acceso/types').AdministratorInvitationDto[]>(
+    `/platform/organizations/${organizationId}/administrators`,
+  );
+}
+export function manageAdministratorInvitation(
+  organizationId: string,
+  membershipId: string,
+  action: 'resend' | 'revoke',
+) {
+  return apiFetch<import('@acceso/types').ActivationInfoDto>(
+    `/platform/organizations/${organizationId}/administrators/${membershipId}/${action}`,
+    { method: 'POST' },
+  );
+}
+export function inviteAdministrator(
+  organizationId: string,
+  body: { adminEmail: string; adminFullName: string; adminAccountMode: 'NEW' | 'EXISTING' },
+) {
+  return apiFetch<import('@acceso/types').ActivationInfoDto>(
+    `/platform/organizations/${organizationId}/administrators`,
+    { method: 'POST', body },
+  );
+}
+export function getEmailStatus() {
+  return apiFetch<{ mode: 'RESEND' | 'DEVELOPMENT'; sender: string | null }>(
+    '/platform/organizations/email-status',
+  );
 }

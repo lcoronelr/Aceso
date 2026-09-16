@@ -737,6 +737,7 @@ model OrganizationMembership {
   organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   guardGateAssignments GuardGateAssignment[]
   accessEventsAsGuard  AccessEvent[]
+  activationTokens     ActivationToken[]
 
   @@unique([userId, organizationId])
   @@unique([id, organizationId])
@@ -949,8 +950,15 @@ model ActivationToken {
   expiresAt DateTime
   usedAt    DateTime?
 
+  membershipId String?
+  revokedAt DateTime?
+  deliveryStatus String @default("PENDING")
+  deliveryError String?
+  sentAt DateTime?
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membership OrganizationMembership? @relation(fields: [membershipId], references: [id], onDelete: Cascade)
 
+  @@index([membershipId, createdAt])
   @@index([userId])
   @@map("activation_tokens")
 }

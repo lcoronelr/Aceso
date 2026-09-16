@@ -12,6 +12,7 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthenticatedUserDto>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<AuthenticatedUserDto>;
   /** The organization where the user is acting as ORGANIZATION_ADMIN, if any. */
   adminOrganizationId: string | null;
   /** Whether the user is currently acting as a RESIDENT. */
@@ -110,6 +111,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }
 
+  async function refreshUser() {
+    const me = await getMe();
+    setUser(me);
+    return me;
+  }
+
   function selectContext(membership: MembershipSummaryDto): void {
     window.sessionStorage.setItem(SELECTED_MEMBERSHIP_KEY, JSON.stringify(membership));
     setSelected(membership);
@@ -152,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         login,
         logout,
+        refreshUser,
         adminOrganizationId,
         isResident,
         isGuard,

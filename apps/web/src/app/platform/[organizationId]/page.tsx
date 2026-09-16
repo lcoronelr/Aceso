@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import type { AdminDashboardSummaryDto } from '@acceso/types';
+import { AdministratorInvitations } from '@/components/AdministratorInvitations';
 import { Button, Card } from '@acceso/ui';
 import { getPlatformOrganizationDashboard } from '@/lib/resources';
 import { usePolling } from '@/lib/use-polling';
@@ -56,6 +57,11 @@ export default function PlatformOrganizationDashboardPage() {
         <ErrorState title={t.common.errorTitle} retryLabel={t.common.errorRetry} onRetry={load} />
       )}
       {!error && !summary && <LoadingState label={t.common.loading} />}
+
+      <AdministratorInvitations
+        key={params.organizationId}
+        organizationId={params.organizationId}
+      />
 
       {!error && summary && (
         <>

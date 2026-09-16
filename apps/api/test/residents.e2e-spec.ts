@@ -332,7 +332,8 @@ describe('Residents (e2e)', () => {
         where: { email: 'resend-test@test.acceso.local' },
       });
       const tokens = await prisma.activationToken.findMany({ where: { userId: dbUser.id } });
-      expect(tokens).toHaveLength(1);
+      expect(tokens.filter((token) => !token.revokedAt && !token.usedAt)).toHaveLength(1);
+      expect(tokens.filter((token) => token.revokedAt)).toHaveLength(1);
     });
 
     it('rejects resending activation for an already-activated account', async () => {

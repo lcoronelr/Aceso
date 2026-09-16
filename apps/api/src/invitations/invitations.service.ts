@@ -57,7 +57,10 @@ export class InvitationsService {
 
   async list(userId: string, query: ListInvitationsQuery): Promise<PaginatedDto<InvitationDto>> {
     const now = new Date();
-    const where: Prisma.InvitationWhereInput = { createdByUserId: userId };
+    const where: Prisma.InvitationWhereInput = {
+      createdByUserId: userId,
+      organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+    };
 
     switch (query.status) {
       case 'REVOKED':
@@ -224,7 +227,11 @@ export class InvitationsService {
 
   async getDetail(userId: string, invitationId: string): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
-      where: { id: invitationId, createdByUserId: userId },
+      where: {
+        id: invitationId,
+        createdByUserId: userId,
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: {
         unit: true,
         organization: true,
@@ -255,7 +262,11 @@ export class InvitationsService {
     actor: ActorContext,
   ): Promise<InvitationDto> {
     const invitation = await this.prisma.invitation.findFirst({
-      where: { id: invitationId, createdByUserId: userId },
+      where: {
+        id: invitationId,
+        createdByUserId: userId,
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: {
         unit: true,
         organization: true,
@@ -277,7 +288,12 @@ export class InvitationsService {
     }
 
     const result = await this.prisma.invitation.updateMany({
-      where: { id: invitationId, createdByUserId: userId, status: 'PENDING_REGISTRATION' },
+      where: {
+        id: invitationId,
+        createdByUserId: userId,
+        status: 'PENDING_REGISTRATION',
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       data: {
         status: 'REVOKED',
         revokedAt: new Date(),

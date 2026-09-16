@@ -27,31 +27,39 @@ const BRAND_WRAPPER_END = '</div></div>';
  * request body — same "never widen what ends up in a payload" rule
  * documented in docs/security.md "Notification reliability."
  */
+export function escapeEmailHtml(value: unknown): string {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!,
+  );
+}
+
 function renderTemplate(templateKey: string, payload: Record<string, unknown>): RenderedEmail {
   const body = (() => {
     switch (templateKey) {
       case 'visitor_registered':
         return {
-          subject: `${String(payload.visitorName)} se registró para tu invitación`,
-          content: `<p><strong>${String(payload.visitorName)}</strong> completó su registro para <strong>${String(payload.unitLabel)}</strong>.</p>`,
+          subject: `${escapeEmailHtml(payload.visitorName)} se registró para tu invitación`,
+          content: `<p><strong>${escapeEmailHtml(payload.visitorName)}</strong> completó su registro para <strong>${escapeEmailHtml(payload.unitLabel)}</strong>.</p>`,
         };
       case 'visitor_entered':
         return {
-          subject: `${String(payload.visitorName)} entró por ${String(payload.gateName)}`,
-          content: `<p><strong>${String(payload.visitorName)}</strong> entró por <strong>${String(payload.gateName)}</strong>.</p>`,
+          subject: `${escapeEmailHtml(payload.visitorName)} entró por ${escapeEmailHtml(payload.gateName)}`,
+          content: `<p><strong>${escapeEmailHtml(payload.visitorName)}</strong> entró por <strong>${escapeEmailHtml(payload.gateName)}</strong>.</p>`,
         };
       case 'access_pass_revoked':
         return {
           subject: 'Un pase de acceso fue revocado',
-          content: `<p>El pase de acceso de <strong>${String(payload.visitorName)}</strong> fue revocado.</p>`,
+          content: `<p>El pase de acceso de <strong>${escapeEmailHtml(payload.visitorName)}</strong> fue revocado.</p>`,
         };
       case 'account_activation':
         return {
           subject: 'Activa tu cuenta de Acceso',
           content:
-            `<p>Se creó una cuenta para ti en Acceso. Haz clic en el siguiente enlace para definir tu contraseña:</p>` +
-            `<p><a href="${String(payload.activationUrl)}" style="color:#0f172a;font-weight:600;">Activar mi cuenta</a></p>` +
-            `<p style="color:#64748b;font-size:12px;">Si no esperabas este correo, puedes ignorarlo.</p>`,
+            `<p>Te invitaron a <strong>${escapeEmailHtml(payload.organizationName ?? 'tu comunidad')}</strong> en Acceso. Abrí el enlace para crear tu contraseña o iniciar sesión con tu cuenta existente y aceptar el acceso.</p>` +
+            `<p><a href="${escapeEmailHtml(payload.activationUrl)}" style="color:#0f172a;font-weight:600;">Revisar invitación</a></p>` +
+            `<p style="color:#64748b;font-size:12px;">El enlace vence en 7 días. Si no esperabas este correo, podés ignorarlo.</p>`,
         };
       default:
         return {
@@ -94,10 +102,12 @@ export class ResendEmailNotificationProvider implements EmailNotificationProvide
     const { subject, html } = renderTemplate(message.templateKey, message.payload);
 
     const response = await fetch('https://api.resend.com/emails', {
+      signal: AbortSignal.timeout(10_000),
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
+        ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from: this.from,
@@ -114,6 +124,9 @@ export class ResendEmailNotificationProvider implements EmailNotificationProvide
       throw new Error(`Resend API responded with ${response.status}`);
     }
 
-    this.logger.log(`Sent "${message.templateKey}" via Resend.`);
+    const receipt = (await response.json()) as { id?: unknown };
+    if (typeof receipt.id !== 'string' || !receipt.id)
+      throw new Error('Resend returned an invalid receipt.');
+    this.logger.log(`Submitted "${message.templateKey}" via Resend.`);
   }
 }

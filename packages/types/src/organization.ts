@@ -52,3 +52,19 @@ export interface CreateOrganizationResponseDto {
   admin: { fullName: string; email: string };
   activation: ActivationInfoDto;
 }
+
+export interface AdministratorInvitationDto {
+  membershipId: string;
+  fullName: string;
+  email: string;
+  status: 'PENDING' | 'ACTIVATED' | 'EXPIRED' | 'REVOKED';
+  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED' | 'DEVELOPMENT' | null;
+  expiresAt: string | null;
+  sentAt: string | null;
+}
+export interface AccountInvitationDto {
+  organizationId: string;
+  organizationName: string;
+  email: string;
+  requiresPassword: boolean;
+}

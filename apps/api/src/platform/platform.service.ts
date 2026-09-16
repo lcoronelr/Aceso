@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { CreateOrganizationRequest } from '@acceso/validation';
+import { ConflictException, Injectable } from '@nestjs/common';
+import type { CreateOrganizationRequest, InviteAdministratorRequest } from '@acceso/validation';
 import type { CreateOrganizationResponseDto, PlatformOrganizationSummaryDto } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -21,79 +21,96 @@ export class PlatformService {
     private readonly provisioning: ProvisioningService,
   ) {}
 
-  /**
-   * The one write this board makes: a brand-new tenant plus its first
-   * ORGANIZATION_ADMIN, reusing ProvisioningService's activation-link
-   * mechanism (see its doc comment — no email provider exists yet, so the
-   * raw activation URL comes back in the response for the super admin to
-   * copy and send). Deliberately still narrow — this creates the org
-   * shell and its first admin only, nothing about an individual condo's
-   * units/gates/residents, keeping this controller's "no write endpoints
-   * for managing individual condos" invariant intact.
-   *
-   * Unlike ProvisioningService's resident/guard callers, this rejects an
-   * adminEmail that already belongs to an existing User rather than
-   * silently attaching an ORGANIZATION_ADMIN membership to whatever
-   * account already holds it — checked, and the organization not
-   * created, before any row is written. Onboarding a new organization is
-   * expected to create a dedicated identity for its admin; a same-person
-   * multi-organization identity is a resident/guard convenience, not
-   * something a platform super admin should be able to trigger for a
-   * condo they don't otherwise control by simply typing a matching
-   * email. See OrganizationAdminEmailExistsException and
-   * docs/security.md.
-   */
   async createOrganization(
     body: CreateOrganizationRequest,
     actor: CreateOrganizationActor,
   ): Promise<CreateOrganizationResponseDto> {
-    const existingUser = await this.prisma.user.findUnique({ where: { email: body.adminEmail } });
-    if (existingUser) {
-      throw new OrganizationAdminEmailExistsException();
-    }
-
-    const organization = await this.prisma.organization.create({
-      data: {
-        name: body.name,
-        timezone: body.timezone,
-      },
-    });
-
+    const result = await this.prisma
+      .$transaction(async (tx) => {
+        const existing = await tx.user.findUnique({ where: { email: body.adminEmail } });
+        if (existing && body.adminAccountMode !== 'EXISTING')
+          throw new OrganizationAdminEmailExistsException();
+        if (!existing && body.adminAccountMode === 'EXISTING')
+          throw new ConflictException(
+            'No existing account matches this email. Choose a new account.',
+          );
+        const organization = await tx.organization.create({
+          data: { name: body.name, timezone: body.timezone },
+        });
+        const provisioned = await this.provisioning.provisionInTransaction(tx, {
+          organizationId: organization.id,
+          email: body.adminEmail,
+          fullName: body.adminFullName,
+          role: 'ORGANIZATION_ADMIN',
+          actorUserId: actor.userId,
+        });
+        return { organization, provisioned };
+      })
+      .catch((error: unknown) => {
+        if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002')
+          throw new ConflictException('This account was just created. Refresh before retrying.');
+        throw error;
+      });
     await this.audit.record({
-      organizationId: organization.id,
+      organizationId: result.organization.id,
       actorType: 'USER',
       actorId: actor.userId,
       action: 'ORGANIZATION_CREATED',
       targetType: 'Organization',
-      targetId: organization.id,
-      metadata: { name: organization.name },
+      targetId: result.organization.id,
+      metadata: { name: result.organization.name },
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
     });
-
-    const provisioned = await this.provisioning.provisionMembership({
-      organizationId: organization.id,
-      email: body.adminEmail,
-      fullName: body.adminFullName,
-      role: 'ORGANIZATION_ADMIN',
+    await this.provisioning.completeProvision(result.provisioned, {
+      organizationId: result.organization.id,
       actorUserId: actor.userId,
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
     });
-
     return {
       organization: {
-        id: organization.id,
-        name: organization.name,
-        timezone: organization.timezone,
+        ...result.organization,
         unitsCount: 0,
         residentsCount: 0,
         guardsCount: 0,
         entriesToday: 0,
       },
-      admin: { fullName: provisioned.user.fullName, email: provisioned.user.email },
-      activation: this.provisioning.toActivationInfoDto(provisioned.activation),
+      admin: { fullName: result.provisioned.user.fullName, email: result.provisioned.user.email },
+      activation: this.provisioning.toActivationInfoDto(result.provisioned.activation),
     };
+  }
+
+  async inviteAdministrator(
+    organizationId: string,
+    body: InviteAdministratorRequest,
+    actorUserId: string,
+  ) {
+    const existing = await this.prisma.user.findUnique({ where: { email: body.adminEmail } });
+    if (existing && body.adminAccountMode !== 'EXISTING')
+      throw new OrganizationAdminEmailExistsException();
+    if (!existing && body.adminAccountMode === 'EXISTING')
+      throw new ConflictException('No existing account matches this email.');
+    const result = await this.provisioning.provisionMembership({
+      organizationId,
+      email: body.adminEmail,
+      fullName: body.adminFullName,
+      role: 'ORGANIZATION_ADMIN',
+      actorUserId,
+    });
+    return this.provisioning.toActivationInfoDto(result.activation);
+  }
+
+  listAdminInvitations(organizationId: string) {
+    return this.provisioning.listAdminInvitations(organizationId);
+  }
+  manageAdminInvitation(
+    organizationId: string,
+    membershipId: string,
+    action: 'resend' | 'revoke',
+    actorId: string,
+  ) {
+    return this.provisioning.manageAdminInvitation(organizationId, membershipId, action, actorId);
   }
 
   /**

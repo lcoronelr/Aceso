@@ -40,7 +40,13 @@ export const createOrganizationSchema = z.object({
   name: z.string().trim().min(1).max(200),
   timezone: ianaTimezoneSchema.optional(),
   adminFullName: z.string().trim().min(1).max(200),
-  adminEmail: z.string().trim().email().max(254),
+  adminEmail: z
+    .string()
+    .trim()
+    .email()
+    .max(254)
+    .transform((email) => email.toLowerCase()),
+  adminAccountMode: z.enum(['NEW', 'EXISTING']).default('NEW'),
 });
 
 export type CreateOrganizationRequest = z.infer<typeof createOrganizationSchema>;
@@ -69,3 +75,12 @@ export const updateOrganizationPolicySchema = z
   .refine((value) => Object.keys(value).length > 0, { message: 'No fields to update.' });
 
 export type UpdateOrganizationPolicyRequest = z.infer<typeof updateOrganizationPolicySchema>;
+
+export const invitationTokenSchema = z.object({ token: z.string().min(32).max(256) });
+
+export const inviteAdministratorSchema = createOrganizationSchema.pick({
+  adminEmail: true,
+  adminFullName: true,
+  adminAccountMode: true,
+});
+export type InviteAdministratorRequest = z.infer<typeof inviteAdministratorSchema>;

@@ -37,6 +37,15 @@ import {
         if (env.EMAIL_PROVIDER === 'resend' && env.RESEND_API_KEY && env.EMAIL_FROM) {
           return new ResendEmailNotificationProvider(env.RESEND_API_KEY, env.EMAIL_FROM);
         }
+        if (
+          env.EMAIL_PROVIDER === 'resend' ||
+          env.NODE_ENV === 'production' ||
+          env.NODE_ENV === 'staging'
+        ) {
+          throw new Error(
+            'Resend delivery is not configured. Set EMAIL_PROVIDER, RESEND_API_KEY, and EMAIL_FROM.',
+          );
+        }
         return devProvider;
       },
       inject: [ENV, DevEmailNotificationProvider],

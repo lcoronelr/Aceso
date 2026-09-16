@@ -14,7 +14,12 @@ export class MeService {
 
   async getMyUnits(userId: string): Promise<MyUnitDto[]> {
     const links = await this.prisma.residentUnitMembership.findMany({
-      where: { userId, status: 'ACTIVE' },
+      where: {
+        userId,
+        status: 'ACTIVE',
+        unit: { status: 'ACTIVE' },
+        organization: { memberships: { some: { userId, role: 'RESIDENT', status: 'ACTIVE' } } },
+      },
       include: { unit: true, organization: true },
       orderBy: { createdAt: 'asc' },
     });
@@ -33,7 +38,11 @@ export class MeService {
 
   async getMyGates(userId: string): Promise<MyGateDto[]> {
     const links = await this.prisma.guardGateAssignment.findMany({
-      where: { status: 'ACTIVE', membership: { userId, status: 'ACTIVE' } },
+      where: {
+        status: 'ACTIVE',
+        gate: { status: 'ACTIVE' },
+        membership: { userId, role: 'SECURITY_GUARD', status: 'ACTIVE' },
+      },
       include: { gate: true, organization: true },
       orderBy: { createdAt: 'asc' },
     });
