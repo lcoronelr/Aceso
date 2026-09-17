@@ -253,7 +253,7 @@
       "maxRecurringVisitsCapLabel": "Maximum total visits a resident can set",
       "policyChangeSafetyNote": "Policy changes only affect future invitations and registrations. Already-issued passes keep the conditions they were created with.",
       "notificationsInfoTitle": "Resident notifications",
-      "notificationsInfoBody": "Each resident controls their own notifications (in-app and email) from their portal. Real email delivery isn't connected to a provider yet — in this environment it's only logged safely for testing."
+      "notificationsInfoBody": "Each resident controls their own in-app notifications from their portal. Email is used only for account activation — everyday notifications (visitor registered, entered, pass revoked) are moving to WhatsApp, not yet available."
     },
     "audit": {
       "title": "Audit log",
@@ -383,7 +383,6 @@
       "preferencesTitle": "Preferences",
       "preferencesSaved": "Preferences saved.",
       "inAppEnabledLabel": "In-app notifications",
-      "emailEnabledLabel": "Email notifications (not yet available with a real provider)",
       "visitorRegisteredLabel": "When a visitor registers",
       "visitorEnteredLabel": "When a visitor enters",
       "visitorExitedLabel": "When a visitor exits",

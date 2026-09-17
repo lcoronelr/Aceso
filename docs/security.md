@@ -1299,7 +1299,7 @@ after}}`, only fields that actually changed), which is safe to store
   request it's observing — losing an audit row is bad, a 500 on a
   successful login because the audit write hiccuped is worse.
 
-## Notification reliability (Phase 7)
+## Notification reliability (Phase 7; email channel removed post-Phase-7)
 
 `NotificationsService.queueAndDispatch` (`apps/api/src/notifications/`)
 is called strictly **after** the triggering business transaction has
@@ -1308,19 +1308,22 @@ call it sits next to in `VisitorRegistrationService.register`,
 `SecurityService.confirmEntry`, and
 `AccessPassesService.revokeForInvitation`. The entire method body is one
 try/catch that logs and swallows any failure rather than ever rethrowing,
-so a database hiccup while writing the outbox row, or a failing/slow email
-provider, can never turn an already-successful ENTRY/registration
-response into a 500. Concretely: `ENTRY` transaction commits → (separate
-step) `Notification` row(s) created → (separate step) delivery attempted
-per channel. `IN_APP` "delivery" is just the row becoming visible via
-`GET /me/notifications` — no external step, so it can't fail the way
-`EMAIL` delivery can. `EMAIL` delivery failure marks that one row `FAILED`
-with a `failureCode` and moves on; it never affects the `IN_APP` row for
-the same event, and never affects the access-control response already
-sent to the guard. Verified by a dedicated integration test
-(`notifications.e2e-spec.ts`, "reliability") that makes the email provider
-throw and asserts the entry confirmation still succeeds and the
-`AccessEvent` still exists.
+so a database hiccup while writing the outbox row can never turn an
+already-successful ENTRY/registration response into a 500. Concretely:
+`ENTRY` transaction commits → (separate step) `Notification` row created
+→ (separate step) delivery attempted. `IN_APP` — the only channel this
+dispatches today — "delivery" is just the row becoming visible via
+`GET /me/notifications`; there is no external step, so there is nothing
+left here that can fail the way a real delivery provider could.
+
+`EMAIL` was removed as a notification channel entirely (both the
+`emailEnabled` preference field and the `EMAIL` value of
+`NotificationChannel` — see schema.prisma's doc comment on that enum): a
+product decision moved everyday resident notifications to WhatsApp
+instead, which isn't implemented yet (`WHATSAPP` stays
+architected-only in the enum). `NotificationsService.dispatch` has an
+explicit no-op branch for `WHATSAPP` today, documenting that as the hook
+point for whoever wires up a real WhatsApp Business API integration.
 
 Not yet built: a decoupled background worker (BullMQ, per
 docs/architecture.md's original technology stack). Dispatch today runs
@@ -1330,7 +1333,20 @@ dispatch), and the "queue write, then separately attempt delivery"
 structure is already the right shape to move onto a real queue later
 without changing any call site.
 
-### Real email delivery (post-Phase-7)
+### Real email delivery — activation only (post-Phase-7)
+
+Email survives for exactly one thing: account activation. It never goes
+through `NotificationsService`/the outbox above at all —
+`ProvisioningService.sendActivationEmail`, called after every
+resident/guard/platform-org provisioning and every resend-activation,
+injects `EMAIL_NOTIFICATION_PROVIDER` directly. This is deliberate, not
+an oversight: an activation email isn't an opt-in notification a
+recipient preference could ever gate — a brand-new user has no
+preference row yet, and getting the link isn't optional, it's the only
+way they can ever set a password. Failure is caught and logged, never
+thrown, matching `toActivationInfoDto`'s existing rationale for never
+withholding the raw link — see "Admin-controlled provisioning and
+account activation" above.
 
 `EMAIL_NOTIFICATION_PROVIDER` is bound by a factory in
 `notifications.module.ts`: `ResendEmailNotificationProvider` when
@@ -1339,24 +1355,10 @@ are set, `DevEmailNotificationProvider` otherwise — local dev and CI
 never need a real key, and swapping providers stays the one-line change
 the module's own doc comment always intended. `ResendEmailNotification
 Provider.send()` calls Resend's HTTP API directly (no SDK dependency)
-and **must throw on any non-2xx response** — `NotificationsService
-.dispatch`'s catch block is what actually marks a `Notification` row
-`FAILED`, so a provider that swallowed its own errors would make every
-send look like a silent success in the outbox.
-
-A second, separate code path also emails now: `ProvisioningService
-.sendActivationEmail`, called after every resident/guard/platform-org
-provisioning and every resend-activation, injects
-`EMAIL_NOTIFICATION_PROVIDER` directly rather than going through
-`NotificationsService.queueAndDispatch`. This is deliberate, not an
-oversight — `queueAndDispatch` is gated by the recipient's own
-`NotificationPreference.emailEnabled` (default `false`), which is
-correct for opt-in notifications but wrong for an activation email: a
-brand-new user has no preference row yet, and getting the link isn't
-optional, it's the only way they can ever set a password. Failure is
-caught and logged, never thrown, matching `toActivationInfoDto`'s
-existing rationale for never withholding the raw link — see "Admin-
-controlled provisioning and account activation" above.
+and **must throw on any non-2xx response**, since callers (`Provisioning
+Service`) rely on the throw to know delivery failed and mark the
+activation's `deliveryStatus` accordingly — a provider that swallowed
+its own errors would make every send look like a silent success.
 
 ## Policy change safety (Phase 7)
 

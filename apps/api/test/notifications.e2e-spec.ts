@@ -1,10 +1,9 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { DevEmailNotificationProvider } from '../src/notifications/providers/dev-email-notification.provider.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import { resetRateLimits } from './utils/reset-rate-limits.js';
@@ -244,55 +243,10 @@ describe('Notifications (e2e)', () => {
 
       expect(response.body).toMatchObject({
         inAppEnabled: true,
-        emailEnabled: false,
         visitorRegistered: true,
         visitorEntered: true,
         visitorExited: true,
       });
-    });
-  });
-
-  describe('reliability', () => {
-    it('an email provider failure does not roll back a successful entry confirmation', async () => {
-      const { resident, gate, rawToken, guardUser } = await setupGateAndPass(prisma);
-      const residentToken = await accessTokenFor(app, resident.email);
-      const guardToken = await accessTokenFor(app, guardUser.email);
-
-      await request(app.getHttpServer())
-        .patch('/api/v1/me/notifications/preferences')
-        .set('Authorization', `Bearer ${residentToken}`)
-        .send({ emailEnabled: true });
-
-      const emailProvider = app.get(DevEmailNotificationProvider);
-      const sendSpy = vi
-        .spyOn(emailProvider, 'send')
-        .mockRejectedValueOnce(new Error('boom: smtp down'));
-
-      const entry = await confirmEntry(guardToken, gate.id, rawToken);
-
-      expect(entry.status).toBe(201);
-      expect(entry.body.decision).toBe('AUTHORIZED');
-
-      const accessEvent = await prisma.accessEvent.findUnique({
-        where: { id: entry.body.event.id as string },
-      });
-      expect(accessEvent).not.toBeNull();
-      expect(accessEvent?.eventType).toBe('ENTRY');
-
-      const failedNotification = await prisma.notification.findFirst({
-        where: { recipientUserId: resident.id, type: 'VISITOR_ENTERED', channel: 'EMAIL' },
-      });
-      expect(failedNotification?.status).toBe('FAILED');
-      expect(failedNotification?.failureCode).toMatch(/boom/);
-
-      // The IN_APP channel notification for the same event is unaffected
-      // by the EMAIL channel's failure — separate rows, separate dispatch.
-      const inAppNotification = await prisma.notification.findFirst({
-        where: { recipientUserId: resident.id, type: 'VISITOR_ENTERED', channel: 'IN_APP' },
-      });
-      expect(inAppNotification?.status).toBe('SENT');
-
-      sendSpy.mockRestore();
     });
   });
 });

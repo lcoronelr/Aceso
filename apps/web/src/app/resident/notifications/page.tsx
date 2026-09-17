@@ -155,12 +155,6 @@ export default function ResidentNotificationsPage() {
               checked={preferences.inAppEnabled}
               onChange={(value) => void savePreference({ inAppEnabled: value })}
             />
-            <PreferenceToggle
-              id="pref-email"
-              label={t.emailEnabledLabel}
-              checked={preferences.emailEnabled}
-              onChange={(value) => void savePreference({ emailEnabled: value })}
-            />
             <hr className="border-slate-100" />
             <PreferenceToggle
               id="pref-registered"

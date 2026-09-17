@@ -101,17 +101,16 @@ generation, dynamic/rotating QR codes, license-plate recognition, RFID/NFC,
 payments, amenity reservations, package management, contractor management,
 white-labeling, and native mobile apps.
 
-## Notifications (Phase 7)
+## Notifications (Phase 7; email scope narrowed post-Phase-7)
 
 A resident receives an in-app notification (`/resident/notifications`,
 with an unread-count badge in the nav) for: a visitor registering for
 their invitation, that visitor entering, and their own access pass being
-revoked. Each resident controls which of these they get and through
-which channel (in-app / email) via preferences on the same page. (A
-`VISITOR_EXITED` preference still exists in the UI but the product has
-no exit-tracking code path left to ever trigger it — see
-docs/architecture.md's guard-portal note — so it's inert, not deleted,
-pending a small follow-up cleanup.)
+revoked. Each resident controls which of these they get via preferences
+on the same page. (A `VISITOR_EXITED` preference still exists in the UI
+but the product has no exit-tracking code path left to ever trigger it
+— see docs/architecture.md's guard-portal note — so it's inert, not
+deleted, pending a small follow-up cleanup.)
 
 There is no push delivery: an in-app notification, like every other
 screen in this app, is only fetched on load/navigation plus a ~20s
@@ -119,22 +118,14 @@ polling timer (see docs/architecture.md "Live-ish data" — the app has no
 websocket/SSE infrastructure). A resident sees a new notification within
 that window, not instantly.
 
-**In-app is fully implemented. Email is now real** (post-Phase-7):
-`EmailNotificationProvider` has two implementations — a development
-provider that only logs safely and captures messages in-memory (still
-the default everywhere `EMAIL_PROVIDER` is unset, including local dev
-and CI), and `ResendEmailNotificationProvider`, wired up at
-`apps/api/src/notifications/notifications.module.ts` behind
-`EMAIL_PROVIDER=resend` + a real `RESEND_API_KEY`/`EMAIL_FROM` (see
-[security.md](./security.md#notification-reliability-phase-7)). Two
-things go through it: the email-notifications preference toggle
-(visitor registered/entered, pass revoked), and — a separate,
-always-on code path, not gated by that preference — the activation
-link every admin-provisioned resident/guard/organization-admin
-receives, best-effort alongside the raw link still shown in the admin
-UI. **WhatsApp automated sending is architected-only** — the
-interface exists so a future integration doesn't need a schema
-migration, but no code path creates a WhatsApp notification. A real
+**Everyday notifications are IN_APP only.** A product decision retired
+email as a notification channel entirely (`emailEnabled` preference and
+the `EMAIL` value of `NotificationChannel` were both removed — see
+schema.prisma's doc comment on that enum) in favor of WhatsApp, which
+residents actually use day to day in Nicaragua. **WhatsApp automated
+sending is architected-only** — `WHATSAPP` exists in the
+`NotificationChannel` enum so a real integration doesn't need a schema
+migration, but no code path creates a WhatsApp notification yet. A real
 integration would require the official Meta WhatsApp Business Platform
 Cloud API with a verified business phone number and permanent access
 token — credentials this pilot does not have; no scraping or unofficial
@@ -143,10 +134,22 @@ does not replace, the existing resident-initiated "Compartir por
 WhatsApp" button on the invitation-detail screen, which just opens a
 `wa.me` share link and keeps working exactly as before.
 
+**Email survives for exactly one thing: account activation.** The
+activation link every admin-provisioned resident/guard/organization-admin
+receives is sent, best-effort, via `EmailNotificationProvider` — a
+development provider that only logs safely and captures messages
+in-memory (the default everywhere `EMAIL_PROVIDER` is unset, including
+local dev and CI), or `ResendEmailNotificationProvider` behind
+`EMAIL_PROVIDER=resend` + a real `RESEND_API_KEY`/`EMAIL_FROM` (see
+[security.md](./security.md#notification-reliability-phase-7-email-channel-removed-post-phase-7)). This
+path is separate from, and was never routed through, the
+outbox/preference system above — it calls the provider directly and
+always alongside the raw link still shown in the admin UI, never gated
+by a resident preference.
+
 A notification is never allowed to affect whether a guard's entry/exit
 confirmation succeeds — see "Notification reliability" in
-[security.md](./security.md), including the test that proves a failing
-email provider doesn't roll back a successful entry.
+[security.md](./security.md).
 
 ## Design philosophy
 

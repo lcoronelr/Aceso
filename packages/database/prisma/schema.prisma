@@ -197,14 +197,16 @@ enum NotificationType {
   ACCESS_PASS_REVOKED
 }
 
-/// WHATSAPP exists in the enum so the architecture doesn't need a
-/// migration when a real WhatsApp Business API integration lands, but no
-/// code path ever creates a WHATSAPP Notification row today — see
-/// docs/product.md "Notifications" for why automated WhatsApp sending
-/// is architected-only in Phase 7.
+/// EMAIL was removed post-Phase-7: the product decided residents would
+/// get everyday notifications via WhatsApp instead, not email — email
+/// stays only for account activation (ProvisioningService), which calls
+/// EmailNotificationProvider directly and never goes through this
+/// Notification/channel model at all. WHATSAPP exists in the enum so the
+/// architecture doesn't need a migration when a real WhatsApp Business
+/// API integration lands, but no code path creates a WHATSAPP
+/// Notification row yet — see docs/product.md "Notifications."
 enum NotificationChannel {
   IN_APP
-  EMAIL
   WHATSAPP
 }
 
@@ -1094,7 +1096,6 @@ model NotificationPreference {
   id                String   @id @default(cuid())
   userId            String   @unique
   inAppEnabled      Boolean  @default(true)
-  emailEnabled      Boolean  @default(false)
   visitorRegistered Boolean  @default(true)
   visitorEntered    Boolean  @default(true)
   visitorExited     Boolean  @default(true)

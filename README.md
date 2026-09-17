@@ -65,8 +65,9 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > invitation/visitor/security policy field, changes forward-only and
 > audited), residents receive in-app notifications for visitor
 > registration/entry/exit and pass revocation with per-type preferences
-> (`apps/web/src/app/resident/notifications`; email is architected but
-> not connected to a real provider yet), admins have an operational
+> (`apps/web/src/app/resident/notifications`; in-app only — email was
+> retired as a notification channel in favor of WhatsApp, not yet
+> implemented), admins have an operational
 > dashboard and a security-relevant audit trail
 > (`apps/web/src/app/admin/audit`), the "currently inside" view is
 > correct regardless of how much access history an organization has
@@ -561,7 +562,7 @@ web origin to make credentialed requests to the API — unset for the
 default single-frontend topology. `EMAIL_PROVIDER`/`EMAIL_FROM` are
 consumed starting Phase 7 but remain optional — only a development
 provider (logs safely, sends nothing real) exists; see
-[docs/product.md](docs/product.md#notifications-phase-7). `TEST_DATABASE_URL` is not read by the API
+[docs/product.md](docs/product.md#notifications-phase-7-email-scope-narrowed-post-phase-7). `TEST_DATABASE_URL` is not read by the API
 at all — it's only consumed by `vitest.integration.config.mts`, and only
 required to run `pnpm test:integration` — see
 [Dev/test database separation](#devtest-database-separation). The rest

@@ -17,15 +17,13 @@ const BRAND_WRAPPER_END = '</div></div>';
 
 /**
  * Renders each templateKey to a subject + minimal inline-styled HTML
- * body. No template-rendering library — there are only a handful of
- * templates (the outbox-driven notification types plus account
- * activation), so a plain switch is clearer than adding a dependency.
- * String values from `payload` are safe to interpolate directly: every
- * call site building this payload (visitor-registration.service.ts,
- * security.service.ts, access-passes.service.ts, provisioning.service.ts)
- * passes only small, structured, pre-approved fields — never a raw
- * request body — same "never widen what ends up in a payload" rule
- * documented in docs/security.md "Notification reliability."
+ * body. No template-rendering library — account activation is the only
+ * template this provider ever renders (everyday notifications moved to
+ * WhatsApp, not email — see NotificationsService's class doc comment),
+ * so a plain switch is clearer than adding a dependency. String values
+ * from `payload` are safe to interpolate directly: the one call site
+ * building it (provisioning.service.ts) passes only small, structured,
+ * pre-approved fields — never a raw request body.
  */
 export function escapeEmailHtml(value: unknown): string {
   return String(value ?? '').replace(
@@ -38,21 +36,6 @@ export function escapeEmailHtml(value: unknown): string {
 function renderTemplate(templateKey: string, payload: Record<string, unknown>): RenderedEmail {
   const body = (() => {
     switch (templateKey) {
-      case 'visitor_registered':
-        return {
-          subject: `${escapeEmailHtml(payload.visitorName)} se registró para tu invitación`,
-          content: `<p><strong>${escapeEmailHtml(payload.visitorName)}</strong> completó su registro para <strong>${escapeEmailHtml(payload.unitLabel)}</strong>.</p>`,
-        };
-      case 'visitor_entered':
-        return {
-          subject: `${escapeEmailHtml(payload.visitorName)} entró por ${escapeEmailHtml(payload.gateName)}`,
-          content: `<p><strong>${escapeEmailHtml(payload.visitorName)}</strong> entró por <strong>${escapeEmailHtml(payload.gateName)}</strong>.</p>`,
-        };
-      case 'access_pass_revoked':
-        return {
-          subject: 'Un pase de acceso fue revocado',
-          content: `<p>El pase de acceso de <strong>${escapeEmailHtml(payload.visitorName)}</strong> fue revocado.</p>`,
-        };
       case 'account_activation':
         return {
           subject: 'Activa tu cuenta de Acceso',

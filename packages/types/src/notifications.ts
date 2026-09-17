@@ -19,7 +19,6 @@ export interface NotificationDto {
 
 export interface NotificationPreferencesDto {
   inAppEnabled: boolean;
-  emailEnabled: boolean;
   visitorRegistered: boolean;
   visitorEntered: boolean;
   visitorExited: boolean;

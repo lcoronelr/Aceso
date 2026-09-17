@@ -352,7 +352,7 @@ read"). `payload` is populated only from small, structured, pre-approved
 fields (visitor first name, gate name, unit label, timestamp) at the
 exact call sites that queue a notification — never a raw request body,
 never a full document number, never a token. See
-[security.md "Notification reliability"](./security.md#notification-reliability-phase-7).
+[security.md "Notification reliability"](./security.md#notification-reliability-phase-7-email-channel-removed-post-phase-7).
 **Residual risk:** low; contingent on future notification types continuing
 to construct `payload` explicitly field-by-field rather than passing
 through an object built elsewhere in the call stack, which could

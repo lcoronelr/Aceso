@@ -590,15 +590,15 @@ database-role-level grant restriction planned for Phase 9. Indexed on
 the query patterns an audit log actually needs: "this org's recent
 activity," "this actor's history," "this record's history."
 
-### Notification — implemented (Phase 7)
+### Notification — implemented (Phase 7; `EMAIL` channel removed post-Phase-7)
 
-`id, organizationId, recipientUserId (nullable), recipientVisitorId (nullable, never populated — see below), type (VISITOR_REGISTERED | VISITOR_ENTERED | VISITOR_EXITED | ACCESS_PASS_REVOKED), channel (IN_APP | EMAIL | WHATSAPP), status (PENDING | SENT | FAILED), templateKey, payload (jsonb), scheduledAt (nullable), sentAt (nullable), failedAt (nullable), failureCode (nullable), attemptCount, readAt (nullable), createdAt, updatedAt`
+`id, organizationId, recipientUserId (nullable), recipientVisitorId (nullable, never populated — see below), type (VISITOR_REGISTERED | VISITOR_ENTERED | VISITOR_EXITED | ACCESS_PASS_REVOKED), channel (IN_APP | WHATSAPP), status (PENDING | SENT | FAILED), templateKey, payload (jsonb), scheduledAt (nullable), sentAt (nullable), failedAt (nullable), failureCode (nullable), attemptCount, readAt (nullable), createdAt, updatedAt`
 
 Outbox-pattern: written **after** the triggering business transaction has
 already committed (same non-transactional, best-effort-but-never-request-
 failing placement as `AuditEvent` — see
-[security.md](./security.md#notification-reliability-phase-7)), then
-dispatched in a second, separately-failing step
+[security.md](./security.md#notification-reliability-phase-7-email-channel-removed-post-phase-7)),
+then dispatched in a second, separately-failing step
 (`NotificationDispatchService`... in practice `NotificationsService`'s own
 `dispatch` method). `payload` holds small, structured, non-sensitive
 template inputs (visitor first name, gate name, unit label, timestamp) —
@@ -612,33 +612,35 @@ language was active when the event happened.
 read notifications in. It exists so a future visitor-facing notification
 doesn't require a schema migration.
 
-Delivery is abstracted behind an `EmailNotificationProvider` interface
-(`apps/api/src/notifications/providers/`) so core business logic never
-imports a vendor SDK directly — exactly one implementation exists today
-(`DevEmailNotificationProvider`, logs safely and captures messages
-in-memory for tests; no real email vendor is configured). `WHATSAPP`
-exists in the channel enum so a future Meta WhatsApp Business API
-integration doesn't require a migration, but no code path creates a
-`WHATSAPP` row today — see
-[product.md](./product.md#notifications-phase-7) for why (no scraping, no
-unofficial automation; a real integration needs real, lawfully-obtained
-API credentials this pilot doesn't have).
+**`EMAIL` was removed from this enum entirely** (a real migration, not
+just disuse) — a product decision moved everyday resident notifications
+to WhatsApp instead of email, since that's the channel residents in
+Nicaragua actually use. `WHATSAPP` exists in the channel enum so a
+future Meta WhatsApp Business API integration doesn't require another
+migration, but no code path creates a `WHATSAPP` row today — see
+[product.md](./product.md#notifications-phase-7-email-scope-narrowed-post-phase-7)
+for why (no scraping, no unofficial automation; a real integration needs
+real, lawfully-obtained API credentials this pilot doesn't have). Email
+itself didn't disappear from the codebase — it survives for account
+activation only, which never wrote a `Notification` row in the first
+place (`ProvisioningService` calls `EmailNotificationProvider` directly;
+see security.md).
 
-### NotificationPreference — implemented (Phase 7)
+### NotificationPreference — implemented (Phase 7; `emailEnabled` removed post-Phase-7)
 
-`id, userId (unique), inAppEnabled, emailEnabled, visitorRegistered, visitorEntered, visitorExited, createdAt, updatedAt`
+`id, userId (unique), inAppEnabled, visitorRegistered, visitorEntered, visitorExited, createdAt, updatedAt`
 
 One row per **user**, not per organization-membership — a resident
 belonging to more than one organization gets one shared set of toggles,
 deliberately simple per the "do not build an enormous preference engine"
-guidance. A missing row means "use the defaults" (`inAppEnabled: true`,
-`emailEnabled: false` — off by default since no real email provider is
-configured, so defaulting it on would silently promise delivery that only
-a development log backs), same convention as a missing
-`OrganizationPolicy` row. No dedicated toggle exists for
-`ACCESS_PASS_REVOKED` — a resident who wants any notifications at all
-should always hear about their own pass being revoked; only the
-channel-level toggles (`inAppEnabled`/`emailEnabled`) gate it.
+guidance. A missing row means "use the defaults" (`inAppEnabled: true`),
+same convention as a missing `OrganizationPolicy` row. No dedicated
+toggle exists for `ACCESS_PASS_REVOKED` — a resident who wants any
+notifications at all should always hear about their own pass being
+revoked; only `inAppEnabled` gates it. `emailEnabled` was dropped in the
+same migration that removed `EMAIL` from `NotificationChannel` above —
+not just defaulted off, removed, since email is no longer a notification
+channel a resident could ever toggle.
 
 ### OrganizationPolicy — implemented (Phase 4 invitation fields + Phase 5 visitor fields + Phase 6 gate field + Phase 8 recurring fields)
 
@@ -818,6 +820,19 @@ one large speculative migration:
   per side, never shared); adds `AccessDecisionReason.OUTSIDE_RECURRING_SCHEDULE`;
   adds `OrganizationPolicy.allowRecurringAccess`/
   `maxRecurringDurationDays`/`maxRecurringVisitsCap`. This is the schema
+  documented in full above.
+- **Post-Phase-8** (`20260910180000_scoped_activation`): adds
+  `ActivationToken.membershipId`/`revokedAt`/`deliveryStatus`/
+  `deliveryError`/`sentAt` — scopes a token to one specific
+  `OrganizationMembership` instead of a bare `User`, so a sibling token
+  can never activate/hijack a different membership. This is the schema
+  documented in full above.
+- **Post-Phase-8** (`20260917200000_remove_email_notifications`):
+  removes `EMAIL` from `NotificationChannel` and drops
+  `NotificationPreference.emailEnabled` — a product decision moved
+  everyday resident notifications to WhatsApp (not yet implemented)
+  instead of email; email survives only for account activation, which
+  never used this enum/column in the first place. This is the schema
   documented in full above.
 - **Phase 9+ (remaining)**: `Device`, `BlockedEntity`,
   `DataRetentionRecord`, and the remaining entities below, each

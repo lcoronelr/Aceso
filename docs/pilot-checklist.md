@@ -101,9 +101,9 @@ say so, rather than being silently skipped.
 - [ ] Confirm residents know how to create an invitation and share it (link, WhatsApp share
       button).
 - [ ] Confirm residents know where notifications and preferences live
-      (`/resident/notifications`), and that email delivery is not yet connected to a real
-      provider (in-app notifications work today; email is architecture-only until a provider is
-      configured — see docs/product.md "Notifications").
+      (`/resident/notifications`) — in-app only for now; WhatsApp is the planned channel for
+      everyday notifications but isn't implemented yet (email was retired as a notification
+      channel entirely — see docs/product.md "Notifications").
 
 ## Backup / restore
 

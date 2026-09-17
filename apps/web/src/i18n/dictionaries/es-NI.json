@@ -253,7 +253,7 @@
       "maxRecurringVisitsCapLabel": "Máximo de visitas totales que puede fijar un residente",
       "policyChangeSafetyNote": "Los cambios de política solo afectan invitaciones y registros futuros. Los pases ya emitidos conservan las condiciones con las que fueron creados.",
       "notificationsInfoTitle": "Notificaciones de residentes",
-      "notificationsInfoBody": "Cada residente controla sus propias notificaciones (app y correo) desde su portal. El envío de correo real todavía no está conectado a un proveedor — en este entorno solo se registra de forma segura para pruebas."
+      "notificationsInfoBody": "Cada residente controla sus propias notificaciones dentro de la app desde su portal. El correo se usa solo para activar la cuenta — las notificaciones del día a día (visitante registrado, entró, pase revocado) pasarán a WhatsApp, todavía no disponible."
     },
     "audit": {
       "title": "Auditoría",
@@ -383,7 +383,6 @@
       "preferencesTitle": "Preferencias",
       "preferencesSaved": "Preferencias guardadas.",
       "inAppEnabledLabel": "Notificaciones en la aplicación",
-      "emailEnabledLabel": "Notificaciones por correo (aún no disponible con un proveedor real)",
       "visitorRegisteredLabel": "Cuando un visitante se registra",
       "visitorEnteredLabel": "Cuando un visitante ingresa",
       "visitorExitedLabel": "Cuando un visitante sale",

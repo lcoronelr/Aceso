@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Notification, NotificationChannel, NotificationType, Prisma } from '@acceso/database';
 import type {
   UpdateNotificationPreferencesRequest,
@@ -7,14 +7,9 @@ import type {
 import type { NotificationDto, NotificationPreferencesDto, PaginatedDto } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { buildPaginationMeta, paginationSkip } from '../common/pagination.util.js';
-import {
-  EMAIL_NOTIFICATION_PROVIDER,
-  type EmailNotificationProvider,
-} from './providers/email-notification-provider.interface.js';
 
 const DEFAULT_PREFERENCES: NotificationPreferencesDto = {
   inAppEnabled: true,
-  emailEnabled: false,
   visitorRegistered: true,
   visitorEntered: true,
   visitorExited: true,
@@ -34,19 +29,22 @@ export interface QueueNotificationInput {
  * VisitorRegistrationService.register) — same placement as
  * AuditService.record calls, which this class deliberately mirrors: the
  * entire method is one big try/catch that logs and swallows any failure
- * rather than ever rethrowing, so a database hiccup or a flaky email
- * provider can never turn a successful physical-access confirmation into
- * a 500. See docs/security.md "Notification reliability."
+ * rather than ever rethrowing, so a database hiccup can never turn a
+ * successful physical-access confirmation into a 500. See
+ * docs/security.md "Notification reliability."
+ *
+ * IN_APP is the only channel this dispatches today. EMAIL was removed
+ * (see NotificationChannel's schema.prisma doc comment) — everyday
+ * notifications are moving to WhatsApp instead, not yet implemented;
+ * WHATSAPP stays architected-only until that lands. Email survives only
+ * for account activation (ProvisioningService), which calls
+ * EmailNotificationProvider directly and never goes through this class.
  */
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger('Notifications');
 
-  constructor(
-    private readonly prisma: PrismaService,
-    @Inject(EMAIL_NOTIFICATION_PROVIDER)
-    private readonly emailProvider: EmailNotificationProvider,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async queueAndDispatch(input: QueueNotificationInput): Promise<void> {
     try {
@@ -57,7 +55,6 @@ export class NotificationsService {
 
       const channels: NotificationChannel[] = [];
       if (preferences.inAppEnabled) channels.push('IN_APP');
-      if (preferences.emailEnabled) channels.push('EMAIL');
 
       for (const channel of channels) {
         const notification = await this.prisma.notification.create({
@@ -92,41 +89,10 @@ export class NotificationsService {
       });
       return;
     }
-
-    if (channel === 'EMAIL') {
-      try {
-        const recipient = notification.recipientUserId
-          ? await this.prisma.user.findUnique({
-              where: { id: notification.recipientUserId },
-              select: { email: true },
-            })
-          : null;
-        if (!recipient) {
-          throw new Error('Recipient user not found.');
-        }
-
-        await this.emailProvider.send({
-          to: recipient.email,
-          templateKey: notification.templateKey,
-          payload: notification.payload as Record<string, unknown>,
-        });
-
-        await this.prisma.notification.update({
-          where: { id: notification.id },
-          data: { status: 'SENT', sentAt: new Date(), attemptCount: { increment: 1 } },
-        });
-      } catch (error) {
-        await this.prisma.notification.update({
-          where: { id: notification.id },
-          data: {
-            status: 'FAILED',
-            failedAt: new Date(),
-            failureCode: (error as Error).message.slice(0, 200),
-            attemptCount: { increment: 1 },
-          },
-        });
-      }
-    }
+    // channel === 'WHATSAPP': never reached today — queueAndDispatch only
+    // ever pushes 'IN_APP' (no whatsappEnabled preference exists yet, see
+    // updateNotificationPreferencesSchema's doc comment). Real sending
+    // lands here once a WhatsApp Business API integration exists.
   }
 
   private isTypeEnabled(preferences: NotificationPreferencesDto, type: NotificationType): boolean {
@@ -147,9 +113,8 @@ export class NotificationsService {
   }
 
   /**
-   * Resident-facing inbox — IN_APP channel only. EMAIL rows exist for
-   * delivery bookkeeping but were never meant to appear in this list;
-   * see docs/product.md "Notifications."
+   * Resident-facing inbox — IN_APP is the only channel this outbox ever
+   * writes today; see docs/product.md "Notifications."
    */
   async list(
     userId: string,
@@ -267,14 +232,12 @@ export class NotificationsService {
 
   private toPreferencesDto(row: {
     inAppEnabled: boolean;
-    emailEnabled: boolean;
     visitorRegistered: boolean;
     visitorEntered: boolean;
     visitorExited: boolean;
   }): NotificationPreferencesDto {
     return {
       inAppEnabled: row.inAppEnabled,
-      emailEnabled: row.emailEnabled,
       visitorRegistered: row.visitorRegistered,
       visitorEntered: row.visitorEntered,
       visitorExited: row.visitorExited,
