@@ -41,3 +41,6 @@ test-results/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Local developer screenshots and testing guides
+developer-progress/
