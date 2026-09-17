@@ -8,3 +8,6 @@ node_modules
 .env
 .env.local
 *.log
+
+# Developer review artifacts are versioned but not needed in app images.
+developer-progress/
