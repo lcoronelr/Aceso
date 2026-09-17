@@ -36,6 +36,10 @@ coverage/
 playwright-report/
 test-results/
 
+# local-only visual walkthrough screenshots (see local-screenshots/README.md)
+# - never pushed, just for eyeballing that a feature renders correctly
+local-screenshots/
+
 # editor / OS
 .DS_Store
 .vscode/*
