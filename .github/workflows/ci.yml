@@ -169,8 +169,24 @@ jobs:
     # Only the chromium project - mobile-ios/mobile-android are local-only
     # (see tests/e2e/README.md "Status"): all three share the same demo
     # accounts, and replaying the suite three times back-to-back trips the
-    # API's real refresh-endpoint rate limit. A single project per CI run
-    # never approaches that limit, so chromium alone is CI-stable.
+    # API's real refresh-endpoint rate limit.
+    #
+    # Sharded 2-ways for the same reason: every full-page navigation fires
+    # one silent /auth/refresh bootstrap call, and the suite has grown
+    # past the point where a single worker running all specs back-to-back
+    # stays under that endpoint's real 30-per-5-minutes-per-IP limit -
+    # confirmed directly (a clean run of the then-14-test suite logged 32
+    # refresh calls) and reproduced here in CI (onboarding.spec.ts's two
+    # tests, which run last, failing with the exact symptom of a 429 on
+    # /auth/refresh part-way through). Splitting into shards - each its
+    # own job, its own fresh Redis, so counts never carry over between
+    # them - keeps every shard's navigation count comfortably under the
+    # limit instead of weakening that real rate limiter to accommodate
+    # test volume. Rebalance the shard count if the suite keeps growing.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:16-alpine
@@ -270,13 +286,13 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run e2e tests (chromium)
-        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --project=chromium
+        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --project=chromium --shard=${{ matrix.shard }}/2
 
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-traces
+          name: playwright-traces-shard-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
