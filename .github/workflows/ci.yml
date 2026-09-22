@@ -171,22 +171,38 @@ jobs:
     # accounts, and replaying the suite three times back-to-back trips the
     # API's real refresh-endpoint rate limit.
     #
-    # Sharded 2-ways for the same reason: every full-page navigation fires
-    # one silent /auth/refresh bootstrap call, and the suite has grown
-    # past the point where a single worker running all specs back-to-back
-    # stays under that endpoint's real 30-per-5-minutes-per-IP limit -
-    # confirmed directly (a clean run of the then-14-test suite logged 32
-    # refresh calls) and reproduced here in CI (onboarding.spec.ts's two
-    # tests, which run last, failing with the exact symptom of a 429 on
-    # /auth/refresh part-way through). Splitting into shards - each its
-    # own job, its own fresh Redis, so counts never carry over between
-    # them - keeps every shard's navigation count comfortably under the
-    # limit instead of weakening that real rate limiter to accommodate
-    # test volume. Rebalance the shard count if the suite keeps growing.
+    # Split across 2 jobs for the same reason: every full-page navigation
+    # fires one silent /auth/refresh bootstrap call, and the suite has
+    # grown past the point where a single worker running all specs
+    # back-to-back stays under that endpoint's real
+    # 30-per-5-minutes-per-IP limit - confirmed directly (a clean run of
+    # the then-14-test suite logged 32 refresh calls) and reproduced here
+    # in CI (onboarding.spec.ts's two tests failing with the exact symptom
+    # of a 429 on /auth/refresh part-way through).
+    #
+    # Deliberately an explicit file-group matrix, NOT `--shard=N/2`:
+    # Playwright's built-in sharding splits by whole *files* (never a
+    # single-worker file's tests across shards), greedily in file-listing
+    # order - for this suite's file sizes (3/4/2/8 tests) that produced a
+    # badly unbalanced 9-tests/5-tests split with onboarding.spec.ts
+    # landing right back in the heavier group, reproducing the exact
+    # failure this split exists to avoid. Grouping explicitly guarantees
+    # onboarding.spec.ts's two login-heavy tests are isolated - verified
+    # directly: onboarding.spec.ts alone logs 13 refresh calls; the other
+    # three files together log 24 (usability.spec.ts is almost entirely
+    # page.route-mocked and contributes ~0) - both comfortably under 30.
+    # Rebalance these groups (or add a third) if the suite keeps growing;
+    # re-verify with the refresh-call-counting method in
+    # tests/e2e/README.md rather than assuming `--shard` did the right
+    # thing.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        group:
+          - name: onboarding
+            specs: tests/e2e/onboarding.spec.ts
+          - name: rest
+            specs: tests/e2e/gaps.spec.ts tests/e2e/invitations.spec.ts tests/e2e/usability.spec.ts
     services:
       postgres:
         image: postgres:16-alpine
@@ -286,13 +302,13 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run e2e tests (chromium)
-        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --project=chromium --shard=${{ matrix.shard }}/2
+        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --project=chromium ${{ matrix.group.specs }}
 
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-traces-shard-${{ matrix.shard }}
+          name: playwright-traces-${{ matrix.group.name }}
           path: test-results/
           retention-days: 7
 

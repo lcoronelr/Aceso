@@ -12,13 +12,15 @@ the visitor blocklist / vehicle tracking / recurring-access features
 Chromium project) so a real layout/interaction regression on a
 phone-sized viewport gets caught, not just desktop.
 
-## Status: `chromium` project is in CI (sharded); `mobile-ios`/`mobile-android` are local-only
+## Status: `chromium` project is in CI (split by file group); `mobile-ios`/`mobile-android` are local-only
 
-The `chromium` project runs in CI (`.github/workflows/ci.yml`, `e2e` job),
-split into 2 parallel shards (`--shard=1/2`/`--shard=2/2`), each with its
-own fresh service containers. The two mobile projects are **not** wired
-into CI and should be run **one project at a time locally**, not
-back-to-back in the same 5-minute window.
+The `chromium` project runs in CI (`.github/workflows/ci.yml`, `e2e` job)
+as 2 parallel jobs, each with its own fresh service containers and an
+**explicit list of spec files** (a matrix of `{name, specs}` pairs) —
+`onboarding.spec.ts` runs alone; the other three files run together. The
+two mobile projects are **not** wired into CI and should be run **one
+project at a time locally**, not back-to-back in the same 5-minute
+window.
 
 None of this is a stability gap in the app or in the tests themselves —
 every spec passes cleanly in isolation — it's a real interaction with the
@@ -27,15 +29,30 @@ API's login rate limiter (`packages/config` → `RateLimitGuard`, see
 `/auth/refresh` bootstrap call, and this suite has grown past the point
 where running it all in one worker, in one continuous pass, stays under
 the refresh endpoint's real 30-per-5-minutes-per-IP limit — confirmed
-directly (a clean run of the then-14-test suite logged 32 refresh
-calls; running all three local projects back-to-back logged 42). That's
-the rate limiter doing exactly its job — weakening it to accommodate test
-volume would be the wrong fix. CI stays under the limit by sharding
-(each shard is its own job with its own fresh Redis, so counts never
-carry over between shards); locally, either run one spec file/project at
-a time, wait ~5 minutes between full runs, or clear the `ratelimit:*`
-keys in your local Redis between runs. If the suite keeps growing, bump
-the CI shard count rather than raising the limit.
+directly (a clean run of the whole suite logged 32+ refresh calls;
+running all three local projects back-to-back logged 42). That's the
+rate limiter doing exactly its job — weakening it to accommodate test
+volume would be the wrong fix.
+
+**CI splits by explicit file group, not `--shard=N/M`.** Playwright's
+built-in sharding splits by whole _files_, greedily in file-listing
+order, never a single-worker file's tests across two shards — for this
+suite's file sizes that produced a badly unbalanced split that still put
+`onboarding.spec.ts` in the heavier group, reproducing the exact failure
+splitting was meant to fix. Explicit groups guarantee
+`onboarding.spec.ts`'s two login-heavy tests are isolated (measured: 13
+refresh calls alone; the other three files together log ~24 —
+`usability.spec.ts` is almost entirely `page.route`-mocked and
+contributes close to zero — both comfortably under 30). If you add a
+spec file or a login-heavy test, re-measure with the same method before
+trusting a rebalance: clear `ratelimit:*` in Redis, run the proposed
+group, then `redis-cli GET ratelimit:refresh:::1:-` (or whatever your
+`/auth/refresh` rate-limit key resolves to — it's keyed by caller IP,
+`::1` for `localhost`).
+
+Locally, either run one spec file/project at a time, wait ~5 minutes
+between full runs, or clear the `ratelimit:*` keys in your local Redis
+between runs.
 
 ## Running locally
 
