@@ -94,6 +94,7 @@ export interface GuardMembershipDto {
 export interface ActivationInfoDto {
   required: boolean;
   deliveryStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'DEVELOPMENT';
+  deliveryError?: string | null;
   expiresAt?: string;
   /** Present whenever activation is required — see ProvisioningService.toActivationInfoDto. */
   activationUrl?: string;

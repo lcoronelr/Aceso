@@ -222,3 +222,69 @@ test('a visitor can retry a connection failure and enlarge the recovered QR', as
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
+
+for (const assignment of ['none', 'default-owner', 'cleared'] as const) {
+  test(`resident creation preserves input on failure and reports email failure (${assignment})`, async ({
+    page,
+  }) => {
+    const submissions: Record<string, unknown>[] = [];
+    await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
+      if (path === '/organizations/org/units') {
+        await route.fulfill({
+          json: {
+            ...emptyList,
+            data: [{ id: 'house-71', code: '71', displayName: 'Casa 71', status: 'ACTIVE' }],
+          },
+        });
+        return true;
+      }
+      if (path === '/organizations/org/residents') {
+        if (route.request().method() === 'POST') {
+          submissions.push(route.request().postDataJSON());
+          if (submissions.length === 1) {
+            await route.fulfill({ status: 503, json: { error: { code: 'SERVICE_UNAVAILABLE' } } });
+          } else {
+            await route.fulfill({
+              status: 201,
+              json: {
+                membership: { membershipId: 'new-resident' },
+                activation: {
+                  required: true,
+                  deliveryStatus: 'FAILED',
+                  deliveryError: 'EMAIL_TEST_SENDER_RESTRICTED',
+                  activationUrl: 'https://app.example.test/activate?token=test-only',
+                },
+              },
+            });
+          }
+        } else await route.fulfill({ json: emptyList });
+        return true;
+      }
+      return false;
+    });
+    await page.goto('/admin/residents');
+    await page.getByRole('button', { name: 'Agregar residente' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('#resident-name').fill('Residente de prueba');
+    await dialog.locator('#resident-email').fill('resident@example.test');
+    if (assignment !== 'none') await dialog.locator('#resident-unit').selectOption('house-71');
+    if (assignment === 'cleared') await dialog.locator('#resident-unit').selectOption('');
+    await dialog.getByRole('button', { name: /^agregar$/i }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog.locator('#resident-name')).toHaveValue('Residente de prueba');
+    await expect(dialog.locator('#resident-email')).toHaveValue('resident@example.test');
+    await dialog.getByRole('button', { name: /^agregar$/i }).click();
+    await expect(dialog.getByRole('status')).toContainText('dominio verificado');
+    await expect(
+      dialog.getByText('https://app.example.test/activate?token=test-only'),
+    ).toBeVisible();
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]).toEqual(submissions[0]);
+    if (assignment === 'default-owner') {
+      expect(submissions[0]).toMatchObject({ unitId: 'house-71', relationshipType: 'OWNER' });
+    } else {
+      expect(submissions[0]).not.toHaveProperty('unitId');
+      expect(submissions[0]).not.toHaveProperty('relationshipType');
+    }
+  });
+}

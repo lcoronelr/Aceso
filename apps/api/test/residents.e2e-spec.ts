@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { DevEmailNotificationProvider } from '../src/notifications/providers/dev-email-notification.provider.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
@@ -368,4 +369,37 @@ describe('Residents (e2e)', () => {
       expect(response.status).toBe(403);
     });
   });
+  it.each(['missing', 'other-community', 'inactive'])(
+    'rolls back the whole resident creation for a %s house and allows retry',
+    async (kind) => {
+      const { user, organization } = await createUserWithMembership(prisma, 'ORGANIZATION_ADMIN');
+      const token = await accessTokenFor(app, user.email);
+      let unitId = 'missing-unit';
+      if (kind !== 'missing') {
+        const targetOrg =
+          kind === 'other-community' ? await createOrganization(prisma) : organization;
+        const unit = await createUnit(prisma, targetOrg.id);
+        unitId = unit.id;
+        if (kind === 'inactive')
+          await prisma.unit.update({ where: { id: unit.id }, data: { status: 'INACTIVE' } });
+      }
+      const provider = app.get(DevEmailNotificationProvider);
+      provider.reset();
+      const body = { email: 'retry-resident@test.acceso.local', fullName: 'Retry Resident' };
+      const failed = await request(app.getHttpServer())
+        .post(`/api/v1/organizations/${organization.id}/residents`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...body, unitId, relationshipType: 'OWNER' });
+      expect(failed.status).toBe(404);
+      expect(await prisma.user.findUnique({ where: { email: body.email } })).toBeNull();
+      expect(provider.getCaptured()).toHaveLength(0);
+      const retry = await request(app.getHttpServer())
+        .post(`/api/v1/organizations/${organization.id}/residents`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+      expect(retry.status).toBe(201);
+      expect(retry.body.membership.units).toEqual([]);
+      expect(provider.getCaptured()).toHaveLength(1);
+    },
+  );
 });

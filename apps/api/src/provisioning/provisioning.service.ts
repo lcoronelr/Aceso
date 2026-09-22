@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   EMAIL_NOTIFICATION_PROVIDER,
+  EmailDeliveryError,
   type EmailNotificationProvider,
 } from '../notifications/providers/email-notification-provider.interface.js';
 
@@ -28,6 +29,7 @@ type Activation = {
   rawToken?: string;
   expiresAt?: Date;
   deliveryStatus?: ActivationInfoDto['deliveryStatus'];
+  deliveryError?: string;
 };
 export interface ProvisionMembershipResult {
   user: User;
@@ -46,9 +48,19 @@ export class ProvisioningService {
     @Inject(EMAIL_NOTIFICATION_PROVIDER) private readonly emailProvider: EmailNotificationProvider,
   ) {}
 
-  async provisionMembership(params: ProvisionMembershipParams): Promise<ProvisionMembershipResult> {
+  async provisionMembership(
+    params: ProvisionMembershipParams,
+    beforeCommit?: (
+      tx: Prisma.TransactionClient,
+      result: ProvisionMembershipResult,
+    ) => Promise<void>,
+  ): Promise<ProvisionMembershipResult> {
     const result = await this.prisma
-      .$transaction((tx) => this.provisionInTransaction(tx, params))
+      .$transaction(async (tx) => {
+        const result = await this.provisionInTransaction(tx, params);
+        await beforeCommit?.(tx, result);
+        return result;
+      })
       .catch((error: unknown) => {
         if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002')
           throw new ConflictException(
@@ -269,6 +281,7 @@ export class ProvisioningService {
         status,
         deliveryStatus:
           (token?.deliveryStatus as AdministratorInvitationDto['deliveryStatus']) ?? null,
+        deliveryError: token?.deliveryError ?? null,
         expiresAt: token?.expiresAt.toISOString() ?? null,
         sentAt: token?.sentAt?.toISOString() ?? null,
       };
@@ -294,16 +307,18 @@ export class ProvisioningService {
         },
       });
       activation.deliveryStatus = this.env.EMAIL_PROVIDER === 'resend' ? 'SENT' : 'DEVELOPMENT';
-    } catch {
+    } catch (error) {
       activation.deliveryStatus = 'FAILED';
-      this.logger.error('Activation email submission failed. The invitation can be resent.');
+      activation.deliveryError =
+        error instanceof EmailDeliveryError ? error.code : 'EMAIL_SUBMISSION_FAILED';
+      this.logger.error(`Activation email submission failed: ${activation.deliveryError}`);
     }
     await this.prisma.activationToken
       .update({
         where: { id: activation.id },
         data: {
           deliveryStatus: activation.deliveryStatus,
-          deliveryError: activation.deliveryStatus === 'FAILED' ? 'EMAIL_SUBMISSION_FAILED' : null,
+          deliveryError: activation.deliveryError ?? null,
           sentAt: activation.deliveryStatus === 'SENT' ? new Date() : null,
         },
       })
@@ -322,6 +337,7 @@ export class ProvisioningService {
         ? {
             expiresAt: activation.expiresAt?.toISOString(),
             deliveryStatus: activation.deliveryStatus,
+            deliveryError: activation.deliveryError,
             activationUrl: activation.rawToken
               ? `${this.env.APP_URL}/activate?token=${activation.rawToken}`
               : undefined,

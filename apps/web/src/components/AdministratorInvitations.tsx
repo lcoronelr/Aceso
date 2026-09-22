@@ -136,7 +136,7 @@ export function AdministratorInvitations({ organizationId }: { organizationId: s
                 <>
                   {row.status !== 'REVOKED' && (
                     <p className="text-sm text-slate-600">
-                      {deliveryMessage(row.deliveryStatus ?? undefined)}
+                      {deliveryMessage(row.deliveryStatus ?? undefined, row.deliveryError)}
                     </p>
                   )}
                   {row.expiresAt && (

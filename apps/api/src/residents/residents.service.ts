@@ -82,28 +82,62 @@ export class ResidentsService {
     body: ProvisionResidentRequest,
     actor: ActorContext,
   ): Promise<ProvisionResidentResponseDto> {
-    const result = await this.provisioning.provisionMembership({
-      organizationId,
-      email: body.email,
-      fullName: body.fullName,
-      role: 'RESIDENT',
-      actorUserId: actor.userId,
-      ipAddress: actor.ipAddress,
-      requestId: actor.requestId,
-    });
-
     let units: UnitAssignmentSummaryDto[] = [];
-    if (body.unitId && body.relationshipType) {
-      const link = await this.assignToUnit(
+    let assignmentId: string | undefined;
+    const result = await this.provisioning.provisionMembership(
+      {
         organizationId,
-        body.unitId,
-        result.membership.id,
-        body.relationshipType,
-        body.isPrimary ?? false,
-        actor,
-      );
-      units = link.units;
-    }
+        email: body.email,
+        fullName: body.fullName,
+        role: 'RESIDENT',
+        actorUserId: actor.userId,
+        ipAddress: actor.ipAddress,
+        requestId: actor.requestId,
+      },
+      async (tx, provisioned) => {
+        if (!body.unitId || !body.relationshipType) return;
+        const unit = await tx.unit.findFirst({
+          where: { id: body.unitId, organizationId, status: 'ACTIVE' },
+        });
+        if (!unit) throw new NotFoundException('Unit not found or inactive.');
+        const link = await tx.residentUnitMembership.create({
+          data: {
+            organizationId,
+            unitId: unit.id,
+            userId: provisioned.user.id,
+            relationshipType: body.relationshipType,
+            isPrimary: body.isPrimary ?? false,
+          },
+        });
+        assignmentId = link.id;
+        units = [
+          {
+            unitId: unit.id,
+            code: unit.code,
+            displayName: unit.displayName,
+            relationshipType: link.relationshipType,
+            isPrimary: link.isPrimary,
+          },
+        ];
+      },
+    );
+    if (assignmentId)
+      await this.audit.record({
+        organizationId,
+        actorType: 'USER',
+        actorId: actor.userId,
+        action: 'RESIDENT_ASSIGNED_TO_UNIT',
+        targetType: 'ResidentUnitMembership',
+        targetId: assignmentId,
+        metadata: {
+          unitId: body.unitId,
+          membershipId: result.membership.id,
+          relationshipType: body.relationshipType,
+          isPrimary: body.isPrimary ?? false,
+        },
+        ipAddress: actor.ipAddress,
+        requestId: actor.requestId,
+      });
 
     return {
       membership: {

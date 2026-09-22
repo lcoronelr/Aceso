@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { EmailDeliveryError } from '../src/notifications/providers/email-notification-provider.interface.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { DevEmailNotificationProvider } from '../src/notifications/providers/dev-email-notification.provider.js';
 import { createTestApp } from './utils/test-app.js';
@@ -113,5 +114,37 @@ describe('Activation email on provisioning (e2e)', () => {
       .getCaptured()
       .find((message) => message.to === 'resend.me@test.acceso.local');
     expect(sent).toBeTruthy();
+  });
+  it('keeps the resident and returns a safe delivery failure that can be resent', async () => {
+    const { user, organization } = await createUserWithMembership(prisma, 'ORGANIZATION_ADMIN');
+    const token = await accessTokenFor(app, user.email);
+    const send = vi
+      .spyOn(emailProvider, 'send')
+      .mockRejectedValueOnce(new EmailDeliveryError('EMAIL_TEST_SENDER_RESTRICTED'));
+    try {
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/organizations/${organization.id}/residents`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ email: 'failed-email@test.acceso.local', fullName: 'Saved Resident' });
+      expect(response.status).toBe(201);
+      expect(response.body.activation).toMatchObject({
+        required: true,
+        deliveryStatus: 'FAILED',
+        deliveryError: 'EMAIL_TEST_SENDER_RESTRICTED',
+      });
+      const membershipId = response.body.membership.membershipId;
+      const stored = await prisma.activationToken.findFirstOrThrow({ where: { membershipId } });
+      expect(stored.deliveryError).toBe('EMAIL_TEST_SENDER_RESTRICTED');
+      const retry = await request(app.getHttpServer())
+        .post(
+          `/api/v1/organizations/${organization.id}/residents/${membershipId}/resend-activation`,
+        )
+        .set('Authorization', `Bearer ${token}`);
+      expect(retry.status).toBe(201);
+      expect(retry.body.deliveryStatus).toBe('DEVELOPMENT');
+      expect(retry.body.activationUrl).not.toBe(response.body.activation.activationUrl);
+    } finally {
+      send.mockRestore();
+    }
   });
 });

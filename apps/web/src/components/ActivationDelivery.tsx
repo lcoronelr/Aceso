@@ -4,7 +4,15 @@ import type { ActivationInfoDto } from '@acceso/types';
 import { Button } from '@acceso/ui';
 import { getDictionary } from '@/i18n/get-dictionary';
 const t = getDictionary().onboarding;
-export function deliveryMessage(status: ActivationInfoDto['deliveryStatus']) {
+export function deliveryMessage(
+  status: ActivationInfoDto['deliveryStatus'],
+  error?: string | null,
+) {
+  if (status === 'FAILED') {
+    if (error === 'EMAIL_TEST_SENDER_RESTRICTED') return t.testSenderRestricted;
+    if (error === 'EMAIL_PROVIDER_ACCESS_DENIED') return t.providerAccessDenied;
+    if (error === 'EMAIL_RATE_LIMITED') return t.emailRateLimited;
+  }
   return status === 'SENT'
     ? t.sent
     : status === 'FAILED'
@@ -21,7 +29,7 @@ export function ActivationDelivery({ activation }: { activation: ActivationInfoD
         role="status"
         className={`text-sm ${activation.deliveryStatus === 'FAILED' ? 'text-danger-700' : 'text-slate-700'}`}
       >
-        {deliveryMessage(activation.deliveryStatus)}
+        {deliveryMessage(activation.deliveryStatus, activation.deliveryError)}
       </p>
       {activation.activationUrl && (
         <>

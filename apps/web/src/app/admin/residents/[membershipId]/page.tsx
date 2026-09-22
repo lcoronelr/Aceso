@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { Button, StatusBadge } from '@acceso/ui';
-import type { ResidentMembershipDto } from '@acceso/types';
+import type { ActivationInfoDto, ResidentMembershipDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import {
   getResident,
@@ -13,6 +13,8 @@ import {
   resendResidentActivation,
   updateResidentStatus,
 } from '@/lib/resources';
+import { ActivationDelivery } from '@/components/ActivationDelivery';
+import { getErrorMessage } from '@/lib/error-messages';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -27,7 +29,8 @@ export default function ResidentDetailPage() {
   const [error, setError] = useState(false);
   const [removeUnitId, setRemoveUnitId] = useState<string | null>(null);
   const [statusConfirmOpen, setStatusConfirmOpen] = useState(false);
-  const [activationUrl, setActivationUrl] = useState<string | null>(null);
+  const [activation, setActivation] = useState<ActivationInfoDto | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
 
   async function load() {
@@ -98,12 +101,15 @@ export default function ResidentDetailPage() {
             disabled={resending}
             onClick={async () => {
               setResending(true);
+              setResendError(null);
               try {
                 const response = await resendResidentActivation(
                   organizationId,
                   resident.membershipId,
                 );
-                setActivationUrl(response.activationUrl ?? null);
+                setActivation(response);
+              } catch (err) {
+                setResendError(getErrorMessage(err, dictionary));
               } finally {
                 setResending(false);
               }
@@ -111,14 +117,14 @@ export default function ResidentDetailPage() {
           >
             {t.residents.resendActivationButton}
           </Button>
-          {activationUrl && (
+          {resendError && (
+            <p role="alert" className="mt-3 text-sm text-danger-600">
+              {resendError}
+            </p>
+          )}
+          {activation && (
             <div className="mt-3">
-              <p className="text-xs font-medium text-slate-500">
-                {t.residents.activationLinkLabel}
-              </p>
-              <p className="mt-1 break-all rounded bg-slate-100 p-2 text-xs text-slate-700">
-                {activationUrl}
-              </p>
+              <ActivationDelivery activation={activation} />
             </div>
           )}
         </div>

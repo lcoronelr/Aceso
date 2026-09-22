@@ -34,12 +34,27 @@ describe('Resend submission', () => {
     );
     await expect(
       provider.send({ to: 'admin@example.test', templateKey: 'account_activation', payload: {} }),
-    ).rejects.toThrow('Resend API responded with 422');
+    ).rejects.toThrow('EMAIL_SUBMISSION_FAILED');
   });
   it('does not report malformed success receipts as submitted', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 200 })));
     await expect(
       provider.send({ to: 'admin@example.test', templateKey: 'account_activation', payload: {} }),
     ).rejects.toThrow('invalid receipt');
+  });
+  it.each([
+    [403, 'Acceso <onboarding@resend.dev>', 'EMAIL_TEST_SENDER_RESTRICTED'],
+    [403, 'Acceso <invite@example.test>', 'EMAIL_PROVIDER_ACCESS_DENIED'],
+    [401, 'Acceso <invite@example.test>', 'EMAIL_PROVIDER_ACCESS_DENIED'],
+    [429, 'Acceso <invite@example.test>', 'EMAIL_RATE_LIMITED'],
+  ])('classifies status %s without exposing the response body', async (status, from, code) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('private-recipient@example.test', { status })),
+    );
+    const sender = new ResendEmailNotificationProvider('test-only-key', from);
+    await expect(
+      sender.send({ to: 'recipient@example.test', templateKey: 'account_activation', payload: {} }),
+    ).rejects.toMatchObject({ message: code, code });
   });
 });

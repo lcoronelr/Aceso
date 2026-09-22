@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EmailDeliveryError } from './email-notification-provider.interface.js';
 import type {
   EmailNotificationMessage,
   EmailNotificationProvider,
@@ -104,7 +105,15 @@ export class ResendEmailNotificationProvider implements EmailNotificationProvide
       // Never include the response body in the thrown message — it may
       // echo back the recipient address; the truncated message already
       // lands in Notification.failureCode (see dispatch()).
-      throw new Error(`Resend API responded with ${response.status}`);
+      const code =
+        response.status === 403 && /@resend\.dev>?$/i.test(this.from.trim())
+          ? 'EMAIL_TEST_SENDER_RESTRICTED'
+          : response.status === 401 || response.status === 403
+            ? 'EMAIL_PROVIDER_ACCESS_DENIED'
+            : response.status === 429
+              ? 'EMAIL_RATE_LIMITED'
+              : 'EMAIL_SUBMISSION_FAILED';
+      throw new EmailDeliveryError(code);
     }
 
     const receipt = (await response.json()) as { id?: unknown };

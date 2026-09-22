@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, StatusBadge } from '@acceso/ui';
-import type { ResidentMembershipDto, UnitDto } from '@acceso/types';
+import type { ActivationInfoDto, ResidentMembershipDto, UnitDto } from '@acceso/types';
 import { useAdminOrganizationId } from '@/lib/admin-org-context';
 import { usePaginatedList } from '@/lib/use-paginated-list';
 import { listResidents, listUnits, provisionResident } from '@/lib/resources';
@@ -11,6 +11,7 @@ import { getErrorMessage } from '@/lib/error-messages';
 import { DataTable } from '@/components/DataTable';
 import { Pagination } from '@/components/Pagination';
 import { SearchInput } from '@/components/SearchInput';
+import { ActivationDelivery } from '@/components/ActivationDelivery';
 import { Modal } from '@/components/Modal';
 import { FormField, inputClassName } from '@/components/FormField';
 import { LoadingState, ErrorState, EmptyState } from '@/components/PageStates';
@@ -136,13 +137,21 @@ function AddResidentModal({
   const [units, setUnits] = useState<UnitDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ activationUrl?: string; alreadyActive: boolean } | null>(
-    null,
-  );
+  const [result, setResult] = useState<ActivationInfoDto | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    listUnits(organizationId, { limit: 100 }).then((res) => setUnits(res.data));
+    let cancelled = false;
+    listUnits(organizationId, { limit: 100, status: 'ACTIVE' })
+      .then((res) => {
+        if (!cancelled) setUnits(res.data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(getErrorMessage(err, dictionary));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, organizationId]);
 
   function reset() {
@@ -156,6 +165,7 @@ function AddResidentModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -165,10 +175,7 @@ function AddResidentModal({
         unitId: unitId || undefined,
         relationshipType: unitId ? relationshipType : undefined,
       });
-      setResult({
-        activationUrl: response.activation.activationUrl,
-        alreadyActive: !response.activation.required,
-      });
+      setResult(response.activation);
       onCreated();
     } catch (err) {
       setError(getErrorMessage(err, dictionary));
@@ -178,6 +185,7 @@ function AddResidentModal({
   }
 
   function handleClose() {
+    if (submitting) return;
     reset();
     onClose();
   }
@@ -186,21 +194,12 @@ function AddResidentModal({
     <Modal open={open} onClose={handleClose} title={t.residents.addTitle}>
       {result ? (
         <div className="flex flex-col gap-4">
-          {result.alreadyActive ? (
+          {!result.required ? (
             <p className="text-sm text-slate-700">{t.residents.alreadyActiveUser}</p>
           ) : (
             <div>
               <p className="text-sm text-slate-700">{t.residents.activationCreated}</p>
-              {result.activationUrl && (
-                <div className="mt-2">
-                  <p className="text-xs font-medium text-slate-500">
-                    {t.residents.activationLinkLabel}
-                  </p>
-                  <p className="mt-1 break-all rounded bg-slate-100 p-2 text-xs text-slate-700">
-                    {result.activationUrl}
-                  </p>
-                </div>
-              )}
+              <ActivationDelivery activation={result} />
             </div>
           )}
           <div className="flex justify-end">

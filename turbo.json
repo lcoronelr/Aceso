@@ -18,7 +18,8 @@
     "OBJECT_STORAGE_ACCESS_KEY",
     "OBJECT_STORAGE_SECRET_KEY",
     "EMAIL_PROVIDER",
-    "EMAIL_FROM"
+    "EMAIL_FROM",
+    "RESEND_API_KEY"
   ],
   "tasks": {
     "build": {
