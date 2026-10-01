@@ -6,9 +6,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<NonNullable<ButtonProps['variant']>, string> = {
-  primary: 'bg-slate-900 text-white hover:bg-slate-800 focus-visible:outline-slate-900',
+  primary: 'bg-[#0071e3] text-white shadow-sm hover:bg-[#0066cc] focus-visible:outline-blue-600',
   secondary:
-    'bg-white text-slate-900 border border-slate-300 shadow-card hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-slate-400',
+    'bg-white text-slate-700 border border-slate-200 shadow-sm hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-blue-600',
   danger: 'bg-danger-600 text-white hover:bg-danger-500 focus-visible:outline-danger-600',
 };
 
@@ -23,8 +23,8 @@ export function Button({ variant = 'primary', className, children, ...props }: B
     // min-h-11 (44px) meets the standard mobile touch-target minimum
     // (WCAG 2.5.5 / iOS HIG / Material) even where padding + text-sm's
     // line-height alone would fall short.
-    'inline-flex min-h-11 items-center justify-center rounded-control px-4 py-2 text-sm font-medium',
-    'transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-5 py-2.5 text-sm font-semibold',
+    'transition duration-150 active:scale-[0.98] motion-reduce:transform-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
     'disabled:cursor-not-allowed disabled:opacity-50',
     VARIANT_CLASSES[variant],
     className ?? '',

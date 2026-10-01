@@ -10,7 +10,7 @@ type CardOwnProps<E extends ElementType> = {
 export type CardProps<E extends ElementType> = CardOwnProps<E> &
   Omit<ComponentPropsWithoutRef<E>, keyof CardOwnProps<E>>;
 
-const BASE = 'rounded-card border border-slate-200 bg-white p-5 shadow-card';
+const BASE = 'rounded-card border border-slate-200/70 bg-white p-6 shadow-card';
 
 /**
  * Formalizes the dashboard summary-card pattern hand-rolled identically

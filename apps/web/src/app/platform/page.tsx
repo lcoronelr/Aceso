@@ -3,7 +3,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Button } from '@acceso/ui';
+import { Button, Card } from '@acceso/ui';
+import { Building2, Users, ArrowDownToLine, Plus } from 'lucide-react';
+import { SearchInput } from '@/components/SearchInput';
 import type { PlatformOrganizationSummaryDto, ActivationInfoDto } from '@acceso/types';
 import { createPlatformOrganization, listPlatformOrganizations } from '@/lib/resources';
 import { usePolling } from '@/lib/use-polling';
@@ -22,6 +24,10 @@ const t = dictionary.platform;
 export default function PlatformBoardPage() {
   const router = useRouter();
   const [organizations, setOrganizations] = useState<PlatformOrganizationSummaryDto[] | null>(null);
+  const [search, setSearch] = useState('');
+  const filteredOrganizations = organizations?.filter((organization) =>
+    organization.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  );
   const [error, setError] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [emailStatus, setEmailStatus] = useState<Awaited<ReturnType<typeof getEmailStatus>> | null>(
@@ -48,14 +54,48 @@ export default function PlatformBoardPage() {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t.board.title}</h1>
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">{t.board.title}</h1>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
+            {dictionary.experience.platformDescription}
+          </p>
+        </div>
         <Button type="button" onClick={() => setAddOpen(true)}>
+          <Plus size={17} aria-hidden="true" />
           {t.board.addButton}
         </Button>
       </div>
 
+      {organizations && !error && (
+        <div className="mt-8 grid grid-cols-3 gap-2 sm:gap-4">
+          {[
+            { label: t.board.title, value: organizations.length, icon: Building2 },
+            {
+              label: t.board.residents,
+              value: organizations.reduce((sum, org) => sum + org.residentsCount, 0),
+              icon: Users,
+            },
+            {
+              label: t.board.entriesToday,
+              value: organizations.reduce((sum, org) => sum + org.entriesToday, 0),
+              icon: ArrowDownToLine,
+            },
+          ].map(({ label, value, icon: Icon }) => (
+            <Card key={label} className="min-w-0 max-sm:p-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-medium text-slate-500 sm:text-sm">{label}</p>
+                <span className="hidden rounded-xl bg-blue-50 p-2.5 text-blue-600 sm:block">
+                  <Icon size={19} aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-4 text-4xl font-semibold tabular-nums tracking-tight">{value}</p>
+            </Card>
+          ))}
+        </div>
+      )}
+
       <p
-        className="mt-4 rounded-control border border-slate-200 bg-white p-3 text-sm text-slate-600"
+        className="mt-6 rounded-control border border-slate-200/70 bg-white/60 px-4 py-3 text-xs leading-5 text-slate-500"
         role="status"
       >
         {emailStatus?.mode === 'RESEND'
@@ -64,7 +104,20 @@ export default function PlatformBoardPage() {
             ? dictionary.onboarding.emailSetup
             : dictionary.onboarding.emailUnknown}
       </p>
-      <div className="mt-4">
+      <div className="mt-6">
+        {organizations && organizations.length > 0 && (
+          <div className="mb-4">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={dictionary.experience.searchCommunities}
+            />
+          </div>
+        )}
+        {organizations && organizations.length > 0 && filteredOrganizations?.length === 0 && (
+          <EmptyState title={dictionary.experience.noCommunitiesFound} body="" />
+        )}
+
         {organizations === null && !error && <LoadingState label={t.common.loading} />}
         {error && (
           <ErrorState title={t.common.errorTitle} retryLabel={t.common.errorRetry} onRetry={load} />
@@ -72,28 +125,31 @@ export default function PlatformBoardPage() {
         {organizations !== null && !error && organizations.length === 0 && (
           <EmptyState title={t.board.empty} body="" />
         )}
-        {organizations !== null && !error && organizations.length > 0 && (
-          <DataTable
-            rows={organizations}
-            rowKey={(row) => row.id}
-            onRowClick={(row) => router.push(`/platform/${row.id}`)}
-            columns={[
-              { key: 'name', header: t.board.name, render: (row) => row.name },
-              { key: 'units', header: t.board.units, render: (row) => row.unitsCount },
-              {
-                key: 'residents',
-                header: t.board.residents,
-                render: (row) => row.residentsCount,
-              },
-              { key: 'guards', header: t.board.guards, render: (row) => row.guardsCount },
-              {
-                key: 'entriesToday',
-                header: t.board.entriesToday,
-                render: (row) => row.entriesToday,
-              },
-            ]}
-          />
-        )}
+        {organizations !== null &&
+          !error &&
+          filteredOrganizations &&
+          filteredOrganizations.length > 0 && (
+            <DataTable
+              rows={filteredOrganizations}
+              rowKey={(row) => row.id}
+              onRowClick={(row) => router.push(`/platform/${row.id}`)}
+              columns={[
+                { key: 'name', header: t.board.name, render: (row) => row.name },
+                { key: 'units', header: t.board.units, render: (row) => row.unitsCount },
+                {
+                  key: 'residents',
+                  header: t.board.residents,
+                  render: (row) => row.residentsCount,
+                },
+                { key: 'guards', header: t.board.guards, render: (row) => row.guardsCount },
+                {
+                  key: 'entriesToday',
+                  header: t.board.entriesToday,
+                  render: (row) => row.entriesToday,
+                },
+              ]}
+            />
+          )}
       </div>
 
       <AddOrganizationModal open={addOpen} onClose={() => setAddOpen(false)} onCreated={load} />

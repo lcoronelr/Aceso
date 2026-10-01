@@ -2,10 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@acceso/ui';
+import { ArrowRight, ChevronDown, Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import styles from './login.module.css';
 import type { MembershipSummaryDto } from '@acceso/types';
 import { distinctContexts, useAuth } from '@/lib/auth-context';
-import { FormField, inputClassName } from '@/components/FormField';
 import { BrandMark } from '@/components/BrandMark';
 import { getDictionary } from '@/i18n/get-dictionary';
 
@@ -28,6 +28,7 @@ export default function LoginPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -58,66 +59,123 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <form
-        onSubmit={(event) => void handleSubmit(event)}
-        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
-      >
-        <div className="flex flex-col items-center text-center">
-          <BrandMark size={48} />
-          <h1 className="mt-4 text-xl font-bold text-slate-900">{dictionary.auth.loginTitle}</h1>
-        </div>
-
-        <div className="mt-6 flex flex-col gap-4">
-          <FormField label={dictionary.auth.email} htmlFor="email">
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              inputMode="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className={inputClassName}
-            />
-          </FormField>
-
-          <FormField label={dictionary.auth.password} htmlFor="password">
-            <div className="relative">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className={`${inputClassName} w-full pr-14`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((value) => !value)}
-                aria-label={
-                  showPassword ? dictionary.auth.hidePassword : dictionary.auth.showPassword
-                }
-                aria-pressed={showPassword}
-                className="absolute inset-y-0 right-0 flex items-center px-3 text-xs font-medium text-slate-500 hover:text-slate-900"
-              >
-                {showPassword ? dictionary.auth.hide : dictionary.auth.show}
-              </button>
+    <main className={styles.page}>
+      <header className={styles.wordmark}>
+        <BrandMark size={30} />
+        <span>Acceso</span>
+      </header>
+      <div className={styles.layout}>
+        <section className={styles.introduction} aria-labelledby="login-introduction">
+          <p className={styles.eyebrow}>{dictionary.auth.loginEyebrow}</p>
+          <h2 id="login-introduction" className={styles.headline}>
+            {dictionary.auth.loginHeadline}
+            <br />
+            <span>{dictionary.auth.loginHeadlineAccent}</span>
+          </h2>
+          <div className={styles.sculpture} aria-hidden="true">
+            <div className={styles.halo} />
+            <div className={styles.plinth} />
+            <div className={styles.arch}>
+              <div className={styles.door} />
+              <div className={styles.handle} />
             </div>
-          </FormField>
-
-          {error && (
-            <p role="alert" className="text-sm text-danger-600">
-              {error}
-            </p>
-          )}
-
-          <Button type="submit" disabled={submitting}>
-            {submitting ? dictionary.auth.loginButtonLoading : dictionary.auth.loginButton}
-          </Button>
-        </div>
-      </form>
+            <div className={styles.glassTile}>
+              <BrandMark size={38} />
+              <span className={styles.tileLine} />
+              <span className={styles.tileDot} />
+            </div>
+          </div>
+          <p className={styles.caption}>{dictionary.auth.loginCaption}</p>
+        </section>
+        <section className={styles.formPanel} aria-labelledby="login-heading">
+          <div className={styles.appIcon}>
+            <BrandMark size={56} />
+          </div>
+          <h1 id="login-heading" className={styles.formTitle}>
+            {dictionary.auth.loginWelcome}
+          </h1>
+          <p className={styles.subtitle}>{dictionary.auth.loginSubtitle}</p>
+          <form
+            onSubmit={(event) => void handleSubmit(event)}
+            className={styles.form}
+            aria-busy={submitting}
+          >
+            <div className={styles.field}>
+              <label htmlFor="email">{dictionary.auth.email}</label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                inputMode="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder={dictionary.auth.loginEmailPlaceholder}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                readOnly={submitting}
+                aria-describedby={error ? 'login-error' : undefined}
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="password">{dictionary.auth.password}</label>
+              <div className={styles.passwordWrap}>
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  placeholder={dictionary.auth.password}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  readOnly={submitting}
+                  aria-describedby={error ? 'login-error' : undefined}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={
+                    showPassword ? dictionary.auth.hidePassword : dictionary.auth.showPassword
+                  }
+                  aria-pressed={showPassword}
+                  className={styles.passwordToggle}
+                >
+                  {showPassword ? (
+                    <EyeOff size={19} aria-hidden="true" />
+                  ) : (
+                    <Eye size={19} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+            {error && (
+              <p id="login-error" role="alert" className={styles.error}>
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={submitting} className={styles.submit}>
+              {submitting ? (
+                <LoaderCircle size={18} className={styles.spinner} aria-hidden="true" />
+              ) : null}
+              {submitting ? dictionary.auth.loginButtonLoading : dictionary.auth.loginButton}
+              {!submitting && <ArrowRight size={18} aria-hidden="true" />}
+            </button>
+          </form>
+          <details className={styles.help}>
+            <summary>
+              {dictionary.auth.loginHelpTitle}
+              <ChevronDown size={15} aria-hidden="true" />
+            </summary>
+            <p>{dictionary.auth.loginHelpBody}</p>
+          </details>
+        </section>
+      </div>
+      <footer className={styles.footer}>
+        Acceso<span aria-hidden="true">·</span>
+        {dictionary.auth.loginFooter}
+      </footer>
     </main>
   );
 }

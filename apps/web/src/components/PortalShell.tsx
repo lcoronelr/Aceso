@@ -59,7 +59,7 @@ export function PortalShell({
           onClick={() => setMenuOpen(false)}
           aria-label={item.label}
           aria-current={selected ? 'page' : undefined}
-          className={`${compact ? 'flex min-h-16 min-w-0 flex-1 flex-col justify-center gap-1 px-1 text-[11px]' : 'flex min-h-11 gap-3 rounded-control px-3 py-2.5 text-sm'} items-center font-medium transition-colors ${selected ? (compact ? 'text-emerald-700' : 'bg-slate-900 text-white') : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}
+          className={`${compact ? 'flex min-h-16 min-w-0 flex-1 flex-col justify-center gap-1 px-1 text-[11px]' : 'flex min-h-11 gap-3 rounded-control px-3 py-2.5 text-sm'} items-center font-medium transition-colors ${selected ? (compact ? 'text-blue-700' : 'bg-white text-blue-700 shadow-sm ring-1 ring-slate-200/70') : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}
         >
           <span className="relative shrink-0">
             <Icon size={compact ? 22 : 19} aria-hidden="true" />
@@ -130,8 +130,8 @@ export function PortalShell({
       >
         {t.skip}
       </a>
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
-        <Link href={items[0]?.href ?? '/'} className="flex items-center gap-2.5 px-6 py-6">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200/70 bg-[#eeeeF0]/90 md:flex">
+        <Link href={items[0]?.href ?? '/'} className="flex items-center gap-3 px-6 py-8">
           <BrandMark size={30} />
           <span className="text-xl font-bold tracking-tight">Acceso</span>
         </Link>
@@ -141,10 +141,10 @@ export function PortalShell({
         <nav aria-label={t.navigation} className="flex-1 space-y-1 overflow-y-auto px-3">
           {navigation(items)}
         </nav>
-        <div className="border-t border-slate-100 p-3">{accountActions}</div>
+        <div className="border-t border-slate-200/70 p-4">{accountActions}</div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between gap-3 border-b border-slate-200/60 bg-[#f5f5f7]/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <Link
             href={items[0]?.href ?? '/'}
             className="flex min-w-0 items-center gap-2.5 md:pointer-events-none"
@@ -157,6 +157,17 @@ export function PortalShell({
           <div className="flex min-w-0 items-center gap-2">
             <span className="hidden truncate text-sm text-slate-500 sm:block">
               {user?.fullName}
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-xs font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200/70 md:flex"
+            >
+              {user?.fullName
+                ?.trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) => part[0])
+                .join('')}
             </span>
             <button
               type="button"
@@ -182,7 +193,7 @@ export function PortalShell({
         <main
           id="portal-content"
           tabIndex={-1}
-          className={`mx-auto max-w-7xl p-4 outline-none sm:p-6 lg:p-8 ${mobileTabs ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8' : ''}`}
+          className={`mx-auto max-w-7xl p-5 outline-none sm:p-8 lg:p-10 ${mobileTabs ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8' : ''}`}
         >
           {children}
         </main>
@@ -190,7 +201,7 @@ export function PortalShell({
       {mobileTabs && (
         <nav
           aria-label={t.navigation}
-          className="fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(15,23,42,0.04)] md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200/70 bg-white/90 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(15,23,42,0.04)] backdrop-blur-xl md:hidden"
         >
           {navigation(tabs, true)}
         </nav>

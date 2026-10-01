@@ -9,6 +9,16 @@
     "goToLogin": "Iniciar sesión"
   },
   "auth": {
+    "loginEmailPlaceholder": "nombre@ejemplo.com",
+    "loginEyebrow": "TU COMUNIDAD, CONECTADA",
+    "loginHeadline": "Un lugar para todos.",
+    "loginHeadlineAccent": "Todo en su lugar.",
+    "loginCaption": "Personas. Viviendas. Accesos.",
+    "loginWelcome": "Qué bueno verte.",
+    "loginSubtitle": "Entrá a tu cuenta y seguí con tu día.",
+    "loginHelpTitle": "¿Es tu primera vez?",
+    "loginHelpBody": "Usá el enlace de invitación que te compartió tu administración para activar tu cuenta y crear tu contraseña. Si no lo tenés, pediles que te lo reenvíen.",
+    "loginFooter": "La vida en comunidad, más simple.",
     "loginTitle": "Iniciar sesión",
     "email": "Correo electrónico",
     "password": "Contraseña",
@@ -622,6 +632,9 @@
     "closeButton": "Entendido"
   },
   "experience": {
+    "platformDescription": "Todas tus comunidades, en un solo lugar. Administrá sus accesos y acompañá su crecimiento.",
+    "searchCommunities": "Buscar comunidad…",
+    "noCommunitiesFound": "No encontramos comunidades con ese nombre.",
     "navigation": "Menú",
     "close": "Cerrar",
     "skip": "Saltar al contenido",

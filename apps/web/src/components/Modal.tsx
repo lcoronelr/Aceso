@@ -33,7 +33,7 @@ export function Modal({ open, onClose, title, children, dismissible = true }: Mo
     <dialog
       ref={dialogRef}
       aria-labelledby={headingId}
-      className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-card border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/60 sm:p-6"
+      className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[1.75rem] border border-white/80 bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-slate-900/30 sm:p-8"
       onCancel={(event) => {
         event.preventDefault();
         if (dismissible) onClose();
@@ -78,7 +78,7 @@ export function Modal({ open, onClose, title, children, dismissible = true }: Mo
           disabled={!dismissible}
           onClick={onClose}
           aria-label={getDictionary().experience.close}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-40"
         >
           <X size={20} aria-hidden="true" />
         </button>

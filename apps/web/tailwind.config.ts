@@ -47,19 +47,26 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-plex-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        mono: ['var(--font-plex-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'Segoe UI',
+          'ui-sans-serif',
+          'system-ui',
+          'sans-serif',
+        ],
+        mono: ['SFMono-Regular', 'ui-monospace', 'monospace'],
       },
       fontSize: {
         display: ['1.875rem', { lineHeight: '2.25rem', fontWeight: '700' }],
         headline: ['1.5rem', { lineHeight: '2rem', fontWeight: '700' }],
       },
       borderRadius: {
-        card: '0.5rem',
-        control: '0.375rem',
+        card: '1.25rem',
+        control: '0.75rem',
       },
       boxShadow: {
-        card: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
+        card: '0 2px 8px -2px rgb(15 23 42 / 0.04), 0 12px 32px -16px rgb(15 23 42 / 0.08)',
       },
       keyframes: {
         'scan-line': {

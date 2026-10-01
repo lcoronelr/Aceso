@@ -3,8 +3,46 @@
 @tailwind utilities;
 
 @layer base {
-  :where(a, button, input, select, textarea, summary):focus-visible {
-    outline: 2px solid #047857;
+  html {
+    color-scheme: light;
+  }
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  ::selection {
+    background: #dbeafe;
+    color: #1e3a8a;
+  }
+  dialog::backdrop {
+    backdrop-filter: blur(8px);
+  }
+  dialog[open] {
+    animation: surface-enter 180ms ease-out;
+  }
+  @keyframes surface-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  :where(a, button, input, select, textarea, summary, tr[tabindex]):focus-visible {
+    outline: 2px solid #0066cc;
     outline-offset: 3px;
   }
 
@@ -13,6 +51,8 @@
     *::before,
     *::after {
       scroll-behavior: auto !important;
+      animation: none !important;
+      transition: none !important;
     }
   }
 }

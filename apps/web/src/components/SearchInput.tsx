@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
+import { inputClassName } from './FormField';
 
 export interface SearchInputProps {
   value: string;
@@ -30,13 +32,20 @@ export function SearchInput({ value, onChange, placeholder }: SearchInputProps) 
   }, [draft]);
 
   return (
-    <input
-      type="search"
-      value={draft}
-      onChange={(event) => setDraft(event.target.value)}
-      placeholder={placeholder}
-      aria-label={placeholder}
-      className="w-full max-w-xs rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
-    />
+    <div className="relative w-full max-w-xs">
+      <Search
+        size={18}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+      />
+      <input
+        type="search"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className={`${inputClassName} w-full pl-11`}
+      />
+    </div>
   );
 }
