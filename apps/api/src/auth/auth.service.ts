@@ -8,6 +8,7 @@ import {
   verifyPassword,
 } from '@acceso/security';
 import type { AuthenticatedUserDto } from '@acceso/types';
+import { TERMS_OF_SERVICE_VERSION } from '@acceso/validation';
 import type { Env } from '@acceso/config';
 import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -316,6 +317,8 @@ export class AuthService {
       targetId: result.membershipId,
       ipAddress: context.ipAddress,
       requestId: context.requestId,
+      // Proof of which terms were accepted at activation (the request schema requires acceptTerms: true).
+      ...(action.passwordHash && { metadata: { termsVersion: TERMS_OF_SERVICE_VERSION } }),
     });
   }
 

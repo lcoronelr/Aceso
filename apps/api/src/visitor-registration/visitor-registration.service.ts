@@ -2,7 +2,7 @@ import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { generateSecureToken, hashIdentityLookup, hashToken } from '@acceso/security';
 import type { Env } from '@acceso/config';
 import type { Prisma } from '@acceso/database';
-import type { RegisterVisitorRequest } from '@acceso/validation';
+import { VISITOR_PRIVACY_NOTICE_VERSION, type RegisterVisitorRequest } from '@acceso/validation';
 import type {
   RegisterVisitorResponseDto,
   InvitationType as InvitationTypeDto,
@@ -25,8 +25,7 @@ interface ActorContext {
   requestId?: string | null;
 }
 
-/** Consent copy hasn't shipped yet — bump this identifier whenever real, legally-reviewed text lands. See docs/security.md "Privacy." */
-const CONSENT_POLICY_VERSION = 'phase5-placeholder-v1';
+const CONSENT_POLICY_VERSION = VISITOR_PRIVACY_NOTICE_VERSION;
 
 @Injectable()
 export class VisitorRegistrationService {

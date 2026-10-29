@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@acceso/ui';
 import type {
@@ -231,6 +232,48 @@ export default function InvitationLookupPage() {
                   />
                 </FormField>
               )}
+
+              <section
+                aria-labelledby="privacy-notice-title"
+                className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600"
+              >
+                <h3 id="privacy-notice-title" className="font-semibold text-slate-900">
+                  {tr.noticeTitle}
+                </h3>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
+                  <li>
+                    {tr.noticeResponsible}{' '}
+                    <span className="font-medium text-slate-900">{result.organizationName}</span>.{' '}
+                    {tr.noticeOperator}
+                  </li>
+                  <li>{tr.noticePurpose}</li>
+                  <li>{tr.noticeVisibility}</li>
+                  {registration?.requireVisitorDocument && <li>{tr.noticeDocument}</li>}
+                  <li>{tr.noticeRequired}</li>
+                  <li>{tr.noticeRetention}</li>
+                  <li>
+                    {tr.noticeRights}
+                    {(result.organizationContactEmail || result.organizationContactPhone) && (
+                      <>
+                        {' '}
+                        {tr.noticeContact}{' '}
+                        <span className="font-medium text-slate-900">
+                          {[result.organizationContactEmail, result.organizationContactPhone]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </>
+                    )}
+                  </li>
+                </ul>
+                <Link
+                  href="/privacidad"
+                  target="_blank"
+                  className="mt-2 inline-block font-medium text-slate-900 underline"
+                >
+                  {tr.noticeFullLink}
+                </Link>
+              </section>
 
               <label className="flex items-start gap-2 text-xs text-slate-600">
                 <input

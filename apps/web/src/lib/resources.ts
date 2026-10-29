@@ -78,7 +78,11 @@ export async function getMe(): Promise<AuthenticatedUserDto> {
 }
 
 export async function activateAccount(token: string, password: string): Promise<void> {
-  await apiFetch('/auth/activate', { method: 'POST', body: { token, password } });
+  // Only callable once the terms checkbox is ticked (the API rejects anything but true).
+  await apiFetch('/auth/activate', {
+    method: 'POST',
+    body: { token, password, acceptTerms: true },
+  });
 }
 
 // ---- Units ----

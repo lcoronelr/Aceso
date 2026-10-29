@@ -517,6 +517,10 @@ describe('Invitations (e2e)', () => {
 
     it('resolves a valid token with minimal, safe details', async () => {
       const { organization, user, unit } = await createResidentWithUnit(prisma);
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: { contactEmail: 'admin@community.test', contactPhone: '+505 8888 0000' },
+      });
       const { rawToken } = await createInvitation(prisma, organization.id, unit.id, user.id, {
         validFrom: new Date(Date.now() - 60_000),
         validUntil: new Date(Date.now() + 60 * 60_000),
@@ -529,6 +533,9 @@ describe('Invitations (e2e)', () => {
       expect(response.status).toBe(200);
       expect(response.body.state).toBe('VALID');
       expect(response.body.organizationName).toBe(organization.name);
+      // Shown in the privacy notice as the channel for exercising data rights.
+      expect(response.body.organizationContactEmail).toBe('admin@community.test');
+      expect(response.body.organizationContactPhone).toBe('+505 8888 0000');
       expect(response.body.unitLabel).toBe(unit.displayName);
       expect(response.body.id).toBeUndefined();
       // Phase 5: visitorName is now returned as resident-provided

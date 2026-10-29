@@ -115,7 +115,20 @@ describe('activateAccountSchema', () => {
 
   it('accepts a valid activation request', () => {
     expect(
-      activateAccountSchema.safeParse({ token: 'tok', password: 'a-real-password' }).success,
+      activateAccountSchema.safeParse({
+        token: 'tok',
+        password: 'a-real-password',
+        acceptTerms: true,
+      }).success,
     ).toBe(true);
+  });
+
+  it('rejects activation unless the terms are explicitly accepted', () => {
+    for (const acceptTerms of [undefined, false, 'true']) {
+      expect(
+        activateAccountSchema.safeParse({ token: 'tok', password: 'a-real-password', acceptTerms })
+          .success,
+      ).toBe(false);
+    }
   });
 });

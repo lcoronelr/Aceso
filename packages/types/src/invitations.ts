@@ -78,6 +78,8 @@ export interface TokenResolveResponseDto {
   state: TokenResolutionState;
   organizationName?: string;
   organizationTimezone?: string;
+  organizationContactEmail?: string | null;
+  organizationContactPhone?: string | null;
   unitLabel?: string;
   type?: InvitationType;
   validFrom?: string;

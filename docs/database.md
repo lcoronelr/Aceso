@@ -301,11 +301,9 @@ accepted a specific, versioned consent text at a specific time. Phase 5
 records `DATA_PROCESSING` consent as part of the atomic registration
 transaction — see
 [security.md "Consent"](./security.md#consent). `policyVersion` is a
-plain string identifier (`phase5-placeholder-v1` today, see security.md
-for why); a real production launch needs the underlying consent copy
-reviewed by local counsel before this identifier and its bound text can
-be considered legally sufficient — a checkbox alone is not legal
-compliance.
+plain string identifier (`VISITOR_PRIVACY_NOTICE_VERSION`, see
+security.md for why). The notice text is drafted against Ley 787 but
+still needs review by local counsel before launch.
 
 ### Invitation — implemented (Phase 4; `registeredAt` added Phase 5; `recurrenceRuleId` added Phase 8)
 

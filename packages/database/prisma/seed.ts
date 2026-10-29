@@ -248,7 +248,7 @@ async function main(): Promise<void> {
       visitorId: demoVisitor.id,
       invitationId: demoRegisteredInvitation.id,
       consentType: 'DATA_PROCESSING',
-      policyVersion: 'phase5-placeholder-v1',
+      policyVersion: 'aviso-privacidad-2026-10-v1',
     },
   });
 

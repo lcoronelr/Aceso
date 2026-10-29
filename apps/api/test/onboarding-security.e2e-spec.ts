@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { generateSecureToken, hashToken } from '@acceso/security';
+import { TERMS_OF_SERVICE_VERSION } from '@acceso/validation';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { DevEmailNotificationProvider } from '../src/notifications/providers/dev-email-notification.provider.js';
 import { createTestApp } from './utils/test-app.js';
@@ -51,7 +52,9 @@ describe('Administrator onboarding and scoped activation', () => {
     return new URL(url).searchParams.get('token')!;
   }
   async function activate(token: string, password = TEST_PASSWORD) {
-    return request(app.getHttpServer()).post('/api/v1/auth/activate').send({ token, password });
+    return request(app.getHttpServer())
+      .post('/api/v1/auth/activate')
+      .send({ token, password, acceptTerms: true });
   }
   async function list(org: string) {
     return request(app.getHttpServer())
@@ -86,8 +89,19 @@ describe('Administrator onboarding and scoped activation', () => {
       },
     });
     const token = raw(created.body.activation.activationUrl);
+    for (const acceptTerms of [undefined, false]) {
+      const refused = await request(app.getHttpServer())
+        .post('/api/v1/auth/activate')
+        .send({ token, password: TEST_PASSWORD, acceptTerms });
+      expect(refused.status).toBe(400);
+    }
+    expect((await list(org)).body[0].status).toBe('PENDING');
     expect((await activate(token)).status).toBe(204);
     expect((await list(org)).body[0].status).toBe('ACTIVATED');
+    const activationAudit = await prisma.auditEvent.findFirstOrThrow({
+      where: { organizationId: org, action: 'USER_ACTIVATED' },
+    });
+    expect(activationAudit.metadata).toMatchObject({ termsVersion: TERMS_OF_SERVICE_VERSION });
     const before = await prisma.user.findUniqueOrThrow({ where: { id: membership.userId } });
     expect((await activate(token, 'Another-password-123!')).status).toBe(401);
     expect((await activate(sibling, 'Another-password-123!')).status).toBe(401);

@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useCallback, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@acceso/ui';
 import {
@@ -30,6 +31,7 @@ function Invitation({ token }: { token: string }) {
   const resource = useLiveResource(load);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -156,12 +158,37 @@ function Invitation({ token }: { token: string }) {
             />
           </FormField>
         )}
+        {invitation.requiresPassword && (
+          <label className="flex items-start gap-2 text-sm text-slate-600">
+            <input
+              id="accept-terms"
+              type="checkbox"
+              required
+              checked={acceptTerms}
+              onChange={(e) => setAcceptTerms(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              {t.termsPrefix}{' '}
+              <Link href="/terminos" target="_blank" className="font-medium underline">
+                {t.termsLink}
+              </Link>{' '}
+              {t.termsJoin}{' '}
+              <Link href="/privacidad" target="_blank" className="font-medium underline">
+                {t.privacyLink}
+              </Link>
+            </span>
+          </label>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger-700">
             {error}
           </p>
         )}
-        <Button type="submit" disabled={busy || auth.loading}>
+        <Button
+          type="submit"
+          disabled={busy || auth.loading || (invitation.requiresPassword && !acceptTerms)}
+        >
           {invitation.requiresPassword
             ? d.auth.activateButton
             : needsLogin

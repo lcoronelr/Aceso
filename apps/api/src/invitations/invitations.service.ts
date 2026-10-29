@@ -358,6 +358,10 @@ export class InvitationsService {
       state,
       organizationName: invitation.organization.name,
       organizationTimezone: invitation.organization.timezone,
+      // The community is the data controller (Ley 787 Art. 7 b): the
+      // privacy notice must say how to reach it to exercise data rights.
+      organizationContactEmail: invitation.organization.contactEmail,
+      organizationContactPhone: invitation.organization.contactPhone,
       unitLabel: invitation.unit.displayName,
       type: invitation.type as InvitationTypeDto,
       validFrom: invitation.validFrom.toISOString(),

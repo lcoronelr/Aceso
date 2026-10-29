@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { VISITOR_PRIVACY_NOTICE_VERSION } from '@acceso/validation';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
@@ -582,7 +583,7 @@ describe('Visitor Registration (e2e)', () => {
 
       const consent = await prisma.consentRecord.findFirstOrThrow();
       expect(consent.consentType).toBe('DATA_PROCESSING');
-      expect(consent.policyVersion.length).toBeGreaterThan(0);
+      expect(consent.policyVersion).toBe(VISITOR_PRIVACY_NOTICE_VERSION);
     });
 
     it('does not duplicate consent on a losing concurrent registration', async () => {

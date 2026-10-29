@@ -42,6 +42,7 @@ test('superadmin onboards a new administrator, then the same account accepts ano
     await admin.goto(first.activationUrl);
     await admin.locator('#password').fill(password);
     await admin.locator('#confirm-password').fill(password);
+    await admin.locator('#accept-terms').check();
     await admin.getByRole('button', { name: /activar cuenta|activate account/i }).click();
     await admin.getByRole('button', { name: /entrar a mi comunidad|enter my community/i }).click();
     await expect(admin).toHaveURL(/\/admin$/);

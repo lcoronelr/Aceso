@@ -375,19 +375,35 @@ a deliberate decision, not an oversight. The reasoning:
 Registration atomically creates one `ConsentRecord`
 (`consentType: DATA_PROCESSING`) per successful registration, capturing
 `policyVersion` (a versioned identifier for the specific consent text
-shown, currently the placeholder `phase5-placeholder-v1`),
-`acceptedAt`, and the request's `ipAddress`/`userAgent`. The request
-body's `consentAccepted` field is `z.literal(true)` — omitting it or
-sending `false` both fail validation, so consent can never be implied
-by a missing field or a client default.
+shown, `VISITOR_PRIVACY_NOTICE_VERSION` in
+`packages/validation/src/legal.ts`), `acceptedAt`, and the request's
+`ipAddress`/`userAgent`. The request body's `consentAccepted` field is
+`z.literal(true)` — omitting it or sending `false` both fail
+validation, so consent can never be implied by a missing field or a
+client default. Decreto 36-2012 Art. 11 puts the burden of proving
+consent on the data controller, which is why each row is versioned.
 
-**A checkbox is not, by itself, legal compliance.** The consent copy
-shipped in Phase 5 is placeholder text pending local legal/privacy
-review before any production launch — see
-[Privacy and retention](#privacy-and-retention) and product.md. When
-real, reviewed copy ships, `CONSENT_POLICY_VERSION` must be bumped so
-historical `ConsentRecord` rows remain an accurate record of which text
-a given visitor actually saw.
+The registration form shows a summary of the privacy notice before the
+checkbox, covering each item Ley 787 Art. 7 requires: who is responsible
+(the community, with Acceso as processor), purpose, who sees the data,
+which fields are required and the consequence of refusing, retention,
+hosting outside Nicaragua, and how to exercise access/correction/deletion
+rights (the community's `contactEmail`/`contactPhone`, returned by the
+public token-resolve endpoint for this purpose). The full notice is the
+public page `/privacidad`; staff and residents accept the terms at
+`/terminos` plus that notice at account activation (`acceptTerms:
+z.literal(true)` on `POST /auth/activate`, recorded as
+`termsVersion` in the `USER_ACTIVATED` audit event's metadata).
+
+**This text has not yet been reviewed by a Nicaraguan lawyer.** It is
+drafted against Ley 787 and Decreto 36-2012, but review is still required
+before production launch. The operator's legal name, address and contact
+in `apps/web/src/legal/operator.ts` are placeholders to fill in. The
+notice promises deletion 90 days after a pass expires, but no automatic
+purge job exists yet; that job must be built before real visitors
+register. Bump both version constants (and the matching `version` in
+`apps/web/src/legal/*.ts`) on any wording change, so historical rows stay
+an accurate record of what each person saw.
 
 ### Registration transaction & concurrency
 
