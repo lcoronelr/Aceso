@@ -142,3 +142,49 @@ export interface MyGateDto {
   code: string;
   name: string;
 }
+
+export type ResidentImportRowError =
+  | 'MISSING_UNIT_CODE'
+  | 'MISSING_UNIT_NAME'
+  | 'MISSING_RESIDENT_NAME'
+  | 'MISSING_RESIDENT_EMAIL'
+  | 'INVALID_EMAIL'
+  | 'INVALID_RELATIONSHIP'
+  | 'FIELD_TOO_LONG'
+  | 'DUPLICATE_ROW'
+  | 'UNIT_INACTIVE'
+  | 'MEMBER_WITH_OTHER_ROLE'
+  | 'MEMBERSHIP_DISABLED'
+  | 'ACCOUNT_PENDING_ELSEWHERE'
+  | 'FAILED';
+
+export interface ResidentImportRowDto {
+  /** 1-based line number in the uploaded file (the header is line 1). */
+  line: number;
+  unitCode: string;
+  unitAction: 'CREATE' | 'EXISTS' | null;
+  /** CREATE: new account; ADD: existing account joins; LINK: existing resident gets this home. */
+  residentAction: 'CREATE' | 'ADD' | 'LINK' | 'ALREADY_LINKED' | null;
+  status: 'OK' | 'UNCHANGED' | 'ERROR';
+  error?: ResidentImportRowError;
+}
+
+export interface ResidentImportResultDto {
+  dryRun: boolean;
+  /** Present when the file itself could not be read (no rows processed). */
+  fileError?: 'MISSING_COLUMNS' | 'NO_ROWS' | 'TOO_MANY_ROWS';
+  totals: {
+    rows: number;
+    unitsCreated: number;
+    residentsCreated: number;
+    residentsAdded: number;
+    linksCreated: number;
+    unchanged: number;
+    errors: number;
+    /** New accounts that need an activation link (emailed or pending). */
+    activationsNeeded: number;
+    activationEmailsSent: number;
+    activationEmailsFailed: number;
+  };
+  rows: ResidentImportRowDto[];
+}

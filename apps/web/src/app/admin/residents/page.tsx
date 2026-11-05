@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button, StatusBadge } from '@acceso/ui';
 import type { ActivationInfoDto, ResidentMembershipDto, UnitDto } from '@acceso/types';
@@ -35,9 +36,17 @@ export default function ResidentsPage() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">{t.residents.title}</h1>
-        <Button type="button" onClick={() => setAddOpen(true)}>
-          {t.residents.addButton}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/residents/import"
+            className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50"
+          >
+            {t.import.openButton}
+          </Link>
+          <Button type="button" onClick={() => setAddOpen(true)}>
+            {t.residents.addButton}
+          </Button>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">

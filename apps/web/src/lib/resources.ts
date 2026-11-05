@@ -671,3 +671,15 @@ export function completePasswordReset(token: string, password: string): Promise<
     body: { token, password },
   });
 }
+
+// ---- Resident CSV import ----
+export function importResidents(
+  organizationId: string,
+  body: { csv: string; dryRun: boolean; sendActivationEmails: boolean },
+) {
+  return apiFetch<import('@acceso/types').ResidentImportResultDto>(
+    `/organizations/${organizationId}/residents/import`,
+    // Applying up to 500 rows (and optional emails) can take a while.
+    { method: 'POST', body, timeoutMs: 120_000 },
+  );
+}
