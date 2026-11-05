@@ -39,6 +39,25 @@
     "goToLoginButton": "Go to login",
     "logout": "Log out"
   },
+  "passwordReset": {
+    "forgotLink": "Forgot your password?",
+    "requestTitle": "Reset password",
+    "requestHelp": "Enter your account email. If an active account uses that email, we'll send a link to create a new password.",
+    "requestButton": "Send link",
+    "requestBusy": "Sending…",
+    "requestSent": "Done. If an active account uses that email, you'll receive a link within a few minutes. It expires in 30 minutes and works once. Check your spam folder too.",
+    "requestAgain": "Use a different email",
+    "notActivatedHint": "Never activated your account? Ask your administration to resend your invitation.",
+    "resetTitle": "Create a new password",
+    "resetHelp": "Saving it signs you out on every device.",
+    "resetButton": "Save password",
+    "resetBusy": "Saving…",
+    "resetSuccess": "Your password was changed and your open sessions were signed out. Sign in with your new password.",
+    "invalidLink": "This link is invalid, already used, or expired. Request a new one.",
+    "requestNewLink": "Request a new link",
+    "loading": "Checking the link…",
+    "backToLogin": "Back to sign in"
+  },
   "shared": {
     "daysOfWeekShort": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
   },
@@ -633,7 +652,8 @@
     "INVITATION_REGISTRATION_INVALID": "This pass is no longer valid.",
     "VISITOR_REGISTRATION_POLICY_VIOLATION": "This registration doesn't meet the community's requirements.",
     "INTERNAL_ERROR": "We couldn't complete the action. Please try again.",
-    "default": "We couldn't complete the action. Please try again."
+    "default": "We couldn't complete the action. Please try again.",
+    "AUTH_PASSWORD_RESET_TOKEN_INVALID": "This password reset link is invalid, already used, or expired."
   },
   "install": {
     "buttonLabel": "Add to home screen",

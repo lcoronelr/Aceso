@@ -163,46 +163,27 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   e2e:
-    name: Frontend E2E (Playwright, chromium)
+    name: Browser E2E (${{ matrix.project }})
     runs-on: ubuntu-latest
     needs: quality
-    # Only the chromium project - mobile-ios/mobile-android are local-only
-    # (see tests/e2e/README.md "Status"): all three share the same demo
-    # accounts, and replaying the suite three times back-to-back trips the
-    # API's real refresh-endpoint rate limit.
-    #
-    # Split across 2 jobs for the same reason: every full-page navigation
-    # fires one silent /auth/refresh bootstrap call, and the suite has
-    # grown past the point where a single worker running all specs
-    # back-to-back stays under that endpoint's real
-    # 30-per-5-minutes-per-IP limit - confirmed directly (a clean run of
-    # the then-14-test suite logged 32 refresh calls) and reproduced here
-    # in CI (onboarding.spec.ts's two tests failing with the exact symptom
-    # of a 429 on /auth/refresh part-way through).
-    #
-    # Deliberately an explicit file-group matrix, NOT `--shard=N/2`:
-    # Playwright's built-in sharding splits by whole *files* (never a
-    # single-worker file's tests across shards), greedily in file-listing
-    # order - for this suite's file sizes (3/4/2/8 tests) that produced a
-    # badly unbalanced 9-tests/5-tests split with onboarding.spec.ts
-    # landing right back in the heavier group, reproducing the exact
-    # failure this split exists to avoid. Grouping explicitly guarantees
-    # onboarding.spec.ts's two login-heavy tests are isolated - verified
-    # directly: onboarding.spec.ts alone logs 13 refresh calls; the other
-    # three files together log 24 (usability.spec.ts is almost entirely
-    # page.route-mocked and contributes ~0) - both comfortably under 30.
-    # Rebalance these groups (or add a third) if the suite keeps growing;
-    # re-verify with the refresh-call-counting method in
-    # tests/e2e/README.md rather than assuming `--shard` did the right
-    # thing.
+    timeout-minutes: 30
+    # One job per Playwright project, each with its own fresh service
+    # containers. Each project also has its own fixture community
+    # (packages/database/prisma/e2e-fixtures.ts), so they would not
+    # interfere even on shared infrastructure. Runs the same one-command
+    # workflow developers use locally — scripts/verify-e2e.sh: recreate
+    # the e2e database, production build, migrate, seed, start both apps,
+    # wait for readiness, test, clean up. See tests/e2e/README.md.
     strategy:
       fail-fast: false
       matrix:
-        group:
-          - name: onboarding
-            specs: tests/e2e/onboarding.spec.ts
-          - name: rest
-            specs: tests/e2e/gaps.spec.ts tests/e2e/invitations.spec.ts tests/e2e/usability.spec.ts
+        include:
+          - project: chromium
+            browser: chromium
+          - project: mobile-android
+            browser: chromium
+          - project: mobile-ios
+            browser: webkit
     services:
       postgres:
         image: postgres:16-alpine
@@ -226,6 +207,9 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://acceso:acceso_ci@localhost:5432/acceso_e2e
+      E2E_REDIS_URL: redis://localhost:6379
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -244,72 +228,23 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma client
-        run: pnpm --filter @acceso/database db:generate
+      - name: Ensure psql is available
+        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
 
-      # `pnpm --filter <pkg> build` runs only that package's own build
-      # script, with no awareness of workspace dependencies - unlike
-      # `pnpm build` (= `turbo run build`), which follows turbo.json's
-      # `dependsOn: ["^build"]` and builds @acceso/security etc. first.
-      # `db:seed` runs via tsx, which resolves workspace deps at runtime
-      # through their compiled dist/ (package.json "main"), not source -
-      # so seeding before this step fails with a missing-module error the
-      # moment the seed script imports @acceso/security. Must run before
-      # migrate/seed, not after.
-      - name: Build API and web (and their workspace dependencies)
-        run: pnpm build
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
 
-      - name: Run database migrations
-        run: pnpm db:migrate
+      - name: Run e2e (${{ matrix.project }})
+        run: pnpm verify:e2e --project=${{ matrix.project }}
 
-      - name: Seed demo data
-        run: pnpm db:seed
-
-      # `output: 'standalone'` traces only the files server.js actually
-      # imports - static assets and public/ are deliberately excluded and
-      # must be copied alongside it, same as
-      # infrastructure/docker/web.Dockerfile does for the real image.
-      - name: Assemble standalone web output
-        run: |
-          cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
-          cp -r apps/web/public apps/web/.next/standalone/apps/web/public
-
-      - name: Start API
-        run: nohup node apps/api/dist/main.js > /tmp/api.log 2>&1 &
-
-      - name: Start web
-        run: nohup node apps/web/.next/standalone/apps/web/server.js > /tmp/web.log 2>&1 &
-        env:
-          PORT: '3000'
-
-      - name: Wait for API and web to become ready
-        run: |
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:4000/health && api_ready=1 && break
-            sleep 1
-          done
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:3000/ > /dev/null && web_ready=1 && break
-            sleep 1
-          done
-          if [ -z "$api_ready" ] || [ -z "$web_ready" ]; then
-            echo "--- api.log ---"; cat /tmp/api.log
-            echo "--- web.log ---"; cat /tmp/web.log
-            exit 1
-          fi
-
-      - name: Install Playwright chromium browser
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run e2e tests (chromium)
-        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --project=chromium ${{ matrix.group.specs }}
-
-      - name: Upload Playwright traces on failure
+      - name: Upload Playwright traces and server logs on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-traces-${{ matrix.group.name }}
-          path: test-results/
+          name: playwright-${{ matrix.project }}
+          path: |
+            test-results/
+            e2e-logs/
           retention-days: 7
 
   docker-build:

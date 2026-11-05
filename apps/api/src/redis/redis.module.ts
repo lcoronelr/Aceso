@@ -2,8 +2,10 @@ import { Global, Inject, Module, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 import { ENV } from '../config/env.module.js';
 import type { Env } from '@acceso/config';
+import { REDIS_CLIENT } from './redis.constants.js';
+import { RateLimiterService } from './rate-limiter.service.js';
 
-export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
+export { REDIS_CLIENT };
 
 @Global()
 @Module({
@@ -19,8 +21,9 @@ export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
           lazyConnect: false,
         }),
     },
+    RateLimiterService,
   ],
-  exports: [REDIS_CLIENT],
+  exports: [REDIS_CLIENT, RateLimiterService],
 })
 export class RedisModule implements OnModuleDestroy {
   constructor(@Inject(REDIS_CLIENT) private readonly client: Redis) {}

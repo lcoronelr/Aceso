@@ -1,11 +1,12 @@
 import 'reflect-metadata';
-import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { loadEnv } from '@acceso/config';
 import { AppModule } from './app.module.js';
 import { JsonLogger } from './common/logging/json-logger.js';
 import { getAllowedOrigins } from './common/allowed-origins.js';
+import { configureHttpApp } from './http-setup.js';
 
 async function bootstrap(): Promise<void> {
   // Validated first, outside Nest's DI, so a misconfigured environment
@@ -13,15 +14,11 @@ async function bootstrap(): Promise<void> {
   // trace from whichever provider first touched process.env.
   const env = loadEnv();
 
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new JsonLogger(env.LOG_LEVEL),
   });
 
-  // /health and /health/ready stay unversioned/unprefixed — they're infra
-  // liveness/readiness probes, not part of the versioned business API.
-  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
-
-  app.use(cookieParser());
+  configureHttpApp(app, env);
 
   // This API only ever returns JSON (no Swagger UI or other HTML is
   // served — see docs/api.md), so helmet's default CSP ('default-src

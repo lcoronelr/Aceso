@@ -1,7 +1,10 @@
-// Alternative CI/CD reference implementation for teams running Jenkins.
-// GitHub Actions (.github/workflows/ci.yml) is the default pipeline; the
-// two are not required to run simultaneously. No credentials live in this
-// file — everything sensitive comes from Jenkins credential management.
+// OPTIONAL reference pipeline for teams that run Jenkins. The primary,
+// documented pipeline is GitHub Actions (.github/workflows/ci.yml); keep
+// the verification stages below in parity with it. Deployment is NOT done
+// here: Railway deploys from `main` (docs/staging-setup.md,
+// docs/deployment.md), so the stages after "Docker Build" are
+// placeholders only. No credentials live in this file — everything
+// sensitive comes from Jenkins credential management.
 pipeline {
     agent any
 
@@ -14,11 +17,22 @@ pipeline {
     environment {
         NODE_VERSION = '22'
         PNPM_VERSION = '9.15.0'
-        DATABASE_URL = 'postgresql://acceso:acceso_ci@localhost:5432/acceso'
-        REDIS_URL    = 'redis://localhost:6379'
-        API_PORT     = '4000'
-        APP_URL      = 'http://localhost:3000'
-        API_URL      = 'http://localhost:4000'
+        // Same layout as ci.yml: a migration-validation database, a SEPARATE
+        // database the integration tests truncate, and an e2e database that
+        // scripts/verify-e2e.sh drops and recreates. Provide Postgres/Redis
+        // as agent sidecars or ephemeral containers; never a shared instance.
+        DATABASE_URL      = 'postgresql://acceso:acceso_ci@localhost:5432/acceso'
+        TEST_DATABASE_URL = 'postgresql://acceso:acceso_ci@localhost:5432/acceso_test'
+        E2E_DATABASE_URL  = 'postgresql://acceso:acceso_ci@localhost:5432/acceso_e2e'
+        REDIS_URL         = 'redis://localhost:6379'
+        E2E_REDIS_URL     = 'redis://localhost:6379/14'
+        API_PORT          = '4000'
+        APP_URL           = 'http://localhost:3000'
+        API_URL           = 'http://localhost:4000'
+        NEXT_PUBLIC_API_URL = 'http://localhost:4000'
+        // CI-only values (not real secrets), same as ci.yml.
+        SESSION_SECRET       = 'ci-only-session-secret-not-a-real-credential-000000'
+        IDENTITY_HASH_SECRET = 'ci-only-identity-hash-secret-not-a-real-credential-000000'
     }
 
     stages {
@@ -34,6 +48,7 @@ pipeline {
                     corepack enable
                     corepack prepare pnpm@${PNPM_VERSION} --activate
                     pnpm install --frozen-lockfile
+                    pnpm --filter @acceso/database db:generate
                 '''
             }
         }
@@ -56,7 +71,9 @@ pipeline {
             // Provide them as Jenkins service containers/sidecars, or point
             // at ephemeral instances managed by your Jenkins agent image.
             steps {
-                sh 'pnpm --filter @acceso/database db:migrate'
+                sh 'pnpm --filter @acceso/database db:validate'
+                sh 'pnpm db:migrate'
+                sh 'pnpm db:migrate:test'
                 sh 'pnpm test'
                 sh 'pnpm test:integration'
             }
@@ -76,6 +93,14 @@ pipeline {
             }
         }
 
+        stage('E2E') {
+            // Needs psql and Playwright browsers on the agent
+            // (`pnpm exec playwright install --with-deps chromium webkit`).
+            steps {
+                sh 'pnpm verify:e2e'
+            }
+        }
+
         stage('Docker Build') {
             steps {
                 sh 'docker build -f infrastructure/docker/api.Dockerfile -t acceso-api:${GIT_COMMIT} .'
@@ -86,16 +111,14 @@ pipeline {
         stage('Deploy Staging') {
             when { branch 'main' }
             steps {
-                echo 'Push acceso-api/acceso-web images to the registry and deploy to STAGING.'
-                echo 'Not implemented in Phase 1 — no staging infrastructure exists yet (see docs/deployment.md).'
+                echo 'Not used: Railway deploys main itself (docs/staging-setup.md).'
             }
         }
 
         stage('Smoke Test') {
             when { branch 'main' }
             steps {
-                echo 'Run health/readiness checks and critical E2E tests against STAGING.'
-                echo 'Not implemented in Phase 1 (see docs/deployment.md).'
+                echo 'Not implemented: check /health/ready on the Railway deployment (docs/deployment.md).'
             }
         }
 
@@ -111,16 +134,14 @@ pipeline {
         stage('Deploy Production') {
             when { branch 'main' }
             steps {
-                echo 'Deploy the exact image already validated in STAGING — never rebuild for production.'
-                echo 'Not implemented in Phase 1 (see docs/deployment.md).'
+                echo 'Not implemented: production promotion is a Railway operation (docs/deployment.md).'
             }
         }
 
         stage('Smoke Test Production') {
             when { branch 'main' }
             steps {
-                echo 'Run health/readiness checks against PRODUCTION and monitor for errors.'
-                echo 'Not implemented in Phase 1 (see docs/deployment.md).'
+                echo 'Not implemented (see docs/deployment.md).'
             }
         }
     }

@@ -69,7 +69,53 @@ const envSchema = z.object({
   // domain). Optional: the common single-frontend topology needs nothing
   // here. Never a wildcard — see apps/api/src/main.ts CORS setup.
   ADDITIONAL_CORS_ORIGINS: z.string().optional(),
+
+  // Which proxies in front of the API may set X-Forwarded-For, so
+  // request.ip (rate limits, audit IPs) is the real client rather than
+  // the proxy. Unset = trust none (the socket address is the client). A
+  // hop count ("1" for Railway, whose edge proxy sets X-Forwarded-For) or
+  // a comma-separated list of proxy addresses/CIDRs/Express presets
+  // (loopback, linklocal, uniquelocal). "true" is rejected: it trusts the
+  // client-supplied leftmost address. See docs/deployment.md "Client IP
+  // behind a proxy."
+  TRUST_PROXY: z.string().optional(),
+
+  // Alternative to TRUST_PROXY for platforms that document a single
+  // client-IP header their edge sets on every request — Railway documents
+  // X-Real-IP (set CLIENT_IP_HEADER=x-real-ip). Only safe when every
+  // public route to the API passes through that edge, which overwrites any
+  // client-supplied value. Takes precedence over TRUST_PROXY.
+  CLIENT_IP_HEADER: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9-]+$/, 'Use a single header name, e.g. x-real-ip.')
+      .optional(),
+  ),
 });
+
+const TRUST_PROXY_PRESETS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+/** Converts TRUST_PROXY to Express's `trust proxy` setting, or throws if unsafe. */
+export function parseTrustProxy(value: string | undefined): false | number | string[] {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed === 'false' || trimmed === '0') return false;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  if (trimmed === 'true' || trimmed === '*') {
+    throw new Error(
+      'TRUST_PROXY=true trusts any client-supplied X-Forwarded-For; set a hop count (e.g. 1) or proxy addresses.',
+    );
+  }
+  const entries = trimmed.split(',').map((entry) => entry.trim());
+  for (const entry of entries) {
+    if (!TRUST_PROXY_PRESETS.has(entry) && !/^[0-9a-fA-F.:]+(\/\d{1,3})?$/.test(entry)) {
+      throw new Error(`TRUST_PROXY entry "${entry}" is not an IP address, CIDR, or preset.`);
+    }
+  }
+  return entries;
+}
 
 /**
  * Checks that only matter in production/staging — a missing check here
@@ -81,6 +127,16 @@ const envSchema = z.object({
  * stays readable per-field first, environment-appropriateness second.
  */
 function checkProductionSafety(data: z.infer<typeof envSchema>, ctx: z.RefinementCtx): void {
+  try {
+    parseTrustProxy(data.TRUST_PROXY);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['TRUST_PROXY'],
+      message: (error as Error).message,
+    });
+  }
+
   const deployed = data.NODE_ENV === 'production' || data.NODE_ENV === 'staging';
   if (deployed && data.EMAIL_PROVIDER !== 'resend')
     ctx.addIssue({

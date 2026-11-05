@@ -284,8 +284,26 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.forgot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: #0066cc;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.forgot:hover {
+  text-decoration: underline;
+}
+.forgot:focus-visible {
+  outline: 2px solid #0066cc;
+  outline-offset: 2px;
+}
 .help {
-  margin-top: 24px;
+  margin-top: 16px;
   border-top: 1px solid #eef0f3;
   padding-top: 12px;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, ChevronDown, Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import styles from './login.module.css';
@@ -163,6 +164,9 @@ export default function LoginPage() {
               {!submitting && <ArrowRight size={18} aria-hidden="true" />}
             </button>
           </form>
+          <Link href="/forgot-password" className={styles.forgot}>
+            {dictionary.passwordReset.forgotLink}
+          </Link>
           <details className={styles.help}>
             <summary>
               {dictionary.auth.loginHelpTitle}

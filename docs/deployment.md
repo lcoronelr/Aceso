@@ -51,41 +51,86 @@ GitHub Actions (`.github/workflows/ci.yml`) is the default pipeline.
 `Jenkinsfile` is an equivalent alternative implementation for teams running
 Jenkins; the two are not required to run simultaneously.
 
-### Current CI implementation status (as of Phase 7)
+### Current CI implementation status
 
-`.github/workflows/ci.yml` runs three jobs on every PR and on `main`:
+GitHub Actions (`.github/workflows/ci.yml`) is the primary pipeline. It
+runs on every PR and on `main`:
 
-- **quality** — install (frozen lockfile), format check, lint, typecheck,
-  `prisma validate`, two real migration runs (dev + test databases against
-  ephemeral GitHub Actions Postgres/Redis services), unit tests,
-  integration tests, and build (web + API).
-- **security** — `pnpm audit --audit-level=high` and a `gitleaks` secret
-  scan.
-- **docker-build** — builds both `infrastructure/docker/api.Dockerfile`
-  and `web.Dockerfile` via Buildx as a validation step (`push: false`) —
-  proves the images build, does not publish them anywhere.
+- **quality** — install (frozen lockfile), Prisma client generation,
+  format check, lint, typecheck, `prisma validate`, migrations against a
+  migration-validation database and a separate integration-test database,
+  unit tests, integration tests (Redis logical DB 15, never the dev
+  keyspace), and production build.
+- **security** — `pnpm audit --audit-level=high` and a `gitleaks` scan.
+- **e2e** — one job per Playwright project (desktop Chromium, Android-
+  shaped Chromium, iPhone-shaped WebKit), each running
+  `pnpm verify:e2e --project=<name>` on fresh service containers against
+  production builds. See tests/e2e/README.md.
+- **docker-build** — builds both Dockerfiles via Buildx (`push: false`),
+  validation only.
 
-What is genuinely still not implemented, of Section "CI/CD pipeline
-(target)" above from "Push to container registry" onward: a container
-registry push step, migration/health/smoke checks run automatically
-against staging, and the production manual-approval gate and production
-environment itself — none of that exists.
+`Jenkinsfile` is an optional reference with the same verification stages;
+its deploy stages are placeholders, because deployment happens on Railway.
 
-Staging itself, however, is live: Railway is the selected provider (see
-"Staging deployment preparation" below and
-[staging-setup.md](./staging-setup.md) for the concrete setup), and it
-auto-deploys straight from a `git push` to `main` using its own
-git-integrated build, entirely bypassing the registry-push pipeline
-described above — `ci.yml`'s `docker-build` job and Railway's deploy are
-two separate, uncoordinated build paths today, not one pipeline handing
-off to the other. There is no automated migration/health/smoke check
-gating a Railway deploy; `pnpm db:migrate` against the staging database
-is still a manual step (see staging-setup.md step 5). Playwright end-to-end tests exist
-(`tests/e2e/`) and are stable in repeated local runs but are **not** wired
-into `ci.yml` — see `tests/e2e/playwright.config.ts`'s own doc comment for
-why (multi-service CI orchestration — Postgres, Redis, migrate, seed,
-start both apps, wait for readiness — needs its own hardening pass before
-it belongs in a required gate).
+**Deployment today is Railway** (see [staging-setup.md](./staging-setup.md)):
+it builds `infrastructure/docker/{api,web}.Dockerfile` itself and deploys on
+every push to `main`. That build is independent of CI unless the
+**Wait for CI** flag is enabled in each Railway service's settings
+([Railway docs](https://docs.railway.com/deployments/github-autodeploys)):
+deployments then wait for the GitHub Actions run on that commit and are
+skipped if it fails. `ci.yml` already meets its requirement (a workflow
+that runs on push to `main`). **Recommended for the API and web services**;
+it is a dashboard setting, so confirm it there — this repository cannot
+see it.
+
+Migrations are applied separately (staging-setup.md step 5). Railway's docs
+recommend a **pre-deploy command** rather than relying on CI for steps that
+must run before every deploy; for this repo that would be
+`pnpm --filter @acceso/database db:migrate` on the API service. Only
+adopt it while every migration stays backward compatible with the
+previous release (see "Migrations" and "Rollback").
+
+### Builds and NODE_ENV
+
+`apps/web`'s `build` script pins `NODE_ENV=production`. Without that, a
+build run from a shell that exported the development `.env`
+(`NODE_ENV=development`) silently produced a production bundle whose CSP
+allowed `'unsafe-eval'` (verified: `script-src` in
+`.next/routes-manifest.json`). Runtime `NODE_ENV` is set by the Dockerfiles
+(`production`); the API accepts `development | test | staging |
+production` and applies the https/secret/email checks to the last two.
+`scripts/verify-e2e.sh` runs the API with `NODE_ENV=test` because those
+checks require https, which a local browser run cannot provide.
+
+### Client IP behind a proxy
+
+Rate limits and audit IPs use `request.ip`. Behind a hosting proxy that
+is the proxy's address unless configured, which would put every user in
+one bucket per limit. Two settings (API service only; validated at boot):
+
+- **`CLIENT_IP_HEADER`** — use one header the platform's edge sets on
+  every request. **Railway: set `CLIENT_IP_HEADER=x-real-ip`.** Railway's
+  public-networking docs list `X-Real-IP` as "the client's remote IP";
+  they do not document `X-Forwarded-For` ordering. This is correct for
+  both topologies: browser → web (Next.js proxy forwards the original
+  headers over private networking) → API, and browser → API's public
+  domain. It relies on every public route to the API passing through
+  Railway's edge (true unless you add another public entry point); a
+  value that is not an IP address is ignored.
+- **`TRUST_PROXY`** — Express's standard `X-Forwarded-For` handling, for
+  other hosts: a hop count or proxy addresses/CIDRs. `true` is refused at
+  boot (it trusts the client-supplied leftmost entry).
+
+Neither set (the default) means the socket address is the client — right
+for local development.
+
+**Verify after deploying** (no credentials needed beyond your own login):
+sign in once from Wi-Fi and once from a phone on mobile data, then open
+`/admin/audit` (or query `audit_events`) and confirm the two
+`LOGIN_SUCCESS` rows show your two real public IPs, not one private
+`10.x`/`100.64.x` address. If a CDN (e.g. Cloudflare/Fastly) is put in
+front of Railway, re-check: Railway staff have reported `X-Real-IP` then
+showing the CDN edge.
 
 ## Secrets
 

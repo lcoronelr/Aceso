@@ -75,7 +75,11 @@ reach the same end state for a first pilot deploy.
    API_URL=https://<this service's own domain from step 3.3 above>
    SESSION_SECRET=<output of: openssl rand -base64 32>
    IDENTITY_HASH_SECRET=<output of: openssl rand -base64 32>
+   CLIENT_IP_HEADER=x-real-ip
    ```
+   `CLIENT_IP_HEADER` makes rate limits and audit IPs use each visitor's real address instead
+   of Railway's proxy (see docs/deployment.md "Client IP behind a proxy", including how to
+   verify it). **Existing deployments: add this variable to the API service and redeploy.**
    `OBJECT_STORAGE_*` and `EMAIL_PROVIDER`/`EMAIL_FROM` are optional (see `.env.example`) — leave
    unset; the document-photo-upload and real-email-sending features aren't built yet, so nothing
    depends on them.

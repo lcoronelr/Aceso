@@ -1,19 +1,24 @@
-import cookieParser from 'cookie-parser';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
+import { loadEnv, type Env } from '@acceso/config';
 import { AppModule } from '../../src/app.module.js';
+import { ENV } from '../../src/config/env.module.js';
+import { configureHttpApp } from '../../src/http-setup.js';
 
 /**
  * Builds a fully-wired Nest application for integration/E2E tests,
- * mirroring the production bootstrap in src/main.ts (global prefix,
- * cookie parsing) so route paths and cookie behavior match reality.
+ * sharing the production HTTP setup (global prefix, cookie parsing,
+ * trust proxy) so route paths, cookies, and client IPs match reality.
  */
-export async function createTestApp(): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+export async function createTestApp(envOverrides: Partial<Env> = {}): Promise<INestApplication> {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(ENV)
+    .useValue({ ...loadEnv(), ...envOverrides })
+    .compile();
 
-  const app = moduleRef.createNestApplication();
-  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
-  app.use(cookieParser());
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  configureHttpApp(app, app.get<Env>(ENV));
   await app.init();
 
   return app;

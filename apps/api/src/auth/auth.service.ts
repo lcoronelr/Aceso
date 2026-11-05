@@ -13,9 +13,11 @@ import type { Env } from '@acceso/config';
 import { ENV } from '../config/env.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { RateLimiterService } from '../redis/rate-limiter.service.js';
 import {
   AccountDisabledException,
   ActivationTokenInvalidException,
+  AuthRateLimitedException,
   InvalidCredentialsException,
   RefreshTokenInvalidException,
   RefreshTokenReuseException,
@@ -23,6 +25,21 @@ import {
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Refresh is called on every full page load, so many legitimate users
+ * behind one NAT/carrier-grade-NAT address must never share a small
+ * bucket. Valid refreshes are bounded per server-side session id (never
+ * a caller-chosen value); presented-but-invalid tokens per IP; and every
+ * request by a coarse per-IP flood ceiling (RateLimitGuard on the route).
+ * A request with no refresh cookie costs no lookup and only counts toward
+ * the ceiling. See docs/security.md "Refresh rate limiting."
+ */
+export const REFRESH_LIMITS = {
+  perIp: { limit: 600, windowSeconds: 300 },
+  perSession: { limit: 30, windowSeconds: 300 },
+  invalidPerIp: { limit: 30, windowSeconds: 300 },
+} as const;
 
 export interface RequestContext {
   ipAddress?: string | null;
@@ -44,6 +61,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     @Inject(ENV) private readonly env: Env,
     private readonly audit: AuditService,
+    private readonly limiter: RateLimiterService,
   ) {}
 
   async login(
@@ -125,7 +143,20 @@ export class AuthService {
       existing.session.revokedAt !== null ||
       existing.expiresAt.getTime() < Date.now()
     ) {
+      await this.countInvalidRefresh(context);
       throw new RefreshTokenInvalidException();
+    }
+
+    // Checked before the claim below, so a rate-limited request never
+    // rotates (and thereby burns) the token: the same cookie keeps working
+    // once the window resets.
+    const sessionLimit = await this.limiter.consume(
+      `ratelimit:refresh-session:${existing.sessionId}`,
+      REFRESH_LIMITS.perSession.limit,
+      REFRESH_LIMITS.perSession.windowSeconds,
+    );
+    if (!sessionLimit.allowed) {
+      throw new AuthRateLimitedException(sessionLimit.retryAfterSeconds);
     }
 
     // Atomic claim: succeeds only if this exact token had not already been
@@ -149,6 +180,7 @@ export class AuthService {
         ipAddress: context.ipAddress,
         requestId: context.requestId,
       });
+      await this.countInvalidRefresh(context);
       throw new RefreshTokenReuseException();
     }
 
@@ -380,6 +412,18 @@ export class AuthService {
       refreshTokenExpiresAt: expiresAt,
       sessionId: session.id,
     };
+  }
+
+  /** Past the limit, an invalid token gets 429 instead of 401. */
+  private async countInvalidRefresh(context: RequestContext): Promise<void> {
+    const result = await this.limiter.consume(
+      `ratelimit:refresh-invalid:${context.ipAddress ?? 'unknown'}`,
+      REFRESH_LIMITS.invalidPerIp.limit,
+      REFRESH_LIMITS.invalidPerIp.windowSeconds,
+    );
+    if (!result.allowed) {
+      throw new AuthRateLimitedException(result.retryAfterSeconds);
+    }
   }
 
   private async revokeSession(sessionId: string): Promise<void> {

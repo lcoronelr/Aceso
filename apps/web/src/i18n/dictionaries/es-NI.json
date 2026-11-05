@@ -39,6 +39,25 @@
     "goToLoginButton": "Ir a iniciar sesión",
     "logout": "Cerrar sesión"
   },
+  "passwordReset": {
+    "forgotLink": "¿Olvidaste tu contraseña?",
+    "requestTitle": "Restablecer contraseña",
+    "requestHelp": "Escribí el correo de tu cuenta. Si existe una cuenta activa con ese correo, te enviaremos un enlace para crear una contraseña nueva.",
+    "requestButton": "Enviar enlace",
+    "requestBusy": "Enviando…",
+    "requestSent": "Listo. Si existe una cuenta activa con ese correo, en unos minutos recibirás un enlace. Vence en 30 minutos y se puede usar una sola vez. Revisá también la carpeta de spam.",
+    "requestAgain": "Usar otro correo",
+    "notActivatedHint": "¿Nunca activaste tu cuenta? Pedile a tu administración que te reenvíe la invitación.",
+    "resetTitle": "Crear una contraseña nueva",
+    "resetHelp": "Al guardarla se cerrará tu sesión en todos los dispositivos.",
+    "resetButton": "Guardar contraseña",
+    "resetBusy": "Guardando…",
+    "resetSuccess": "Tu contraseña fue cambiada y se cerraron tus sesiones abiertas. Iniciá sesión con la contraseña nueva.",
+    "invalidLink": "Este enlace no es válido, ya se usó o venció. Pedí uno nuevo.",
+    "requestNewLink": "Pedir un enlace nuevo",
+    "loading": "Revisando el enlace…",
+    "backToLogin": "Volver a iniciar sesión"
+  },
   "shared": {
     "daysOfWeekShort": ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
   },
@@ -633,7 +652,8 @@
     "INVITATION_REGISTRATION_INVALID": "Este pase ya no es válido.",
     "VISITOR_REGISTRATION_POLICY_VIOLATION": "El registro no cumple con los requisitos de la comunidad.",
     "INTERNAL_ERROR": "No pudimos completar la acción. Intentá de nuevo.",
-    "default": "No pudimos completar la acción. Intentá de nuevo."
+    "default": "No pudimos completar la acción. Intentá de nuevo.",
+    "AUTH_PASSWORD_RESET_TOKEN_INVALID": "Este enlace para restablecer la contraseña no es válido, ya se usó o venció."
   },
   "install": {
     "buttonLabel": "Agregar a pantalla de inicio",

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, beforeEach } from 'vitest';
-import { loadEnv, resetEnvCache } from '../env.js';
+import { loadEnv, parseTrustProxy, resetEnvCache } from '../env.js';
 
 /**
  * Derives a fixture value that reads as high-entropy (so it exercises
@@ -126,5 +126,65 @@ describe('loadEnv', () => {
     it('allows weak secrets and http URLs in development', () => {
       expect(() => loadEnv(validEnv as NodeJS.ProcessEnv)).not.toThrow();
     });
+  });
+});
+
+describe('parseTrustProxy', () => {
+  beforeEach(() => {
+    resetEnvCache();
+  });
+
+  it('trusts no proxy when unset or explicitly disabled', () => {
+    expect(parseTrustProxy(undefined)).toBe(false);
+    expect(parseTrustProxy('')).toBe(false);
+    expect(parseTrustProxy('false')).toBe(false);
+    expect(parseTrustProxy('0')).toBe(false);
+  });
+
+  it('accepts a hop count and address/CIDR/preset lists', () => {
+    expect(parseTrustProxy('1')).toBe(1);
+    expect(parseTrustProxy('loopback, 10.0.0.0/8, fd00::/8')).toEqual([
+      'loopback',
+      '10.0.0.0/8',
+      'fd00::/8',
+    ]);
+  });
+
+  it('rejects trusting every hop, which lets clients choose their own IP', () => {
+    expect(() => parseTrustProxy('true')).toThrow(/hop count/);
+    expect(() => parseTrustProxy('*')).toThrow(/hop count/);
+  });
+
+  it('rejects malformed entries at boot via loadEnv', () => {
+    expect(() =>
+      loadEnv({ ...validEnv, TRUST_PROXY: 'my-proxy.internal' } as NodeJS.ProcessEnv),
+    ).toThrow(/TRUST_PROXY/);
+    resetEnvCache();
+    expect(() => loadEnv({ ...validEnv, TRUST_PROXY: 'true' } as NodeJS.ProcessEnv)).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
+});
+
+describe('CLIENT_IP_HEADER', () => {
+  beforeEach(() => {
+    resetEnvCache();
+  });
+
+  it('treats an empty value (as copied from .env.example) as unset', () => {
+    expect(
+      loadEnv({ ...validEnv, CLIENT_IP_HEADER: '' } as NodeJS.ProcessEnv).CLIENT_IP_HEADER,
+    ).toBe(undefined);
+  });
+
+  it('normalizes a header name and rejects anything else', () => {
+    expect(
+      loadEnv({ ...validEnv, CLIENT_IP_HEADER: ' X-Real-IP ' } as NodeJS.ProcessEnv)
+        .CLIENT_IP_HEADER,
+    ).toBe('x-real-ip');
+    resetEnvCache();
+    expect(() =>
+      loadEnv({ ...validEnv, CLIENT_IP_HEADER: 'x-real-ip, x-forwarded-for' } as NodeJS.ProcessEnv),
+    ).toThrow(/CLIENT_IP_HEADER/);
   });
 });

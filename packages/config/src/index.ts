@@ -1,1 +1,1 @@
-export { loadEnv, resetEnvCache, type Env } from './env.js';
+export { loadEnv, parseTrustProxy, resetEnvCache, type Env } from './env.js';

@@ -1,27 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { fixtureFor, login } from './fixtures';
 
 /**
  * Critical path only (Phase 4): resident login -> create invitation ->
- * share screen -> detail -> revoke -> revoked status. Exercises the demo
- * seed data from `pnpm db:seed` (resident@demo.acceso.local / Casa 34) —
- * run that first against a database the suite is allowed to write to.
+ * share screen -> detail -> revoke -> revoked status. Uses this project's
+ * own fixture community (see fixtures.ts).
  */
-const RESIDENT_EMAIL = 'resident@demo.acceso.local';
-const RESIDENT_PASSWORD = 'DevPassword123!';
 
-test('resident creates, views, and revokes an invitation', async ({ page }) => {
-  await page.goto('/login');
-  // `next dev`'s Turbopack HMR does a couple of extra internal reloads
-  // right after first load - WebKit (mobile-ios project) is slow enough
-  // relative to those that filling the form immediately after goto() can
-  // land on a reload-in-progress and lose the value. Waiting for network
-  // idle first avoids that; harmless on Chromium, which never showed it.
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-
-  await expect(page).toHaveURL(/\/resident$/);
+test('resident creates, views, and revokes an invitation', async ({ page }, testInfo) => {
+  await login(page, fixtureFor(testInfo).residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -65,7 +52,7 @@ test('resident creates, views, and revokes an invitation', async ({ page }) => {
   await expect(page.getByText(/revocada|revoked/i).first()).toBeVisible();
 });
 
-// The seeded demo org's timezone (packages/database/prisma/schema.prisma's
+// The fixture org's timezone (packages/database/prisma/schema.prisma's
 // Organization.timezone default) - the app interprets a submitted
 // validFrom/validUntil wall-clock string in the ORGANIZATION's timezone,
 // not the browser's. Formatting with plain Date.getHours()/getDate() etc.
@@ -105,13 +92,9 @@ function toDateTimeLocal(date: Date, timeZone: string = ORG_TIMEZONE): string {
 test('visitor registers from the invitation link and the resident revokes the resulting pass', async ({
   page,
   browser,
-}) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/resident$/);
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -178,10 +161,6 @@ test('visitor registers from the invitation link and the resident revokes the re
   await visitorContext.close();
 });
 
-const GUARD_EMAIL = 'guard@demo.acceso.local';
-const ADMIN_EMAIL = 'admin@demo.acceso.local';
-const DEMO_PASSWORD = 'DevPassword123!';
-
 /**
  * Phase 6 critical path, updated for the entry-only guard portal: resident
  * creates an invitation -> visitor registers and gets a QR pass -> guard
@@ -200,13 +179,9 @@ const DEMO_PASSWORD = 'DevPassword123!';
 test('guard scans a visitor pass, confirms entry, and it is visible to the guard, resident, and admin', async ({
   page,
   browser,
-}) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/resident$/);
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -256,12 +231,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   // Guard: login redirects straight to /security (no admin/resident membership).
   const guardContext = await browser.newContext();
   const guardPage = await guardContext.newPage();
-  await guardPage.goto('/login');
-  await guardPage.waitForLoadState('networkidle');
-  await guardPage.locator('input[type="email"]').fill(GUARD_EMAIL);
-  await guardPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await guardPage.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(guardPage).toHaveURL(/\/security$/);
+  await login(guardPage, fixture.guardEmail, /\/security$/);
 
   await guardPage
     .getByRole('button', { name: /ingresar código manualmente|enter code manually/i })
@@ -301,12 +271,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   // "currently inside" — see its doc comment).
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
-  await adminPage.goto('/login');
-  await adminPage.waitForLoadState('networkidle');
-  await adminPage.locator('input[type="email"]').fill(ADMIN_EMAIL);
-  await adminPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await adminPage.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(adminPage).toHaveURL(/\/admin$/);
+  await login(adminPage, fixture.adminEmail, /\/admin$/);
   const adminMenu = adminPage.getByRole('button', { name: /^menú$|^menu$/i });
   if (await adminMenu.isVisible()) await adminMenu.click();
   await adminPage.getByRole('link', { name: /historial de acceso|access log/i }).click();
@@ -328,13 +293,10 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
  * value — proving the settings UI round-trips correctly against the real
  * API without needing a fresh fixture per assertion.
  */
-test('admin loads settings, changes a safe policy value, and restores it', async ({ page }) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(ADMIN_EMAIL);
-  await page.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+test('admin loads settings, changes a safe policy value, and restores it', async ({
+  page,
+}, testInfo) => {
+  await login(page, fixtureFor(testInfo).adminEmail, /\/admin$/);
 
   const adminMenu = page.getByRole('button', { name: /^menú$|^menu$/i });
   if (await adminMenu.isVisible()) await adminMenu.click();

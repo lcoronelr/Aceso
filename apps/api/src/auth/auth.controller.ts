@@ -16,9 +16,18 @@ import {
   activateAccountSchema,
   invitationTokenSchema,
   loginRequestSchema,
+  passwordResetCompleteSchema,
+  passwordResetRequestSchema,
+  passwordResetTokenSchema,
   type ActivateAccountRequest,
+  type PasswordResetComplete,
+  type PasswordResetRequest,
 } from '@acceso/validation';
-import type { LoginResponseDto, RefreshResponseDto } from '@acceso/types';
+import type {
+  LoginResponseDto,
+  PasswordResetInspectResponseDto,
+  RefreshResponseDto,
+} from '@acceso/types';
 import type { Env } from '@acceso/config';
 import { ENV } from '../config/env.module.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -30,7 +39,13 @@ import { OriginCheckGuard } from '../common/guards/origin-check.guard.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { RefreshTokenInvalidException } from '../common/exceptions/app-exception.js';
 import type { AuthContext } from './auth-context.js';
-import { ACCESS_TOKEN_TTL_SECONDS, AuthService, type IssuedTokens } from './auth.service.js';
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  AuthService,
+  REFRESH_LIMITS,
+  type IssuedTokens,
+} from './auth.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
@@ -39,6 +54,7 @@ const REFRESH_COOKIE_PATH = '/api/v1/auth';
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
+    private readonly passwordReset: PasswordResetService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -69,7 +85,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard, OriginCheckGuard)
-  @RateLimit({ scope: 'refresh', limit: 30, windowSeconds: 300 })
+  @RateLimit({ scope: 'refresh', ...REFRESH_LIMITS.perIp })
   @RequireTrustedOrigin()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
@@ -106,6 +122,55 @@ export class AuthController {
     @Req() req: Request,
   ): Promise<void> {
     await this.authService.activate(body.token, body.password, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+  }
+
+  /**
+   * 204 for every well-formed email whether or not an account exists — see
+   * PasswordResetService.request. The guard bounds one IP+email pair; the
+   * service also bounds one IP across emails and emails per account.
+   */
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'password-reset-request', limit: 5, windowSeconds: 900 })
+  @Post('password-reset/request')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async requestPasswordReset(
+    @Body(new ZodValidationPipe(passwordResetRequestSchema)) body: PasswordResetRequest,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.passwordReset.request(body.email, {
+      ipAddress: req.ip,
+      userAgent: req.header('user-agent'),
+      requestId: req.id,
+    });
+  }
+
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'password-reset-inspect', limit: 30, windowSeconds: 300 })
+  @Post('password-reset/inspect')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  inspectPasswordReset(
+    @Body(new ZodValidationPipe(passwordResetTokenSchema)) body: { token: string },
+  ): Promise<PasswordResetInspectResponseDto> {
+    return this.passwordReset.inspect(body.token);
+  }
+
+  @Public()
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ scope: 'password-reset-complete', limit: 10, windowSeconds: 300 })
+  @Post('password-reset/complete')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async completePasswordReset(
+    @Body(new ZodValidationPipe(passwordResetCompleteSchema)) body: PasswordResetComplete,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.passwordReset.complete(body.token, body.password, {
       ipAddress: req.ip,
       userAgent: req.header('user-agent'),
       requestId: req.id,

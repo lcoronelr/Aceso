@@ -48,14 +48,31 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs = 20_000) {
   }
 }
 
+export const REFRESH_LOCK_NAME = 'acceso:auth-refresh';
+
+/**
+ * Refresh tokens rotate on every use and a reused one revokes the whole
+ * session, so two tabs refreshing at once with the same cookie (e.g. a
+ * restored browser window) would log the user out. A Web Lock serializes
+ * refreshes across tabs: the waiting tab sends the cookie the first tab's
+ * response just rotated. Without Web Locks (very old browsers) this falls
+ * back to the per-tab deduplication below.
+ */
+function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks ? (locks.request(REFRESH_LOCK_NAME, task) as Promise<T>) : task();
+}
+
 async function refreshAccessToken(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
-        const { response, payload } = await fetchJson(`${API_URL}/api/v1/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-        });
+        const { response, payload } = await withRefreshLock(() =>
+          fetchJson(`${API_URL}/api/v1/auth/refresh`, {
+            method: 'POST',
+            credentials: 'include',
+          }),
+        );
         if (!response.ok) {
           return false;
         }
@@ -126,4 +143,14 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
 /** Attempts to establish a session from the refresh cookie on app load. */
 export async function bootstrapSession(): Promise<boolean> {
   return refreshAccessToken();
+}
+
+/**
+ * Pages a visitor opens without an account (invitation and pass links)
+ * and the public legal pages. They never read the session, so the
+ * AuthProvider defers its refresh call until the user navigates to a
+ * page that does — saving one refresh request per visitor page load.
+ */
+export function isSessionlessPath(pathname: string): boolean {
+  return /^\/(i|p)\/[^/]+\/?$/.test(pathname) || /^\/(privacidad|terminos)\/?$/.test(pathname);
 }

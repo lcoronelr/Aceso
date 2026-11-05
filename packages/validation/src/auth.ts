@@ -8,3 +8,19 @@ export const loginRequestSchema = z.object({
 });
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+// Same bounds as account activation (see activation.ts).
+export const passwordResetRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+});
+
+export const passwordResetTokenSchema = z.object({
+  token: z.string().trim().min(1).max(512),
+});
+
+export const passwordResetCompleteSchema = passwordResetTokenSchema.extend({
+  password: z.string().min(8).max(256),
+});
+
+export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
+export type PasswordResetComplete = z.infer<typeof passwordResetCompleteSchema>;

@@ -651,3 +651,20 @@ export function getEmailStatus() {
     '/platform/organizations/email-status',
   );
 }
+
+// ---- Password recovery ----
+export function requestPasswordReset(email: string): Promise<void> {
+  return apiFetch('/auth/password-reset/request', { method: 'POST', body: { email } });
+}
+export function inspectPasswordReset(token: string) {
+  return apiFetch<import('@acceso/types').PasswordResetInspectResponseDto>(
+    '/auth/password-reset/inspect',
+    { method: 'POST', body: { token } },
+  );
+}
+export function completePasswordReset(token: string, password: string): Promise<void> {
+  return apiFetch('/auth/password-reset/complete', {
+    method: 'POST',
+    body: { token, password },
+  });
+}

@@ -83,14 +83,15 @@ test('a failed confirmation leaves eligibility and retries the original action',
   page,
 }) => {
   const requests: unknown[] = [];
+  let entryServiceHealthy = false;
   await mockSession(page, 'SECURITY_GUARD', async (route, path) => {
     if (!path.endsWith('/entries')) return false;
     requests.push(route.request().postDataJSON());
     await route.fulfill({
-      status: requests.length === 1 ? 503 : 201,
+      status: entryServiceHealthy ? 201 : 503,
       contentType: 'application/json',
       body: JSON.stringify(
-        requests.length === 1
+        !entryServiceHealthy
           ? { error: { code: 'INTERNAL_ERROR', message: 'Unavailable' } }
           : { ...scan, event: { id: 'entry', occurredAt: '2026-09-10T15:00:00Z' } },
       ),
@@ -109,6 +110,7 @@ test('a failed confirmation leaves eligibility and retries the original action',
     page.getByRole('heading', { name: /confirmación pendiente|confirmation pending/i }),
   ).toBeVisible();
   await expect(page.getByText(/pase válido|valid pass/i)).toHaveCount(0);
+  entryServiceHealthy = true;
   await page.getByRole('button', { name: /comprobar resultado|check result/i }).click();
   await expect(page.getByText(/entrada registrada|entry recorded/i)).toBeVisible();
   expect(requests).toHaveLength(2);
@@ -143,15 +145,17 @@ test('mobile navigation remains reachable and the menu restores keyboard focus',
   await expect(menuButton).toBeFocused();
 });
 
+// Error/recovery mocks switch on explicit state the test flips, never on
+// request counts: dev-mode React (StrictMode) and polling may issue extra
+// initial requests, so "the first request" is not a stable fact.
 test('admin refresh failure preserves the last successful dashboard', async ({ page }) => {
-  let loads = 0;
+  let dashboardHealthy = true;
   await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
     if (path !== '/organizations/org/dashboard') return false;
-    loads++;
     await route.fulfill({
-      status: loads === 1 ? 200 : 503,
+      status: dashboardHealthy ? 200 : 503,
       contentType: 'application/json',
-      body: JSON.stringify(loads === 1 ? summary : { error: { code: 'INTERNAL_ERROR' } }),
+      body: JSON.stringify(dashboardHealthy ? summary : { error: { code: 'INTERNAL_ERROR' } }),
     });
     return true;
   });
@@ -160,6 +164,7 @@ test('admin refresh failure preserves the last successful dashboard', async ({ p
     .getByRole('link')
     .filter({ hasText: /entradas (de )?hoy|entries today/i });
   await expect(entriesCard).toContainText('7');
+  dashboardHealthy = false;
   await page.getByRole('button', { name: /^actualizar$|^refresh$/i }).click();
   await expect(
     page.getByText(/última información disponible|last available information/i),
@@ -187,15 +192,14 @@ test('invitation shortcuts use the community time zone and reject an inverted wi
 });
 
 test('a visitor can retry a connection failure and enlarge the recovered QR', async ({ page }) => {
-  let loads = 0;
+  let passServiceHealthy = false;
   await mockSession(page, 'RESIDENT', async (route, path) => {
     if (!path.startsWith('/access-passes/resolve/')) return false;
-    loads++;
     await route.fulfill({
-      status: loads === 1 ? 503 : 200,
+      status: passServiceHealthy ? 200 : 503,
       contentType: 'application/json',
       body: JSON.stringify(
-        loads === 1
+        !passServiceHealthy
           ? { error: { code: 'INTERNAL_ERROR' } }
           : {
               state: 'VALID',
@@ -214,6 +218,7 @@ test('a visitor can retry a connection failure and enlarge the recovered QR', as
   await expect(
     page.getByText(/no pudimos consultar tu pase|unable to check your pass/i),
   ).toBeVisible();
+  passServiceHealthy = true;
   await page.getByRole('button', { name: /reintentar|try again/i }).click();
   await expect(page.getByText('Visita de prueba')).toBeVisible();
   await page.getByRole('button', { name: /ampliar código qr|enlarge qr code/i }).click();
@@ -228,6 +233,7 @@ for (const assignment of ['none', 'default-owner', 'cleared'] as const) {
     page,
   }) => {
     const submissions: Record<string, unknown>[] = [];
+    let residentServiceHealthy = false;
     await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
       if (path === '/organizations/org/units') {
         await route.fulfill({
@@ -241,7 +247,7 @@ for (const assignment of ['none', 'default-owner', 'cleared'] as const) {
       if (path === '/organizations/org/residents') {
         if (route.request().method() === 'POST') {
           submissions.push(route.request().postDataJSON());
-          if (submissions.length === 1) {
+          if (!residentServiceHealthy) {
             await route.fulfill({ status: 503, json: { error: { code: 'SERVICE_UNAVAILABLE' } } });
           } else {
             await route.fulfill({
@@ -273,6 +279,7 @@ for (const assignment of ['none', 'default-owner', 'cleared'] as const) {
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(dialog.locator('#resident-name')).toHaveValue('Residente de prueba');
     await expect(dialog.locator('#resident-email')).toHaveValue('resident@example.test');
+    residentServiceHealthy = true;
     await dialog.getByRole('button', { name: /^agregar$/i }).click();
     await expect(dialog.getByRole('status')).toContainText('dominio verificado');
     await expect(

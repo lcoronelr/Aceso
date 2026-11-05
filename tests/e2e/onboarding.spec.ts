@@ -1,12 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-const password = 'DevPassword123!';
+import { login, PASSWORD as password, SUPERADMIN_EMAIL } from './fixtures';
+
+// The platform superadmin is global; each run creates uniquely named
+// communities, so projects still never touch each other's data.
 async function platform(page: Page) {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type=email]').fill('superadmin@acceso.local');
-  await page.locator('input[type=password]').fill(password);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/platform$/);
+  await login(page, SUPERADMIN_EMAIL, /\/platform$/);
 }
 async function create(page: Page, name: string, email: string, existing = false) {
   await page.goto('/platform');
