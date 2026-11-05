@@ -517,3 +517,61 @@ test('the setup checklist reflects real configuration and links to each screen',
   await page.getByRole('button', { name: /^actualizar$|^refresh$/i }).click();
   await expect(checklist).toHaveCount(0);
 });
+
+const basePreferences = {
+  inAppEnabled: true,
+  visitorRegistered: true,
+  visitorEntered: true,
+  visitorExited: true,
+  whatsappEnabled: false,
+  whatsappPhone: null,
+  whatsappAvailable: false,
+};
+
+test('WhatsApp notices show as unavailable until the deployment configures them', async ({
+  page,
+}) => {
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/notifications/preferences') return false;
+    await route.fulfill({ json: basePreferences });
+    return true;
+  });
+  await page.goto('/resident/notifications');
+  await expect(
+    page.getByText(/todavía no están disponibles|not available in your community/i),
+  ).toBeVisible();
+  await expect(page.locator('#whatsapp-phone')).toHaveCount(0);
+});
+
+test('a resident opts in to WhatsApp only with a number and explicit consent', async ({ page }) => {
+  const patches: unknown[] = [];
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/notifications/preferences') return false;
+    if (route.request().method() === 'PATCH') {
+      patches.push(route.request().postDataJSON());
+      await route.fulfill({
+        json: {
+          ...basePreferences,
+          whatsappAvailable: true,
+          whatsappEnabled: true,
+          whatsappPhone: '+50588881234',
+        },
+      });
+    } else {
+      await route.fulfill({ json: { ...basePreferences, whatsappAvailable: true } });
+    }
+    return true;
+  });
+  await page.goto('/resident/notifications');
+  const enable = page.getByRole('button', {
+    name: /activar avisos por whatsapp|turn on whatsapp/i,
+  });
+  await page.locator('#whatsapp-phone').fill('+505 8888 1234');
+  await expect(enable).toBeDisabled();
+  await page.getByRole('checkbox', { name: /acepto recibir mensajes|i agree to receive/i }).check();
+  await enable.click();
+  await expect(page.getByText(/activado para \+50588881234|on for \+50588881234/i)).toBeVisible();
+  expect(patches).toEqual([
+    { whatsappEnabled: true, whatsappPhone: '+505 8888 1234', whatsappConsent: true },
+  ]);
+});

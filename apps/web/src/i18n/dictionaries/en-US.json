@@ -514,7 +514,16 @@
       "messageVisitorRegistered": "{visitorName} registered to visit {unitLabel}.",
       "messageVisitorEntered": "{visitorName} entered through {gateName} at {time}.",
       "messageVisitorExited": "{visitorName} exited through {gateName} at {time}.",
-      "messageAccessPassRevoked": "{visitorName}'s access pass was revoked."
+      "messageAccessPassRevoked": "{visitorName}'s access pass was revoked.",
+      "whatsappTitle": "Arrival notices by WhatsApp",
+      "whatsappUnavailable": "WhatsApp notices are not available in your community yet. You will still see arrivals here.",
+      "whatsappPhoneLabel": "WhatsApp number (with country code)",
+      "whatsappPhonePlaceholder": "+505 8888 1234",
+      "whatsappConsent": "I agree to receive WhatsApp messages from Acceso notifying me when my visitors arrive. I can turn them off here at any time.",
+      "whatsappEnable": "Turn on WhatsApp notices",
+      "whatsappDisable": "Turn off WhatsApp notices",
+      "whatsappEnabledAs": "On for {phone}.",
+      "whatsappError": "We couldn’t save the change. Check the number and try again."
     }
   },
   "invitationLookup": {

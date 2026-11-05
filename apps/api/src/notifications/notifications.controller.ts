@@ -44,7 +44,7 @@ export class NotificationsController {
 
   @Get('preferences')
   async getPreferences(@CurrentUser() user: AuthContext): Promise<NotificationPreferencesDto> {
-    return this.notificationsService.getPreferences(user.userId);
+    return this.notificationsService.getPreferencesDto(user.userId);
   }
 
   @Patch('preferences')

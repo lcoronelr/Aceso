@@ -44,6 +44,100 @@ function PreferenceToggle({
   );
 }
 
+/**
+ * Opt-in only: enabling needs a number and ticking the consent text, which
+ * names the sender (Meta requires it; the API records when and which
+ * wording). Shown as unavailable until the deployment configures WhatsApp.
+ */
+function WhatsAppPreference({
+  preferences,
+  onSaved,
+}: {
+  preferences: NotificationPreferencesDto;
+  onSaved: (updated: NotificationPreferencesDto) => void;
+}) {
+  const [phone, setPhone] = useState(preferences.whatsappPhone ?? '');
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function save(body: Parameters<typeof updateNotificationPreferences>[0]) {
+    setBusy(true);
+    setError(false);
+    try {
+      onSaved(await updateNotificationPreferences(body));
+      setConsent(false);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium text-slate-700">{t.whatsappTitle}</h3>
+      {!preferences.whatsappAvailable ? (
+        <p className="text-xs leading-5 text-slate-500">{t.whatsappUnavailable}</p>
+      ) : preferences.whatsappEnabled ? (
+        <>
+          <p className="text-sm text-slate-700">
+            {t.whatsappEnabledAs.replace('{phone}', preferences.whatsappPhone ?? '')}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void save({ whatsappEnabled: false })}
+          >
+            {t.whatsappDisable}
+          </Button>
+        </>
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save({ whatsappEnabled: true, whatsappPhone: phone, whatsappConsent: true });
+          }}
+        >
+          <label htmlFor="whatsapp-phone" className="flex flex-col gap-1 text-sm text-slate-700">
+            {t.whatsappPhoneLabel}
+            <input
+              id="whatsapp-phone"
+              type="tel"
+              required
+              autoComplete="tel"
+              placeholder={t.whatsappPhonePlaceholder}
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              className="rounded-control border border-slate-300 bg-white px-3 py-2 text-slate-900"
+            />
+          </label>
+          <label className="flex items-start gap-2 text-xs leading-5 text-slate-600">
+            <input
+              type="checkbox"
+              required
+              checked={consent}
+              onChange={(event) => setConsent(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>{t.whatsappConsent}</span>
+          </label>
+          <Button type="submit" disabled={busy || !consent || !phone.trim()}>
+            {t.whatsappEnable}
+          </Button>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-danger-700">
+          {t.whatsappError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function ResidentNotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationDto[] | null>(null);
   const [error, setError] = useState(false);
@@ -80,7 +174,7 @@ export default function ResidentNotificationsPage() {
     );
   }
 
-  async function savePreference(patch: Partial<NotificationPreferencesDto>) {
+  async function savePreference(patch: Parameters<typeof updateNotificationPreferences>[0]) {
     if (!preferences) return;
     const next = { ...preferences, ...patch };
     setPreferences(next);
@@ -167,6 +261,14 @@ export default function ResidentNotificationsPage() {
               label={t.visitorEnteredLabel}
               checked={preferences.visitorEntered}
               onChange={(value) => void savePreference({ visitorEntered: value })}
+            />
+            <hr className="border-slate-100" />
+            <WhatsAppPreference
+              preferences={preferences}
+              onSaved={(updated) => {
+                setPreferences(updated);
+                setPrefMessage(t.preferencesSaved);
+              }}
             />
           </div>
         </section>

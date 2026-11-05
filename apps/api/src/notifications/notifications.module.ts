@@ -9,6 +9,12 @@ import {
   EMAIL_NOTIFICATION_PROVIDER,
   type EmailNotificationProvider,
 } from './providers/email-notification-provider.interface.js';
+import {
+  WHATSAPP_NOTIFICATION_PROVIDER,
+  type WhatsAppNotificationProvider,
+} from './providers/whatsapp-notification-provider.interface.js';
+import { MetaWhatsAppCloudProvider } from './providers/meta-whatsapp-cloud.provider.js';
+import { NotificationsWorker } from './notifications.worker.js';
 
 /**
  * Exports NotificationsService so other domain modules (visitor
@@ -27,7 +33,24 @@ import {
   controllers: [NotificationsController],
   providers: [
     NotificationsService,
+    NotificationsWorker,
     DevEmailNotificationProvider,
+    {
+      // null (disabled) unless configured; env validation guarantees the
+      // credentials are present when WHATSAPP_PROVIDER=meta.
+      provide: WHATSAPP_NOTIFICATION_PROVIDER,
+      useFactory: (env: Env): WhatsAppNotificationProvider | null =>
+        env.WHATSAPP_PROVIDER === 'meta'
+          ? new MetaWhatsAppCloudProvider({
+              accessToken: env.WHATSAPP_ACCESS_TOKEN!,
+              phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID!,
+              apiVersion: env.WHATSAPP_API_VERSION!,
+              templates: { visitor_entered: env.WHATSAPP_TEMPLATE_VISITOR_ENTERED! },
+              language: env.WHATSAPP_TEMPLATE_LANGUAGE,
+            })
+          : null,
+      inject: [ENV],
+    },
     {
       provide: EMAIL_NOTIFICATION_PROVIDER,
       useFactory: (

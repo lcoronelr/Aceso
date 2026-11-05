@@ -1099,6 +1099,8 @@ model Notification {
   @@index([organizationId])
   @@index([recipientUserId, readAt])
   @@index([recipientUserId, status])
+  /// Retry sweep and retention purge for external channels (WHATSAPP).
+  @@index([channel, status, scheduledAt])
   @@map("notifications")
 }
 
@@ -1119,6 +1121,12 @@ model NotificationPreference {
   visitorRegistered Boolean  @default(true)
   visitorEntered    Boolean  @default(true)
   visitorExited     Boolean  @default(true)
+  /// WhatsApp arrival notices: opt-in only. Enabling records the consent
+  /// time and wording version; disabling stops pending deliveries too.
+  whatsappEnabled       Boolean   @default(false)
+  whatsappPhoneE164     String?
+  whatsappConsentAt     DateTime?
+  whatsappConsentVersion String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

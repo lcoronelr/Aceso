@@ -80,6 +80,24 @@ const envSchema = z.object({
   // behind a proxy."
   TRUST_PROXY: z.string().optional(),
 
+  // Optional WhatsApp arrival notifications through Meta's official
+  // WhatsApp Business Platform Cloud API (never unofficial automation).
+  // Unset = disabled; residents see "not available yet". See
+  // docs/whatsapp-setup.md for the account, template, and consent steps.
+  WHATSAPP_PROVIDER: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.enum(['meta']).optional(),
+  ),
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  // Graph API version, e.g. v23.0. Required (no default) so it is chosen
+  // deliberately against Meta's changelog.
+  WHATSAPP_API_VERSION: z.string().optional(),
+  // Name of the approved utility template for "visitor arrived", with body
+  // parameters {{1}} visitor name, {{2}} gate name, {{3}} time.
+  WHATSAPP_TEMPLATE_VISITOR_ENTERED: z.string().optional(),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('es'),
+
   // Alternative to TRUST_PROXY for platforms that document a single
   // client-IP header their edge sets on every request — Railway documents
   // X-Real-IP (set CLIENT_IP_HEADER=x-real-ip). Only safe when every
@@ -135,6 +153,33 @@ function checkProductionSafety(data: z.infer<typeof envSchema>, ctx: z.Refinemen
       path: ['TRUST_PROXY'],
       message: (error as Error).message,
     });
+  }
+
+  if (data.WHATSAPP_PROVIDER === 'meta') {
+    for (const key of [
+      'WHATSAPP_ACCESS_TOKEN',
+      'WHATSAPP_PHONE_NUMBER_ID',
+      'WHATSAPP_TEMPLATE_VISITOR_ENTERED',
+    ] as const) {
+      if (!data[key]?.trim())
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `Required when WHATSAPP_PROVIDER=meta. See docs/whatsapp-setup.md.`,
+        });
+    }
+    if (!/^v\d+\.\d+$/.test(data.WHATSAPP_API_VERSION ?? ''))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WHATSAPP_API_VERSION'],
+        message: 'Set the Graph API version, e.g. v23.0 (check Meta’s WhatsApp changelog).',
+      });
+    if (data.WHATSAPP_PHONE_NUMBER_ID && !/^\d+$/.test(data.WHATSAPP_PHONE_NUMBER_ID))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WHATSAPP_PHONE_NUMBER_ID'],
+        message: 'Use the numeric phone number ID from WhatsApp Manager, not the phone number.',
+      });
   }
 
   const deployed = data.NODE_ENV === 'production' || data.NODE_ENV === 'staging';

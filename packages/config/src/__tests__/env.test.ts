@@ -188,3 +188,46 @@ describe('CLIENT_IP_HEADER', () => {
     ).toThrow(/CLIENT_IP_HEADER/);
   });
 });
+
+describe('WhatsApp configuration', () => {
+  beforeEach(() => {
+    resetEnvCache();
+  });
+
+  it('is disabled when unset or empty', () => {
+    expect(
+      loadEnv({ ...validEnv, WHATSAPP_PROVIDER: '' } as NodeJS.ProcessEnv).WHATSAPP_PROVIDER,
+    ).toBe(undefined);
+  });
+
+  it('requires credentials, template, and an explicit API version for the Meta provider', () => {
+    expect(() => loadEnv({ ...validEnv, WHATSAPP_PROVIDER: 'meta' } as NodeJS.ProcessEnv)).toThrow(
+      /WHATSAPP_ACCESS_TOKEN[\s\S]*WHATSAPP_PHONE_NUMBER_ID[\s\S]*WHATSAPP_TEMPLATE_VISITOR_ENTERED[\s\S]*WHATSAPP_API_VERSION/,
+    );
+  });
+
+  it('accepts a complete Meta configuration', () => {
+    const env = loadEnv({
+      ...validEnv,
+      WHATSAPP_PROVIDER: 'meta',
+      WHATSAPP_ACCESS_TOKEN: fakeSecret('whatsapp-token-fixture'),
+      WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+      WHATSAPP_API_VERSION: 'v23.0',
+      WHATSAPP_TEMPLATE_VISITOR_ENTERED: 'llegada_visita',
+    } as NodeJS.ProcessEnv);
+    expect(env.WHATSAPP_TEMPLATE_LANGUAGE).toBe('es');
+  });
+
+  it('rejects a phone number where the phone number ID belongs', () => {
+    expect(() =>
+      loadEnv({
+        ...validEnv,
+        WHATSAPP_PROVIDER: 'meta',
+        WHATSAPP_ACCESS_TOKEN: fakeSecret('whatsapp-token-fixture'),
+        WHATSAPP_PHONE_NUMBER_ID: '+505 8888 0000',
+        WHATSAPP_API_VERSION: 'v23.0',
+        WHATSAPP_TEMPLATE_VISITOR_ENTERED: 'llegada_visita',
+      } as NodeJS.ProcessEnv),
+    ).toThrow(/numeric phone number ID/);
+  });
+});

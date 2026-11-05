@@ -11,11 +11,17 @@ import { configureHttpApp } from '../../src/http-setup.js';
  * sharing the production HTTP setup (global prefix, cookie parsing,
  * trust proxy) so route paths, cookies, and client IPs match reality.
  */
-export async function createTestApp(envOverrides: Partial<Env> = {}): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+export async function createTestApp(
+  envOverrides: Partial<Env> = {},
+  providerOverrides: { provide: symbol | string; useValue: unknown }[] = [],
+): Promise<INestApplication> {
+  let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ENV)
-    .useValue({ ...loadEnv(), ...envOverrides })
-    .compile();
+    .useValue({ ...loadEnv(), ...envOverrides });
+  for (const override of providerOverrides) {
+    builder = builder.overrideProvider(override.provide).useValue(override.useValue);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureHttpApp(app, app.get<Env>(ENV));

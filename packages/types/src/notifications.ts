@@ -26,6 +26,11 @@ export interface NotificationPreferencesDto {
    * API and database for compatibility; not shown in the UI.
    */
   visitorExited: boolean;
+  /** Opt-in arrival notices by WhatsApp. */
+  whatsappEnabled: boolean;
+  whatsappPhone: string | null;
+  /** False while the deployment has no WhatsApp Business configuration. */
+  whatsappAvailable: boolean;
 }
 
 export interface UnreadNotificationCountDto {

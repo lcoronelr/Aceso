@@ -1426,20 +1426,24 @@ left here that can fail the way a real delivery provider could.
 
 `EMAIL` was removed as a notification channel entirely (both the
 `emailEnabled` preference field and the `EMAIL` value of
-`NotificationChannel` — see schema.prisma's doc comment on that enum): a
-product decision moved everyday resident notifications to WhatsApp
-instead, which isn't implemented yet (`WHATSAPP` stays
-architected-only in the enum). `NotificationsService.dispatch` has an
-explicit no-op branch for `WHATSAPP` today, documenting that as the hook
-point for whoever wires up a real WhatsApp Business API integration.
+`NotificationChannel`); email is used only for account activation and
+password recovery.
 
-Not yet built: a decoupled background worker (BullMQ, per
-docs/architecture.md's original technology stack). Dispatch today runs
-synchronously-but-isolated within the same request that triggered it —
-correct and simple at pilot scale (one condominium, sub-second in-process
-dispatch), and the "queue write, then separately attempt delivery"
-structure is already the right shape to move onto a real queue later
-without changing any call site.
+`WHATSAPP` (arrival notices only, opt-in with recorded consent) is
+implemented against Meta's official Cloud API and **disabled until
+configured** — see [whatsapp-setup.md](./whatsapp-setup.md). Its delivery
+is never awaited by the triggering request: the guard's entry response
+returns as soon as the entry commits, and a Meta outage only produces
+`FAILED` rows with retries (claimed atomically, so no duplicate sends;
+abandoned after 3 attempts or 30 minutes; purged after 30 days). The
+retry/purge timers run in-process (`NotificationsWorker`); several API
+instances are safe because each attempt is a compare-and-set on
+`attemptCount`. The phone number is read from the preference at send
+time and never copied into notification rows or logs.
+
+Entry notifications are queued only by the request that actually recorded
+the entry, so concurrent retries of one confirmation produce one
+notification (`security.e2e-spec.ts`, "SAME key").
 
 ### Real email delivery — activation only (post-Phase-7)
 

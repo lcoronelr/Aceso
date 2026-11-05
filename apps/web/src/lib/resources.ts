@@ -560,7 +560,14 @@ export function getNotificationPreferences() {
   return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences');
 }
 
-export function updateNotificationPreferences(body: Partial<NotificationPreferencesDto>) {
+export function updateNotificationPreferences(
+  body: Partial<
+    Pick<
+      NotificationPreferencesDto,
+      'inAppEnabled' | 'visitorRegistered' | 'visitorEntered' | 'whatsappEnabled'
+    >
+  > & { whatsappPhone?: string; whatsappConsent?: true },
+) {
   return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences', {
     method: 'PATCH',
     body,
