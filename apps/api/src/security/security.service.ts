@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { hashToken } from '@acceso/security';
 import { Prisma } from '@acceso/database';
 import type { ConfirmEntryRequest, ListAccessEventsQuery } from '@acceso/validation';
@@ -46,6 +46,8 @@ interface RedemptionRow {
 
 @Injectable()
 export class SecurityService {
+  private readonly logger = new Logger('GateScan');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -83,6 +85,20 @@ export class SecurityService {
    * the barrier) with zero effect on useCount.
    */
   async scan(userId: string, gateId: string, rawToken: string): Promise<ScanResultDto> {
+    const result = await this.evaluateScan(userId, gateId, rawToken);
+    // Pilot measurement of failed scans (a scan writes nothing, by design):
+    // one line per decision; never the token or the visitor.
+    this.logger.log(
+      `gate_scan decision=${result.decision}${result.reason ? ` reason=${result.reason}` : ''} gate=${gateId}`,
+    );
+    return result;
+  }
+
+  private async evaluateScan(
+    userId: string,
+    gateId: string,
+    rawToken: string,
+  ): Promise<ScanResultDto> {
     const context = await this.guardGateAccess.resolve(userId, gateId);
     const pass = await this.findPassByToken(rawToken);
 

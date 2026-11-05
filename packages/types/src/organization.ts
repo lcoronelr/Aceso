@@ -88,3 +88,42 @@ export interface AccountInvitationDto {
   email: string;
   requiresPassword: boolean;
 }
+
+/**
+ * Pilot measurements for one community over a period: aggregate counts
+ * only, never names, documents, or contact details.
+ */
+export interface PilotMetricsDto {
+  from: string;
+  to: string;
+  invitations: {
+    created: number;
+    /** Visitor completed registration (got a pass). */
+    registered: number;
+    revoked: number;
+    /** Expired without the visitor registering. */
+    expiredUnregistered: number;
+    /** Median minutes from creation to visitor registration. */
+    medianMinutesToRegister: number | null;
+  };
+  entries: {
+    confirmed: number;
+    denied: number;
+    deniedByReason: Record<string, number>;
+  };
+  notifications: {
+    inApp: number;
+    whatsappSent: number;
+    whatsappFailed: number;
+    whatsappFailedByCode: Record<string, number>;
+  };
+  support: {
+    /** Unused, unexpired activation links (residents/guards who have not set a password). */
+    activationsPending: number;
+    /** Links that expired unused during the period. */
+    activationsExpired: number;
+    activationEmailFailures: number;
+    importsRun: number;
+    importRowErrors: number;
+  };
+}

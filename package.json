@@ -17,6 +17,7 @@
     "test:integration": "turbo run test:integration",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
     "verify:e2e": "bash scripts/verify-e2e.sh",
+    "verify:restore": "bash scripts/verify-restore.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @acceso/database db:migrate",

@@ -176,6 +176,10 @@ happen, and it should stay that way.
 
 ## Backup and restore
 
+The concrete Railway procedure (scheduled backups, PITR, verified
+off-platform dumps with `pnpm verify:restore`) is in
+[operations.md](./operations.md#backups-and-restore).
+
 **This application implements no backup logic of its own** — Postgres
 backups are an infrastructure/hosting responsibility, not application
 code. Minimum requirements for any real deployment:

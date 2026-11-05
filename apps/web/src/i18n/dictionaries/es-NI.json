@@ -725,6 +725,22 @@
     },
     "orgAccess": {
       "backButton": "Volver al panel"
+    },
+    "metrics": {
+      "title": "Medición del piloto (últimos 30 días)",
+      "unavailable": "No pudimos cargar las métricas del piloto.",
+      "invitationsCreated": "Invitaciones creadas",
+      "completion": "Registradas por la visita",
+      "medianToRegister": "Tiempo hasta el registro (mediana)",
+      "expiredUnregistered": "Vencidas sin registro",
+      "entries": "Entradas confirmadas",
+      "denied": "Entradas denegadas",
+      "whatsappSent": "WhatsApp enviados",
+      "whatsappFailed": "WhatsApp fallidos",
+      "activationsPending": "Activaciones pendientes",
+      "activationEmailFailures": "Correos de activación fallidos",
+      "importRowErrors": "Filas con error en importaciones",
+      "deniedByReason": "Denegadas por motivo:"
     }
   },
   "selectRole": {

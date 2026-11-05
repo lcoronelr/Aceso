@@ -690,3 +690,9 @@ export function importResidents(
     { method: 'POST', body, timeoutMs: 120_000 },
   );
 }
+
+export function getPilotMetrics(organizationId: string, days = 30) {
+  return apiFetch<import('@acceso/types').PilotMetricsDto>(
+    `/platform/organizations/${organizationId}/metrics?days=${days}`,
+  );
+}

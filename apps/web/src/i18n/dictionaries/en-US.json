@@ -725,6 +725,22 @@
     },
     "orgAccess": {
       "backButton": "Back to dashboard"
+    },
+    "metrics": {
+      "title": "Pilot measurements (last 30 days)",
+      "unavailable": "We couldn’t load the pilot measurements.",
+      "invitationsCreated": "Invitations created",
+      "completion": "Registered by the visitor",
+      "medianToRegister": "Time to registration (median)",
+      "expiredUnregistered": "Expired unregistered",
+      "entries": "Confirmed entries",
+      "denied": "Denied entries",
+      "whatsappSent": "WhatsApp sent",
+      "whatsappFailed": "WhatsApp failed",
+      "activationsPending": "Pending activations",
+      "activationEmailFailures": "Failed activation emails",
+      "importRowErrors": "Import rows with errors",
+      "deniedByReason": "Denied by reason:"
     }
   },
   "selectRole": {
