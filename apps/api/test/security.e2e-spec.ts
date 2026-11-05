@@ -433,6 +433,38 @@ describe('Security scanner (e2e)', () => {
       expect(pass.useCount).toBe(1);
       expect(pass.status).toBe('USED');
     });
+
+    it('concurrent retries with the SAME key record, audit, and notify the entry exactly once', async () => {
+      const { rawToken, gate, guardUser, accessPass, resident } = await setupGateAndPass(prisma, {
+        maxUses: null,
+      });
+      const token = await accessTokenFor(app, guardUser.email);
+      const key = randomUUID();
+
+      const responses = await Promise.all(
+        Array.from({ length: 6 }, () => confirmEntry(token, gate.id, rawToken, 'MATCHED', key)),
+      );
+
+      const eventIds = new Set(responses.map((response) => response.body.event?.id));
+      expect(
+        responses.map((response) => [
+          response.status,
+          response.body.decision ?? response.body.error?.code,
+        ]),
+      ).toEqual(Array.from({ length: 6 }, () => [201, 'AUTHORIZED']));
+      expect(eventIds.size).toBe(1);
+      expect(
+        await prisma.accessEvent.count({
+          where: { accessPassId: accessPass.id, eventType: 'ENTRY' },
+        }),
+      ).toBe(1);
+      expect(await prisma.auditEvent.count({ where: { action: 'ENTRY_CONFIRMED' } })).toBe(1);
+      expect(
+        await prisma.notification.count({
+          where: { recipientUserId: resident.id, type: 'VISITOR_ENTERED' },
+        }),
+      ).toBe(1);
+    });
   });
 
   describe('DAY_PASS semantics', () => {

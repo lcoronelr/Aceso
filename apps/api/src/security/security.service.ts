@@ -189,7 +189,7 @@ export class SecurityService {
     const recurringWindowStart = recurringWindow?.windowStart ?? new Date(0);
     const recurringWindowEnd = recurringWindow?.windowEnd ?? new Date(0);
 
-    const redemption = await this.prisma.$transaction(async (tx) => {
+    const transaction = this.prisma.$transaction(async (tx) => {
       // now() is evaluated server-side by Postgres in the session's
       // configured TimeZone (e.g. America/Managua locally, per
       // docs/security.md "Time handling"), but validFrom/validUntil are
@@ -238,7 +238,8 @@ export class SecurityService {
         // this SELECT runs, so it's visible under READ COMMITTED.
         const sibling = await this.findIdempotentEvent(pass.id, 'ENTRY', body.idempotencyKey, tx);
         if (sibling) {
-          return { redeemed: true as const, event: sibling };
+          // The twin request recorded it and also audits/notifies.
+          return { redeemed: true as const, event: sibling, created: false };
         }
         return { redeemed: false as const };
       }
@@ -260,7 +261,19 @@ export class SecurityService {
         },
       });
 
-      return { redeemed: true as const, event };
+      return { redeemed: true as const, event, created: true };
+    });
+    // For a pass without a use limit (DAY_PASS, recurring) the UPDATE above
+    // cannot lose, so two simultaneous submissions of the same action both
+    // reach the INSERT and the unique idempotency index aborts one
+    // transaction. That is the same retry as the sibling case above: report
+    // the event the twin committed instead of a 500.
+    const redemption = await transaction.catch(async (error: unknown) => {
+      if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002') {
+        const sibling = await this.findIdempotentEvent(pass.id, 'ENTRY', body.idempotencyKey);
+        if (sibling) return { redeemed: true as const, event: sibling, created: false };
+      }
+      throw error;
     });
 
     if (!redemption.redeemed) {
@@ -281,6 +294,10 @@ export class SecurityService {
         actor,
       );
       return this.buildEntryResult(fresh ?? pass, { decision: 'DENIED', reason }, event);
+    }
+
+    if (!redemption.created) {
+      return this.buildEntryResult(pass, { decision: 'AUTHORIZED' }, redemption.event);
     }
 
     await this.audit.record({
