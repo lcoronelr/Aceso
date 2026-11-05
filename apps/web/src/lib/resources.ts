@@ -530,11 +530,14 @@ export function updateOrganizationPolicy(
 
 // ---- Notifications ----
 
-export function listNotifications(params?: ListParams & { unreadOnly?: boolean }) {
+export function listNotifications(
+  params?: ListParams & { unreadOnly?: boolean; type?: NotificationDto['type'] },
+) {
   const query = new URLSearchParams();
   if (params?.page) query.set('page', String(params.page));
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.unreadOnly) query.set('unreadOnly', 'true');
+  if (params?.type) query.set('type', params.type);
   const qs = query.toString();
   return apiFetch<PaginatedDto<NotificationDto>>(`/me/notifications${qs ? `?${qs}` : ''}`);
 }

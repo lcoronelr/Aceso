@@ -21,6 +21,10 @@ export interface NotificationPreferencesDto {
   inAppEnabled: boolean;
   visitorRegistered: boolean;
   visitorEntered: boolean;
+  /**
+   * @deprecated Exit scanning was removed, so this never fires. Kept in the
+   * API and database for compatibility; not shown in the UI.
+   */
   visitorExited: boolean;
 }
 

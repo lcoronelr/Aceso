@@ -6,9 +6,12 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import {
+  createGuardWithGate,
   createInvitation,
   createOrganization,
+  createResidentUnitMembership,
   createResidentWithUnit,
+  createUnit,
   createUserWithMembership,
 } from './utils/fixtures.js';
 import { accessTokenFor } from './utils/auth.js';
@@ -28,6 +31,70 @@ describe('Organization settings (e2e)', () => {
 
   beforeEach(async () => {
     await resetDatabase(prisma);
+  });
+
+  describe('community setup checklist (dashboard.setup)', () => {
+    it('derives each step from live configuration, scoped to the admin’s community', async () => {
+      const { user: admin, organization } = await createUserWithMembership(
+        prisma,
+        'ORGANIZATION_ADMIN',
+      );
+      const token = await accessTokenFor(app, admin.email);
+      const setup = async () =>
+        (
+          await request(app.getHttpServer())
+            .get(`/api/v1/organizations/${organization.id}/dashboard`)
+            .set('Authorization', `Bearer ${token}`)
+        ).body.setup;
+
+      expect(await setup()).toEqual({
+        contactConfigured: false,
+        activeGates: 0,
+        activeUnits: 0,
+        residentsLinked: 0,
+        residentsActivated: 0,
+        guardsAssigned: 0,
+        invitationsCreated: 0,
+      });
+
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: { contactEmail: 'admin@community.test' },
+      });
+      const { gate } = await createGuardWithGate(prisma, organization.id);
+      const unit = await createUnit(prisma, organization.id);
+      const { user: resident } = await createUserWithMembership(
+        prisma,
+        'RESIDENT',
+        organization.id,
+      );
+      await createResidentUnitMembership(prisma, organization.id, unit.id, resident.id);
+      // A provisioned resident who has not activated yet counts as linked only.
+      const { user: pending } = await createUserWithMembership(prisma, 'RESIDENT', organization.id);
+      await prisma.user.update({ where: { id: pending.id }, data: { passwordHash: null } });
+      await createResidentUnitMembership(prisma, organization.id, unit.id, pending.id);
+      // Other communities never count.
+      await createResidentWithUnit(prisma);
+      await createGuardWithGate(prisma);
+
+      expect(await setup()).toEqual({
+        contactConfigured: true,
+        activeGates: 1,
+        activeUnits: 1,
+        residentsLinked: 2,
+        residentsActivated: 1,
+        guardsAssigned: 1,
+        invitationsCreated: 0,
+      });
+
+      await createInvitation(prisma, organization.id, unit.id, resident.id);
+      await prisma.gate.update({ where: { id: gate.id }, data: { status: 'INACTIVE' } });
+      expect(await setup()).toMatchObject({
+        activeGates: 0,
+        guardsAssigned: 0,
+        invitationsCreated: 1,
+      });
+    });
   });
 
   describe('general settings', () => {

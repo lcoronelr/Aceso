@@ -125,6 +125,7 @@ export class NotificationsService {
       organization: { memberships: { some: { userId, status: 'ACTIVE' } } },
       channel: 'IN_APP' as const,
       ...(query.unreadOnly ? { readAt: null } : {}),
+      ...(query.type ? { type: query.type } : {}),
     };
 
     const [rows, total] = await Promise.all([

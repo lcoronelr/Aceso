@@ -72,7 +72,9 @@
       "visitors": "Visitors",
       "vehicles": "Vehicles",
       "settings": "Settings",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "groupDaily": "Daily operations",
+      "groupSetup": "Community setup"
     },
     "dashboard": {
       "title": "Dashboard",
@@ -293,6 +295,29 @@
       "target": "Target",
       "filterAction": "Action",
       "allActions": "All"
+    },
+    "setup": {
+      "title": "Set up your community",
+      "progress": "{done} of {total} steps",
+      "done": "done",
+      "pending": "pending",
+      "settingsTitle": "Community contact details",
+      "settingsDetail": "Administration email or phone. Shown in the privacy notice so visitors can exercise their data rights.",
+      "settingsAction": "Add details",
+      "gatesTitle": "Gates",
+      "gatesDetail": "At least one active gate where guards work.",
+      "gatesAction": "Add a gate",
+      "unitsTitle": "Homes",
+      "unitsDetail": "The houses or apartments visitors come to.",
+      "unitsAction": "Add homes",
+      "residentsTitle": "Residents with an active account",
+      "residentsDetail": "{activated} of {linked} linked residents have activated their account.",
+      "residentsAction": "Add residents",
+      "guardsTitle": "Assigned guards",
+      "guardsDetail": "At least one guard with an active account assigned to a gate.",
+      "guardsAction": "Assign guards",
+      "readyBody": "All set. Residents can now create the first invitation.",
+      "notReadyBody": "Finish the pending steps so residents can invite visitors and guards can record entries."
     }
   },
   "resident": {
@@ -358,7 +383,17 @@
       "endTimeLabel": "Allowed until (time)",
       "maxVisitsLabel": "Maximum total visits (optional)",
       "submitButton": "Create invitation",
-      "cancelButton": "Cancel"
+      "cancelButton": "Cancel",
+      "whenLabel": "When are they coming?",
+      "whenToday": "Today",
+      "whenTomorrow": "Tomorrow",
+      "whenCustom": "Another date and time",
+      "moreOptions": "More options",
+      "moreOptionsHint": "Access type, phone, and vehicle.",
+      "recurringShortcut": "Comes often? Create recurring access",
+      "summaryLabel": "Your invitation",
+      "maxDurationHint": "Your community allows visits of up to {hours} hours.",
+      "changeToOneVisit": "Back to a regular visit"
     },
     "vehicles": {
       "title": "My vehicles",
@@ -403,7 +438,8 @@
       "lastEntryLabel": "Entry recorded",
       "lastExitLabel": "Exit recorded",
       "recurrenceScheduleLabel": "Allowed schedule",
-      "recurrenceMaxVisitsLabel": "Total visits allowed"
+      "recurrenceMaxVisitsLabel": "Total visits allowed",
+      "accessLabel": "Access"
     },
     "notifications": {
       "title": "Notifications",
@@ -414,7 +450,6 @@
       "inAppEnabledLabel": "In-app notifications",
       "visitorRegisteredLabel": "When a visitor registers",
       "visitorEnteredLabel": "When a visitor enters",
-      "visitorExitedLabel": "When a visitor exits",
       "messageVisitorRegistered": "{visitorName} registered to visit {unitLabel}.",
       "messageVisitorEntered": "{visitorName} entered through {gateName} at {time}.",
       "messageVisitorExited": "{visitorName} exited through {gateName} at {time}.",
@@ -730,7 +765,14 @@
     "copyPass": "Copy pass link",
     "copied": "Link copied",
     "copyFailed": "Unable to copy the link. You can copy it from the address bar.",
-    "keepPass": "Save this link so you can show your pass when you arrive."
+    "keepPass": "Save this link so you can show your pass when you arrive.",
+    "invitationLoadError": "We couldn't open your invitation. Check your connection and try again; the link itself is still valid.",
+    "activePasses": "Active invitations and passes",
+    "noActivePasses": "You have no active invitations.",
+    "noActivePassesBody": "When you invite someone, their invitation appears here until it expires.",
+    "recentArrivals": "Recent arrivals",
+    "noArrivals": "No visitors have arrived yet.",
+    "inviteTab": "Invite"
   },
   "onboarding": {
     "admins": "Community administrators",

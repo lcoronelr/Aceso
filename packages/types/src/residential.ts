@@ -120,6 +120,19 @@ export interface MyUnitDto {
   displayName: string;
   relationshipType: ResidentRelationshipType;
   isPrimary: boolean;
+  /** The community's limits, so the invitation form only offers what the API will accept. */
+  invitationPolicy: ResidentInvitationPolicyDto;
+}
+
+/** The invitation-relevant subset of OrganizationPolicy, readable by residents. */
+export interface ResidentInvitationPolicyDto {
+  maxInvitationDurationHours: number;
+  maxFutureInvitationDays: number;
+  allowDayPass: boolean;
+  allowRecurringAccess: boolean;
+  allowResidentVehiclePlate: boolean;
+  maxRecurringDurationDays: number;
+  maxRecurringVisitsCap: number;
 }
 
 export interface MyGateDto {

@@ -72,7 +72,9 @@
       "visitors": "Visitantes",
       "vehicles": "Vehículos",
       "settings": "Configuración",
-      "audit": "Auditoría"
+      "audit": "Auditoría",
+      "groupDaily": "Operación diaria",
+      "groupSetup": "Configuración de la comunidad"
     },
     "dashboard": {
       "title": "Panel",
@@ -293,6 +295,29 @@
       "target": "Objeto",
       "filterAction": "Acción",
       "allActions": "Todas"
+    },
+    "setup": {
+      "title": "Preparar la comunidad",
+      "progress": "{done} de {total} pasos",
+      "done": "listo",
+      "pending": "pendiente",
+      "settingsTitle": "Datos de contacto de la comunidad",
+      "settingsDetail": "Correo o teléfono de la administración. Aparece en el aviso de privacidad para que las visitas ejerzan sus derechos.",
+      "settingsAction": "Completar datos",
+      "gatesTitle": "Entradas",
+      "gatesDetail": "Al menos una entrada activa donde trabajan los guardias.",
+      "gatesAction": "Agregar entrada",
+      "unitsTitle": "Viviendas",
+      "unitsDetail": "Las casas o apartamentos a los que llegan las visitas.",
+      "unitsAction": "Agregar viviendas",
+      "residentsTitle": "Residentes con cuenta activa",
+      "residentsDetail": "{activated} de {linked} residentes vinculados ya activaron su cuenta.",
+      "residentsAction": "Agregar residentes",
+      "guardsTitle": "Guardias asignados",
+      "guardsDetail": "Al menos un guardia con cuenta activa asignado a una entrada.",
+      "guardsAction": "Asignar guardias",
+      "readyBody": "Todo listo. Los residentes ya pueden crear la primera invitación.",
+      "notReadyBody": "Completá los pasos pendientes para que los residentes puedan invitar visitas y los guardias registrar entradas."
     }
   },
   "resident": {
@@ -358,7 +383,17 @@
       "endTimeLabel": "Permitido hasta (hora)",
       "maxVisitsLabel": "Máximo de visitas totales (opcional)",
       "submitButton": "Crear invitación",
-      "cancelButton": "Cancelar"
+      "cancelButton": "Cancelar",
+      "whenLabel": "¿Cuándo viene?",
+      "whenToday": "Hoy",
+      "whenTomorrow": "Mañana",
+      "whenCustom": "Otra fecha y hora",
+      "moreOptions": "Más opciones",
+      "moreOptionsHint": "Tipo de acceso, teléfono y vehículo.",
+      "recurringShortcut": "¿Viene seguido? Crear un acceso recurrente",
+      "summaryLabel": "Así quedará la invitación",
+      "maxDurationHint": "Tu comunidad permite visitas de hasta {hours} horas.",
+      "changeToOneVisit": "Volver a una visita normal"
     },
     "vehicles": {
       "title": "Mis vehículos",
@@ -403,7 +438,8 @@
       "lastEntryLabel": "Entrada registrada",
       "lastExitLabel": "Salida registrada",
       "recurrenceScheduleLabel": "Horario permitido",
-      "recurrenceMaxVisitsLabel": "Total de visitas permitidas"
+      "recurrenceMaxVisitsLabel": "Total de visitas permitidas",
+      "accessLabel": "Acceso"
     },
     "notifications": {
       "title": "Notificaciones",
@@ -414,7 +450,6 @@
       "inAppEnabledLabel": "Notificaciones en la aplicación",
       "visitorRegisteredLabel": "Cuando un visitante se registra",
       "visitorEnteredLabel": "Cuando un visitante ingresa",
-      "visitorExitedLabel": "Cuando un visitante sale",
       "messageVisitorRegistered": "{visitorName} se registró para visitar {unitLabel}.",
       "messageVisitorEntered": "{visitorName} ingresó por {gateName} a las {time}.",
       "messageVisitorExited": "{visitorName} salió por {gateName} a las {time}.",
@@ -730,7 +765,14 @@
     "copyPass": "Copiar enlace del pase",
     "copied": "Enlace copiado",
     "copyFailed": "No pudimos copiar el enlace. Podés copiarlo desde la barra de direcciones.",
-    "keepPass": "Guardá este enlace para volver a mostrar tu pase al llegar."
+    "keepPass": "Guardá este enlace para volver a mostrar tu pase al llegar.",
+    "invitationLoadError": "No pudimos abrir tu invitación. Revisá tu conexión e intentá de nuevo; el enlace sigue siendo válido.",
+    "activePasses": "Invitaciones y pases activos",
+    "noActivePasses": "No tenés invitaciones activas.",
+    "noActivePassesBody": "Cuando invites a alguien, su invitación aparecerá aquí hasta que venza.",
+    "recentArrivals": "Llegadas recientes",
+    "noArrivals": "Todavía no han llegado visitas.",
+    "inviteTab": "Invitar"
   },
   "onboarding": {
     "admins": "Administradores de la comunidad",

@@ -22,6 +22,7 @@ test('resident creates, views, and revokes an invitation', async ({ page }, test
   const now = new Date();
   const start = new Date(now.getTime() + 60 * 60 * 1000);
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
 
@@ -112,6 +113,7 @@ test('visitor registers from the invitation link and the resident revokes the re
   const now = new Date();
   const start = new Date(now.getTime() + 60 * 60 * 1000);
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
   await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
@@ -206,6 +208,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   const now = new Date();
   const start = new Date(now.getTime());
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
   await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();

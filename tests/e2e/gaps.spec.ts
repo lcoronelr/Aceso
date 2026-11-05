@@ -71,7 +71,9 @@ test('a recurring invitation shows its schedule on the share card and the public
 
   const visitorName = `Recurring PW ${Date.now()}`;
   await page.locator('#visitorName').fill(visitorName);
-  await page.locator('#type').selectOption('RECURRING');
+  await page
+    .getByRole('button', { name: /crear un acceso recurrente|create recurring access/i })
+    .click();
 
   const dayButtons = page.locator('button[aria-pressed]');
   await dayButtons.nth(1).click(); // Mon

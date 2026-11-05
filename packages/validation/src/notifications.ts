@@ -3,6 +3,10 @@ import { paginationQuerySchema } from './pagination.js';
 
 export const listNotificationsQuerySchema = paginationQuerySchema.extend({
   unreadOnly: z.coerce.boolean().optional(),
+  // e.g. VISITOR_ENTERED for the resident home's "recent arrivals".
+  type: z
+    .enum(['VISITOR_REGISTERED', 'VISITOR_ENTERED', 'VISITOR_EXITED', 'ACCESS_PASS_REVOKED'])
+    .optional(),
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;

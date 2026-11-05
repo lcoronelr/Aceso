@@ -168,12 +168,6 @@ export default function ResidentNotificationsPage() {
               checked={preferences.visitorEntered}
               onChange={(value) => void savePreference({ visitorEntered: value })}
             />
-            <PreferenceToggle
-              id="pref-exited"
-              label={t.visitorExitedLabel}
-              checked={preferences.visitorExited}
-              onChange={(value) => void savePreference({ visitorExited: value })}
-            />
           </div>
         </section>
       )}

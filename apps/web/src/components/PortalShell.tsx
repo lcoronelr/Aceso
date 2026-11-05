@@ -18,6 +18,8 @@ export interface PortalNavItem {
   icon: LucideIcon;
   badge?: number;
   mobile?: boolean;
+  /** Section heading in the sidebar and menu; items with the same label share one. */
+  group?: string;
 }
 
 export function PortalShell({
@@ -47,8 +49,37 @@ export function PortalShell({
       .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   }
 
-  function navigation(options: PortalNavItem[], compact = false) {
+  function groupedNavigation(options: PortalNavItem[], idPrefix: string) {
+    if (!options.some((item) => item.group)) return navigation(options);
+    // One section per group label, in order of first appearance.
+    const labels = [...new Set(options.map((item) => item.group ?? ''))];
+    const groups = labels.map((label) => ({
+      label,
+      items: options.filter((item) => (item.group ?? '') === label),
+    }));
     const active = activeHref(options);
+    return groups.map((group, index) => (
+      <div
+        key={group.label || index}
+        role="group"
+        aria-labelledby={group.label ? `${idPrefix}-group-${index}` : undefined}
+        className={index > 0 ? 'pt-4' : undefined}
+      >
+        {group.label && (
+          <p
+            id={`${idPrefix}-group-${index}`}
+            className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-400"
+          >
+            {group.label}
+          </p>
+        )}
+        <div className="space-y-1">{navigation(group.items, false, active)}</div>
+      </div>
+    ));
+  }
+
+  function navigation(options: PortalNavItem[], compact = false, activeOverride?: string) {
+    const active = activeOverride ?? activeHref(options);
     return options.map((item) => {
       const selected = item.href === active;
       const Icon = item.icon;
@@ -139,7 +170,7 @@ export function PortalShell({
           {title}
         </p>
         <nav aria-label={t.navigation} className="flex-1 space-y-1 overflow-y-auto px-3">
-          {navigation(items)}
+          {groupedNavigation(items, 'sidebar')}
         </nav>
         <div className="border-t border-slate-200/70 p-4">{accountActions}</div>
       </aside>
@@ -208,7 +239,7 @@ export function PortalShell({
       )}
       <Modal open={menuOpen} onClose={() => setMenuOpen(false)} title={title}>
         <nav aria-label={t.navigation} className="space-y-1">
-          {navigation(items)}
+          {groupedNavigation(items, 'menu')}
         </nav>
         <div className="mt-4 border-t border-slate-200 pt-3">
           <p className="mb-2 truncate px-3 text-xs text-slate-500">{user?.email}</p>

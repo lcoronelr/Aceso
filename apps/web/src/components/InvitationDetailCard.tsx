@@ -165,6 +165,16 @@ export function InvitationDetailCard({
             {formatInTimeZone(invitation.validUntil, timeZone)}
           </dd>
         </div>
+        <div>
+          <dt className="text-sm text-slate-500">{t.accessLabel}</dt>
+          <dd className="text-sm font-medium text-slate-900">
+            {invitation.type === 'SINGLE_USE'
+              ? dictionary.experience.singleUseHint
+              : invitation.type === 'DAY_PASS'
+                ? dictionary.experience.dayPassHint
+                : dictionary.experience.recurringHint}
+          </dd>
+        </div>
         {invitation.recurrence && (
           <div>
             <dt className="text-sm text-slate-500">{t.recurrenceScheduleLabel}</dt>

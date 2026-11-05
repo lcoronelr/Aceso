@@ -136,6 +136,39 @@ describe('Notifications (e2e)', () => {
       expect(list.body.data).toHaveLength(0);
     });
 
+    it('filters the list by type, so the home page can show recent arrivals only', async () => {
+      const { organization, unit, user: resident } = await createResidentWithUnit(prisma);
+      for (const type of [
+        'VISITOR_REGISTERED',
+        'VISITOR_ENTERED',
+        'ACCESS_PASS_REVOKED',
+      ] as const) {
+        await prisma.notification.create({
+          data: {
+            organizationId: organization.id,
+            recipientUserId: resident.id,
+            type,
+            channel: 'IN_APP',
+            status: 'SENT',
+            templateKey: type.toLowerCase(),
+            payload: { visitorName: 'Visitante', unitLabel: unit.displayName },
+          },
+        });
+      }
+      const token = await accessTokenFor(app, resident.email);
+
+      const arrivals = await request(app.getHttpServer())
+        .get('/api/v1/me/notifications?type=VISITOR_ENTERED')
+        .set('Authorization', `Bearer ${token}`);
+      expect(arrivals.status).toBe(200);
+      expect(arrivals.body.data.map((n: { type: string }) => n.type)).toEqual(['VISITOR_ENTERED']);
+
+      const invalid = await request(app.getHttpServer())
+        .get('/api/v1/me/notifications?type=SOMETHING_ELSE')
+        .set('Authorization', `Bearer ${token}`);
+      expect(invalid.status).toBe(400);
+    });
+
     it('cannot mark another user notification as read (404, not silently allowed)', async () => {
       const { organization, unit, user: residentA } = await createResidentWithUnit(prisma);
       const { user: residentB } = await createUserWithMembership(prisma, 'RESIDENT');

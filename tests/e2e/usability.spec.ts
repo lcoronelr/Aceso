@@ -10,6 +10,15 @@ const unit = {
   code: '12',
   relationshipType: 'OWNER',
   isPrimary: true,
+  invitationPolicy: {
+    maxInvitationDurationHours: 24,
+    maxFutureInvitationDays: 14,
+    allowDayPass: true,
+    allowRecurringAccess: true,
+    allowResidentVehiclePlate: true,
+    maxRecurringDurationDays: 90,
+    maxRecurringVisitsCap: 500,
+  },
 };
 const gate = {
   gateId: 'gate',
@@ -173,13 +182,54 @@ test('admin refresh failure preserves the last successful dashboard', async ({ p
   await expect(page.locator('a[href^="/resident"]')).toHaveCount(0);
 });
 
-test('invitation shortcuts use the community time zone and reject an inverted window', async ({
+test('a normal visit today needs only a name and shows a plain-language summary', async ({
+  page,
+}) => {
+  // 12:00 UTC = 06:00 in the community (America/Managua).
+  await page.clock.setFixedTime(new Date('2026-09-10T12:00:00Z'));
+  const submitted: Record<string, unknown>[] = [];
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/invitations' || route.request().method() !== 'POST') return false;
+    submitted.push(route.request().postDataJSON());
+    await route.fulfill({ status: 503, json: { error: { code: 'INTERNAL_ERROR' } } });
+    return true;
+  });
+  await page.goto('/resident/invitations/new');
+
+  // One home: shown as the destination, no selector to decide on.
+  await expect(page.locator('#unitId')).toHaveCount(0);
+  await expect(page.locator('form').getByText('Casa 12').first()).toBeVisible();
+  // Dates and access type are not asked for up front.
+  await expect(page.locator('#validFrom')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /^hoy$|^today$/i })).toBeChecked();
+  await expect(page.locator('#type')).not.toBeVisible();
+
+  await page.locator('#visitorName').fill('Visita de hoy');
+  const summary = page.getByRole('region', { name: /así quedará|your invitation/i });
+  await expect(summary).toContainText('Visita de hoy');
+  await expect(summary).toContainText(/11:59/);
+  await expect(summary).toContainText(/una sola entrada|one entry/i);
+
+  await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
+  await expect.poll(() => submitted.length).toBe(1);
+  expect(submitted[0]).toMatchObject({
+    unitId: 'unit',
+    type: 'SINGLE_USE',
+    validFrom: '2026-09-10T12:00:00.000Z',
+    validUntil: '2026-09-11T05:59:00.000Z',
+  });
+});
+
+test('custom dates keep the community time zone shortcuts and reject an inverted window', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-09-10T12:00:00Z'));
   await mockSession(page, 'RESIDENT');
   await page.goto('/resident/invitations/new');
-  await expect(page.locator('#validFrom')).toHaveValue('2026-09-10T07:00');
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
+  // Starts from the previously selected "today" window.
+  await expect(page.locator('#validFrom')).toHaveValue('2026-09-10T06:00');
+  await expect(page.locator('#validUntil')).toHaveValue('2026-09-10T23:59');
   await page.getByRole('button', { name: /desde ahora|from now/i }).click();
   await expect(page.locator('#validFrom')).toHaveValue('2026-09-10T06:00');
   await expect(page.locator('#validUntil')).toHaveValue('2026-09-10T08:00');
@@ -189,6 +239,59 @@ test('invitation shortcuts use the community time zone and reject an inverted wi
   await expect(page.locator('form').getByRole('alert')).toContainText(
     /posterior al inicio|later than the start/i,
   );
+});
+
+test('the form offers only what community policy allows', async ({ page }) => {
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/units') return false;
+    await route.fulfill({
+      json: [
+        {
+          ...unit,
+          invitationPolicy: {
+            ...unit.invitationPolicy,
+            allowDayPass: false,
+            allowRecurringAccess: false,
+            allowResidentVehiclePlate: false,
+          },
+        },
+      ],
+    });
+    return true;
+  });
+  await page.goto('/resident/invitations/new');
+  await expect(page.locator('#visitorName')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /crear un acceso recurrente|create recurring access/i }),
+  ).toBeHidden();
+  await page.getByText(/más opciones|more options/i).click();
+  await expect(page.locator('#type option')).toHaveCount(1);
+  await expect(page.locator('#vehiclePlate')).toHaveCount(0);
+});
+
+test('recurring access stays one tap away and a multi-home resident chooses the home', async ({
+  page,
+}) => {
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/units') return false;
+    await route.fulfill({
+      json: [unit, { ...unit, unitId: 'unit-2', displayName: 'Casa 71', code: '71' }],
+    });
+    return true;
+  });
+  await page.goto('/resident/invitations/new');
+  await expect(page.locator('#unitId')).toBeVisible();
+  await page
+    .getByRole('button', { name: /crear un acceso recurrente|create recurring access/i })
+    .click();
+  await expect(page.locator('#type')).toHaveValue('RECURRING');
+  await expect(page.locator('#startTime')).toBeVisible();
+  await expect(page.locator('#validFrom')).toBeVisible();
+  await page
+    .getByRole('button', { name: /volver a una visita normal|back to a regular visit/i })
+    .click();
+  await expect(page.locator('#startTime')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /^hoy$|^today$/i })).toBeChecked();
 });
 
 test('a visitor can retry a connection failure and enlarge the recovered QR', async ({ page }) => {
@@ -295,3 +398,122 @@ for (const assignment of ['none', 'default-owner', 'cleared'] as const) {
     }
   });
 }
+
+test('a visitor whose invitation fails to load can retry, and resident details are prefilled', async ({
+  page,
+}) => {
+  let invitationServiceHealthy = false;
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (!path.startsWith('/invitations/resolve/')) return false;
+    await route.fulfill(
+      invitationServiceHealthy
+        ? {
+            json: {
+              state: 'VALID',
+              organizationName: 'Comunidad de prueba',
+              organizationTimezone: 'America/Managua',
+              unitLabel: 'Casa 12',
+              type: 'SINGLE_USE',
+              validFrom: scan.pass.validFrom,
+              validUntil: scan.pass.validUntil,
+              visitorName: 'Ana Visitante',
+              vehiclePlate: 'M 123-456',
+              visitorPhone: '+505 8123 4567',
+              recurrence: null,
+              registration: {
+                requireVisitorDocument: true,
+                requireVisitorDateOfBirth: false,
+                requireVisitorPhone: true,
+                allowVehiclePlate: true,
+              },
+            },
+          }
+        : { status: 503, json: { error: { code: 'INTERNAL_ERROR' } } },
+    );
+    return true;
+  });
+  await page.goto('/i/visitor-invitation-token');
+  // A connection problem is not presented as an invalid link.
+  await expect(
+    page.getByText(/no pudimos abrir tu invitación|couldn't open your invitation/i),
+  ).toBeVisible();
+  await expect(page.getByText(/no es válido|invalid/i)).toHaveCount(0);
+  invitationServiceHealthy = true;
+  await page.getByRole('button', { name: /reintentar|try again/i }).click();
+  await expect(page.locator('#fullName')).toHaveValue('Ana Visitante');
+  await expect(page.locator('#phone')).toHaveValue('+505 8123 4567');
+  await expect(page.locator('#vehiclePlate')).toHaveValue('M 123-456');
+  // Still editable, and the privacy notice and consent remain mandatory.
+  await page.locator('#fullName').fill('Ana María Visitante');
+  await expect(page.locator('#fullName')).toHaveValue('Ana María Visitante');
+  await expect(
+    page.getByRole('button', { name: /completar registro|complete registration/i }),
+  ).toBeDisabled();
+});
+
+test('admin navigation separates daily operations from community setup', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockSession(page, 'ORGANIZATION_ADMIN');
+  await page.goto('/admin');
+  const sidebar = page.getByRole('complementary').getByRole('navigation');
+  const daily = sidebar.getByRole('group', { name: /operación diaria|daily operations/i });
+  const setup = sidebar.getByRole('group', {
+    name: /configuración de la comunidad|community setup/i,
+  });
+  await expect(daily.getByRole('link', { name: /historial de acceso|access log/i })).toBeVisible();
+  await expect(setup.getByRole('link', { name: /residentes|residents/i })).toBeVisible();
+  await expect(setup.getByRole('link', { name: /configuración|settings/i })).toBeVisible();
+  await expect(daily.getByRole('link', { name: /residentes|residents/i })).toHaveCount(0);
+});
+
+test('residents get Invite in the phone tab bar and active passes on home', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockSession(page, 'RESIDENT');
+  await page.goto('/resident');
+  const tabs = page.locator('nav.fixed');
+  await expect(
+    tabs.getByRole('link', { name: /invitar visitante|invite a visitor/i }),
+  ).toBeVisible();
+  await expect(tabs.getByRole('link', { name: /vehículos|vehicles/i })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /activos|active/i })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: /llegadas recientes|recent arrivals/i }),
+  ).toBeVisible();
+});
+
+test('the setup checklist reflects real configuration and links to each screen', async ({
+  page,
+}) => {
+  let setup = {
+    contactConfigured: true,
+    activeGates: 1,
+    activeUnits: 3,
+    residentsLinked: 4,
+    residentsActivated: 0,
+    guardsAssigned: 0,
+    invitationsCreated: 0,
+  };
+  await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
+    if (path !== '/organizations/org/dashboard') return false;
+    await route.fulfill({ json: { ...summary, setup } });
+    return true;
+  });
+  await page.goto('/admin');
+  const checklist = page.getByRole('region', {
+    name: /preparar la comunidad|set up your community/i,
+  });
+  await expect(checklist).toContainText(/3 de 5|3 of 5/);
+  await expect(checklist).toContainText(/0 de 4|0 of 4/);
+  await expect(
+    checklist.getByRole('link', { name: /agregar residentes|add residents/i }),
+  ).toHaveAttribute('href', '/admin/residents');
+  await expect(
+    checklist.getByRole('link', { name: /asignar guardias|assign guards/i }),
+  ).toHaveAttribute('href', '/admin/guards');
+  await expect(checklist.getByRole('link', { name: /agregar entrada|add a gate/i })).toHaveCount(0);
+
+  // Once ready and used, the checklist steps aside.
+  setup = { ...setup, residentsActivated: 2, guardsAssigned: 1, invitationsCreated: 1 };
+  await page.getByRole('button', { name: /^actualizar$|^refresh$/i }).click();
+  await expect(checklist).toHaveCount(0);
+});

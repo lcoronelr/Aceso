@@ -33,6 +33,25 @@ export interface AdminDashboardSummaryDto {
   visitorsCurrentlyInside: number;
   entriesToday: number;
   deniedEntriesToday: number;
+  setup: CommunitySetupDto;
+}
+
+/**
+ * Setup progress, always computed from the live configuration (never
+ * stored), so it cannot disagree with what the admin screens show.
+ */
+export interface CommunitySetupDto {
+  /** Contact email or phone set: the privacy notice names it for data requests. */
+  contactConfigured: boolean;
+  activeGates: number;
+  activeUnits: number;
+  /** Active residents linked to an active home. */
+  residentsLinked: number;
+  /** ...of whom have activated their account (set a password). */
+  residentsActivated: number;
+  /** Active, activated guards assigned to at least one active gate. */
+  guardsAssigned: number;
+  invitationsCreated: number;
 }
 
 /** One row per organization in the platform super admin's cross-tenant board (GET /platform/organizations). */

@@ -156,7 +156,7 @@ async function main(): Promise<void> {
   for (const slug of fixtures) {
     await seedFixture(slug, passwordHash);
   }
-  console.log(`Seeded e2e fixtures: ${fixtures.join(', ')}`);
+  process.stdout.write(`Seeded e2e fixtures: ${fixtures.join(', ')}\n`);
 }
 
 main()

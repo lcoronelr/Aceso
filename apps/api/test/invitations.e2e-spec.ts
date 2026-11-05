@@ -550,6 +550,32 @@ describe('Invitations (e2e)', () => {
       });
     });
 
+    it('returns the resident-entered phone for prefill only when the community requires one', async () => {
+      const { organization, user, unit } = await createResidentWithUnit(prisma);
+      const { rawToken, invitation } = await createInvitation(
+        prisma,
+        organization.id,
+        unit.id,
+        user.id,
+      );
+      await prisma.invitation.update({
+        where: { id: invitation.id },
+        data: { visitorPhone: '+505 8123 4567' },
+      });
+      const resolve = () =>
+        request(app.getHttpServer()).get(`/api/v1/invitations/resolve/${rawToken}`);
+
+      const notRequired = await resolve();
+      expect(notRequired.body).not.toHaveProperty('visitorPhone');
+
+      await prisma.organizationPolicy.create({
+        data: { organizationId: organization.id, requireVisitorPhone: true },
+      });
+      const required = await resolve();
+      expect(required.body.registration.requireVisitorPhone).toBe(true);
+      expect(required.body.visitorPhone).toBe('+505 8123 4567');
+    });
+
     it('returns INVALID for a random, never-issued token', async () => {
       const response = await request(app.getHttpServer()).get(
         '/api/v1/invitations/resolve/totally-made-up-token-value',

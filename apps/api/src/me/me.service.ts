@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { MyGateDto, MyUnitDto } from '@acceso/types';
+import type { MyGateDto, MyUnitDto, ResidentInvitationPolicyDto } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { resolveOrganizationPolicy } from '../common/organization-policy.util.js';
 
 /**
  * Backs GET /me/units and GET /me/gates. Scoped entirely by the
@@ -24,6 +25,20 @@ export class MeService {
       orderBy: { createdAt: 'asc' },
     });
 
+    const policies = new Map<string, ResidentInvitationPolicyDto>();
+    for (const organizationId of new Set(links.map((link) => link.organizationId))) {
+      const policy = await resolveOrganizationPolicy(this.prisma, organizationId);
+      policies.set(organizationId, {
+        maxInvitationDurationHours: policy.maxInvitationDurationHours,
+        maxFutureInvitationDays: policy.maxFutureInvitationDays,
+        allowDayPass: policy.allowDayPass,
+        allowRecurringAccess: policy.allowRecurringAccess,
+        allowResidentVehiclePlate: policy.allowResidentVehiclePlate,
+        maxRecurringDurationDays: policy.maxRecurringDurationDays,
+        maxRecurringVisitsCap: policy.maxRecurringVisitsCap,
+      });
+    }
+
     return links.map((link) => ({
       unitId: link.unitId,
       organizationId: link.organizationId,
@@ -33,6 +48,7 @@ export class MeService {
       displayName: link.unit.displayName,
       relationshipType: link.relationshipType,
       isPrimary: link.isPrimary,
+      invitationPolicy: policies.get(link.organizationId)!,
     }));
   }
 
