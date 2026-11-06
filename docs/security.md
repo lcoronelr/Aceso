@@ -1056,22 +1056,32 @@ fixed-window limiter backed by Redis (`RateLimiterService` runs `INCR` and
 `EXPIRE` in one Lua script, so a counter can never be left without an
 expiry — the earlier two-command version could leave a permanent lockout
 if the process died between them, and the script repairs any such key it
-finds). A 429 carries `Retry-After`. Keyed by client IP
-plus a secondary key: the **authenticated user's id** when the route is
-behind `JwtAuthGuard` (which runs first as a global guard, so
-`request.authContext` is already populated), else the normalized `email`
-request-body field for the public auth routes that have no authenticated
-user yet. This two-tier key means brute force against one account spread
-across many IPs, and a spray across many accounts from one IP, are both
-bounded independently — and, since Phase 4, that an authenticated
-per-actor limit (like invitation creation) actually bounds one resident's
-behavior rather than an IP's, which matters because bare-IP keying would
-let every resident behind the same NAT/office/apartment-building network
-share one bucket. (This IP-only gap is exactly what Phase 4 fixed — an
-integration-test run surfaced it as cross-test rate-limit contamination,
-tracked down to the guard falling back to a shared `-` key for any route
-with no `email` field in its body.) Applied today via `@RateLimit()` to
-`POST /auth/login` (10/5 min), `POST /auth/refresh` (see
+finds). A 429 carries `Retry-After`.
+
+Every `@RateLimit` declares its **key strategy** explicitly
+(`RateLimitKeyStrategy`), and a route may declare several limits that all
+must pass:
+
+- `ip` — trusted client IP only. Used by every public route (refresh,
+  activation, token inspection/resolution, visitor registration, reset
+  completion). Before this was explicit, the guard fell back to a raw
+  body `email` field on public routes — and the guard reads the body
+  before validation — so a caller could rotate an arbitrary `email` value
+  to mint fresh buckets, including on refresh's coarse ceiling.
+- `user` — the authenticated user id (server-derived), so residents or
+  guards sharing a NAT never share a bucket.
+- `email` — IP plus normalized email (bounded length), for per-account
+  limits. Always paired with an `ip` limit on the same route, because the
+  email is caller-chosen: login has 10 / 5 min per IP + email **and** 100 /
+  5 min per IP; password-reset requests pair theirs with a per-IP limit in
+  `PasswordResetService`.
+
+Integration tests clear rate-limit counters before each test
+(`test/utils/isolate-rate-limits.ts`, isolated test Redis only), so
+per-IP limits shared by the whole test run cannot leak between tests.
+
+Applied today via `@RateLimit()` to
+`POST /auth/login` (see above), `POST /auth/refresh` (see
 [Refresh rate limiting](#refresh-rate-limiting)),
 `POST /auth/activate` (10/5 min), `POST /me/invitations` (20/5 min, per
 resident), the public `GET /invitations/resolve/:token` (30/5 min, per

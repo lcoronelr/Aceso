@@ -55,6 +55,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.e2e-spec.ts'],
+    setupFiles: ['test/utils/isolate-rate-limits.ts'],
     hookTimeout: 20_000,
     testTimeout: 20_000,
     // All specs share one real database via beforeEach(resetDatabase).

@@ -173,6 +173,75 @@ describe('Rate limiting (e2e)', () => {
     });
   });
 
+  describe('rate-limit key strategies', () => {
+    async function refreshKeys() {
+      return (await redis.keys('ratelimit:refresh:*')).sort();
+    }
+
+    it('keeps one refresh IP bucket however the caller varies the email or body', async () => {
+      for (let i = 0; i < 25; i++) {
+        await refresh(app).send({ email: `rotate-${i}@example.com`, nonce: i, other: { x: i } });
+      }
+
+      const keys = await refreshKeys();
+      expect(keys).toHaveLength(1);
+      expect(keys[0]!.endsWith(':-')).toBe(true);
+      expect(Number(await redis.get(keys[0]!))).toBe(25);
+    });
+
+    it('returns 429 at the coarse ceiling without consuming a valid refresh token', async () => {
+      const user = await createUser(prisma);
+      const cookie = await loginCookie(app, user.email);
+      await refresh(app); // creates the IP bucket so its exact key is known
+      const [key] = await refreshKeys();
+      await redis.set(key!, String(REFRESH_LIMITS.perIp.limit), 'EX', 60);
+
+      const limited = await refresh(app, cookie).send({ email: 'a-new-bucket@example.com' });
+      expect(limited.status).toBe(429);
+      expect(limited.headers['set-cookie']).toBeUndefined();
+
+      await redis.del(key!); // the window resets
+      const recovered = await refresh(app, cookie);
+      expect(recovered.status).toBe(200);
+    });
+
+    it('does not let a body email mint fresh buckets on other IP-limited public routes', async () => {
+      for (let i = 0; i < 12; i++) {
+        await request(app.getHttpServer())
+          .post('/api/v1/auth/activate')
+          .send({
+            token: `bogus-${i}`,
+            password: 'long-enough-password',
+            acceptTerms: true,
+            email: `x${i}@e.test`,
+          });
+      }
+      expect(await redis.keys('ratelimit:activate:*')).toHaveLength(1);
+      const limited = await request(app.getHttpServer())
+        .post('/api/v1/auth/activate')
+        .send({
+          token: 'bogus-final',
+          password: 'long-enough-password',
+          acceptTerms: true,
+          email: 'fresh@e.test',
+        });
+      expect(limited.status).toBe(429);
+    });
+
+    it('bounds login attempts per address even when every attempt names a different account', async () => {
+      let status = 0;
+      for (let i = 0; i < 101 && status !== 429; i++) {
+        status = (
+          await request(app.getHttpServer())
+            .post('/api/v1/auth/login')
+            .send({ email: `spray-${i}@example.com`, password: 'wrong-password' })
+        ).status;
+      }
+      expect(status).toBe(429);
+      expect(await redis.keys('ratelimit:login-ip:*')).toHaveLength(1);
+    });
+  });
+
   describe('with TRUST_PROXY=1 (one edge proxy, e.g. Railway)', () => {
     let proxied: INestApplication;
 

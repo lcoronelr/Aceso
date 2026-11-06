@@ -79,7 +79,7 @@ export class PlatformController {
 
   @Post()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'organization-create', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'organization-create', key: 'user', limit: 10, windowSeconds: 300 })
   async createOrganization(
     @Body(new ZodValidationPipe(createOrganizationSchema)) body: CreateOrganizationRequest,
     @CurrentUser() user: AuthContext,
@@ -99,7 +99,7 @@ export class PlatformController {
 
   @Post(':organizationId/administrators')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'admin-invitation-create', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'admin-invitation-create', key: 'user', limit: 10, windowSeconds: 300 })
   inviteAdministrator(
     @Param('organizationId') organizationId: string,
     @Body(new ZodValidationPipe(inviteAdministratorSchema)) body: InviteAdministratorRequest,
@@ -110,7 +110,7 @@ export class PlatformController {
 
   @Post(':organizationId/administrators/:membershipId/resend')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'admin-invitation-resend', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'admin-invitation-resend', key: 'user', limit: 10, windowSeconds: 300 })
   resendAdministrator(
     @Param('organizationId') organizationId: string,
     @Param('membershipId') membershipId: string,

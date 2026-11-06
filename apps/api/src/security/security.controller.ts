@@ -52,7 +52,7 @@ export class SecurityController {
 
   @Post(':gateId/scan')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'security-scan', limit: 120, windowSeconds: 300 })
+  @RateLimit({ scope: 'security-scan', key: 'user', limit: 120, windowSeconds: 300 })
   async scan(
     @CurrentUser() user: AuthContext,
     @Param('gateId') gateId: string,
@@ -63,7 +63,7 @@ export class SecurityController {
 
   @Post(':gateId/entries')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'security-entry', limit: 60, windowSeconds: 300 })
+  @RateLimit({ scope: 'security-entry', key: 'user', limit: 60, windowSeconds: 300 })
   async confirmEntry(
     @CurrentUser() user: AuthContext,
     @Param('gateId') gateId: string,
@@ -87,7 +87,7 @@ export class SecurityController {
   /** No-QR fallback. Tighter than scanning: repeated searches are the enumeration risk. */
   @Post(':gateId/lookup')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'security-lookup', limit: 20, windowSeconds: 300 })
+  @RateLimit({ scope: 'security-lookup', key: 'user', limit: 20, windowSeconds: 300 })
   async lookup(
     @CurrentUser() user: AuthContext,
     @Param('gateId') gateId: string,
@@ -102,7 +102,7 @@ export class SecurityController {
 
   @Post(':gateId/manual-entries')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'security-entry', limit: 60, windowSeconds: 300 })
+  @RateLimit({ scope: 'security-entry', key: 'user', limit: 60, windowSeconds: 300 })
   async confirmManualEntry(
     @CurrentUser() user: AuthContext,
     @Param('gateId') gateId: string,

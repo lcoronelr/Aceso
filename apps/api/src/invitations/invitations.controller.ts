@@ -48,7 +48,7 @@ export class InvitationsController {
 
   @Post()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'invitation-create', limit: 20, windowSeconds: 300 })
+  @RateLimit({ scope: 'invitation-create', key: 'user', limit: 20, windowSeconds: 300 })
   async create(
     @CurrentUser() user: AuthContext,
     @Body(new ZodValidationPipe(createInvitationSchema)) body: CreateInvitationRequest,

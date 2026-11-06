@@ -60,7 +60,11 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'login', limit: 10, windowSeconds: 300 })
+  @RateLimit(
+    { scope: 'login', key: 'email', limit: 10, windowSeconds: 300 },
+    // Bounds spraying many accounts from one address; generous for shared NAT.
+    { scope: 'login-ip', key: 'ip', limit: 100, windowSeconds: 300 },
+  )
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(
@@ -85,7 +89,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard, OriginCheckGuard)
-  @RateLimit({ scope: 'refresh', ...REFRESH_LIMITS.perIp })
+  @RateLimit({ scope: 'refresh', key: 'ip', ...REFRESH_LIMITS.perIp })
   @RequireTrustedOrigin()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
@@ -114,7 +118,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'activate', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'activate', key: 'ip', limit: 10, windowSeconds: 300 })
   @Post('activate')
   @HttpCode(HttpStatus.NO_CONTENT)
   async activate(
@@ -135,7 +139,7 @@ export class AuthController {
    */
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'password-reset-request', limit: 5, windowSeconds: 900 })
+  @RateLimit({ scope: 'password-reset-request', key: 'email', limit: 5, windowSeconds: 900 })
   @Post('password-reset/request')
   @HttpCode(HttpStatus.NO_CONTENT)
   async requestPasswordReset(
@@ -151,7 +155,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'password-reset-inspect', limit: 30, windowSeconds: 300 })
+  @RateLimit({ scope: 'password-reset-inspect', key: 'ip', limit: 30, windowSeconds: 300 })
   @Post('password-reset/inspect')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -163,7 +167,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'password-reset-complete', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'password-reset-complete', key: 'ip', limit: 10, windowSeconds: 300 })
   @Post('password-reset/complete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async completePasswordReset(
@@ -179,7 +183,7 @@ export class AuthController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'invitation-inspect', limit: 30, windowSeconds: 300 })
+  @RateLimit({ scope: 'invitation-inspect', key: 'ip', limit: 30, windowSeconds: 300 })
   @Post('invitation')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -190,7 +194,7 @@ export class AuthController {
   @Post('accept-invitation')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'invitation-accept', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'invitation-accept', key: 'user', limit: 10, windowSeconds: 300 })
   acceptInvitation(
     @Body(new ZodValidationPipe(invitationTokenSchema)) body: { token: string },
     @CurrentUser() user: AuthContext,

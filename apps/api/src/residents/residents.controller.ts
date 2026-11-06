@@ -78,7 +78,7 @@ export class ResidentsController {
   @Post('import')
   @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'resident-import', limit: 20, windowSeconds: 3600 })
+  @RateLimit({ scope: 'resident-import', key: 'user', limit: 20, windowSeconds: 3600 })
   async import(
     @Param('organizationId') organizationId: string,
     @Body(new ZodValidationPipe(residentImportSchema)) body: ResidentImportRequest,
