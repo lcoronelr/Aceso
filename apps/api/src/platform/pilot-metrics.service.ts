@@ -94,6 +94,10 @@ export class PilotMetricsService {
     ]);
 
     const failedWhatsApp = whatsapp.filter((row) => row.status === 'FAILED');
+    const whatsappCount = (status: string) =>
+      whatsapp
+        .filter((row) => row.status === status)
+        .reduce((sum, row) => sum + row._count._all, 0);
     return {
       from: from.toISOString(),
       to: to.toISOString(),
@@ -117,10 +121,10 @@ export class PilotMetricsService {
       },
       notifications: {
         inApp,
-        whatsappSent: whatsapp
-          .filter((row) => row.status === 'SENT')
-          .reduce((sum, row) => sum + row._count._all, 0),
-        whatsappFailed: failedWhatsApp.reduce((sum, row) => sum + row._count._all, 0),
+        whatsappAccepted: whatsappCount('ACCEPTED'),
+        whatsappFailed: whatsappCount('FAILED'),
+        whatsappUnknown: whatsappCount('UNKNOWN'),
+        whatsappCancelled: whatsappCount('CANCELLED'),
         whatsappFailedByCode: byKey(
           failedWhatsApp.map((row) => ({ key: row.failureCode, count: row._count._all })),
         ),

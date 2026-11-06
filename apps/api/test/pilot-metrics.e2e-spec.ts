@@ -64,7 +64,7 @@ describe('Pilot metrics (e2e)', () => {
           recipientUserId: resident.id,
           type: 'VISITOR_ENTERED',
           channel: 'WHATSAPP',
-          status: 'SENT',
+          status: 'ACCEPTED',
           templateKey: 'visitor_entered',
           payload: {},
         },
@@ -109,7 +109,8 @@ describe('Pilot metrics (e2e)', () => {
     });
     expect(response.body.notifications).toMatchObject({
       inApp: 1,
-      whatsappSent: 1,
+      whatsappAccepted: 1,
+      whatsappUnknown: 0,
       whatsappFailed: 1,
       whatsappFailedByCode: { META_131026: 1 },
     });

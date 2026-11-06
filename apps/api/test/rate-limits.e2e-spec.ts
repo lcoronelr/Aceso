@@ -217,14 +217,12 @@ describe('Rate limiting (e2e)', () => {
           });
       }
       expect(await redis.keys('ratelimit:activate:*')).toHaveLength(1);
-      const limited = await request(app.getHttpServer())
-        .post('/api/v1/auth/activate')
-        .send({
-          token: 'bogus-final',
-          password: 'long-enough-password',
-          acceptTerms: true,
-          email: 'fresh@e.test',
-        });
+      const limited = await request(app.getHttpServer()).post('/api/v1/auth/activate').send({
+        token: 'bogus-final',
+        password: 'long-enough-password',
+        acceptTerms: true,
+        email: 'fresh@e.test',
+      });
       expect(limited.status).toBe(429);
     });
 

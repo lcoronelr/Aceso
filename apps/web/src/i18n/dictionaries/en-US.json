@@ -762,12 +762,14 @@
       "expiredUnregistered": "Expired unregistered",
       "entries": "Confirmed entries",
       "denied": "Denied entries",
-      "whatsappSent": "WhatsApp sent",
       "whatsappFailed": "WhatsApp failed",
       "activationsPending": "Pending activations",
       "activationEmailFailures": "Failed activation emails",
       "importRowErrors": "Import rows with errors",
-      "deniedByReason": "Denied by reason:"
+      "deniedByReason": "Denied by reason:",
+      "whatsappAccepted": "WhatsApp accepted by Meta",
+      "whatsappUnknown": "WhatsApp outcome unknown",
+      "whatsappCancelled": "WhatsApp cancelled"
     }
   },
   "selectRole": {

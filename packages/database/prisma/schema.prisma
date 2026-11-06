@@ -210,10 +210,20 @@ enum NotificationChannel {
   WHATSAPP
 }
 
+/// IN_APP uses PENDING -> SENT. WHATSAPP: PENDING (queued) -> SENDING (an
+/// attempt is in flight) -> ACCEPTED (Meta accepted it for processing; NOT
+/// confirmed delivery to the phone) | FAILED (definitely not accepted;
+/// retried while scheduledAt is set) | UNKNOWN (the outcome is ambiguous,
+/// e.g. a timeout after sending: never resent automatically) | CANCELLED
+/// (authorization or consent no longer holds).
 enum NotificationStatus {
   PENDING
   SENT
   FAILED
+  SENDING
+  ACCEPTED
+  UNKNOWN
+  CANCELLED
 }
 
 /// Represents any authenticated human: platform admin, org admin, resident,
@@ -1088,6 +1098,11 @@ model Notification {
   failedAt           DateTime?
   failureCode        String?
   attemptCount       Int                  @default(0)
+  /// WHATSAPP: Meta's message id (wamid) once accepted.
+  providerMessageId  String?
+  /// WHATSAPP: the consent (NotificationPreference.whatsappConsentAt) this
+  /// delivery was queued under; it is cancelled if that consent changes.
+  destinationConsentAt DateTime?
   /// Null = unread. Set by POST /me/notifications/:id/read or /read-all.
   readAt             DateTime?
   createdAt          DateTime             @default(now())
@@ -1127,6 +1142,9 @@ model NotificationPreference {
   whatsappPhoneE164     String?
   whatsappConsentAt     DateTime?
   whatsappConsentVersion String?
+  /// The number the consent was given for. Consent is valid only while it
+  /// equals whatsappPhoneE164; changing the number needs fresh consent.
+  whatsappConsentPhoneE164 String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

@@ -36,13 +36,26 @@ async function failure(response: Response | Error): Promise<WhatsAppDeliveryErro
   return error as WhatsAppDeliveryError;
 }
 
+const metaError = (code: number, status = 400) =>
+  new Response(JSON.stringify({ error: { code, message: 'details' } }), { status });
+
+function networkError(name: string, code?: string) {
+  const error = new TypeError('fetch failed') as TypeError & { cause?: unknown };
+  error.name = name;
+  if (code) error.cause = { code };
+  return error;
+}
+
 describe('MetaWhatsAppCloudProvider', () => {
-  it('sends an approved template to the Cloud API messages endpoint', async () => {
+  it('sends an approved template and returns the accepted message id', async () => {
     const { provider: whatsapp, fetchImpl } = provider(
-      new Response(JSON.stringify({ messages: [{ id: 'wamid.x' }] }), { status: 200 }),
+      new Response(
+        JSON.stringify({ messages: [{ id: 'wamid.abc', message_status: 'accepted' }] }),
+        { status: 200 },
+      ),
     );
 
-    await whatsapp.send(message);
+    await expect(whatsapp.send(message)).resolves.toEqual({ providerMessageId: 'wamid.abc' });
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://graph.facebook.com/v23.0/123456789/messages');
@@ -69,44 +82,74 @@ describe('MetaWhatsAppCloudProvider', () => {
     });
   });
 
-  it('classifies a recipient that cannot receive messages as permanent', async () => {
-    const error = await failure(
-      new Response(JSON.stringify({ error: { code: 131026, message: 'Undeliverable +505...' } }), {
-        status: 400,
-      }),
-    );
-    expect(error).toMatchObject({ code: 'META_131026', retryable: false });
+  it('treats an accepted response without an id as accepted, not as a failure', async () => {
+    await expect(
+      provider(new Response('{}', { status: 200 })).provider.send(message),
+    ).resolves.toEqual({ providerMessageId: null });
   });
 
-  it('treats rate limits, server errors, and network failures as retryable', async () => {
-    expect(await failure(new Response('{}', { status: 429 }))).toMatchObject({
+  it('classifies Meta rate-limit and service errors as retryable rejections', async () => {
+    for (const code of [130429, 131056, 131000, 131016, 133004, 4, 80007]) {
+      expect(await failure(metaError(code))).toMatchObject({
+        code: `META_${code}`,
+        kind: 'retryable',
+      });
+    }
+  });
+
+  it('classifies recipient, template, permission, and token errors as permanent', async () => {
+    for (const [code, status] of [
+      [131026, 400],
+      [132001, 404],
+      [100, 400],
+      [190, 401],
+      [10, 403],
+      [368, 400],
+    ] as const) {
+      expect(await failure(metaError(code, status))).toMatchObject({ kind: 'permanent' });
+    }
+  });
+
+  it('treats a 429 without a Meta body as a retryable rejection', async () => {
+    expect(await failure(new Response('slow down', { status: 429 }))).toMatchObject({
       code: 'HTTP_429',
-      retryable: true,
-    });
-    expect(await failure(new Response('oops', { status: 503 }))).toMatchObject({
-      code: 'HTTP_503',
-      retryable: true,
-    });
-    expect(await failure(new TypeError('fetch failed'))).toMatchObject({
-      code: 'NETWORK',
-      retryable: true,
+      kind: 'retryable',
     });
   });
 
-  it('does not retry an invalid or expired access token', async () => {
-    const error = await failure(
-      new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 }),
-    );
-    expect(error).toMatchObject({ code: 'META_190', retryable: false });
+  it('treats a gateway 5xx without a Meta error as ambiguous: it may have been accepted', async () => {
+    expect(await failure(new Response('<html>504</html>', { status: 504 }))).toMatchObject({
+      code: 'HTTP_504',
+      kind: 'ambiguous',
+    });
+  });
+
+  it('treats a timeout or a dropped connection as ambiguous', async () => {
+    expect(await failure(networkError('TimeoutError'))).toMatchObject({
+      code: 'TIMEOUT',
+      kind: 'ambiguous',
+    });
+    expect(await failure(networkError('TypeError', 'ECONNRESET'))).toMatchObject({
+      code: 'CONNECTION_LOST',
+      kind: 'ambiguous',
+    });
+  });
+
+  it('retries failures that happen before the request leaves (refused, DNS)', async () => {
+    expect(await failure(networkError('TypeError', 'ECONNREFUSED'))).toMatchObject({
+      code: 'NETWORK_ECONNREFUSED',
+      kind: 'retryable',
+    });
+    expect(await failure(networkError('TypeError', 'ENOTFOUND'))).toMatchObject({
+      kind: 'retryable',
+    });
   });
 
   it('never puts the token, number, or provider message in the error', async () => {
     const error = await failure(
       new Response(
         JSON.stringify({ error: { code: 131026, message: `bad ${TOKEN} 50588881234` } }),
-        {
-          status: 400,
-        },
+        { status: 400 },
       ),
     );
     expect(`${error.message} ${error.code} ${error.stack}`).not.toMatch(

@@ -762,12 +762,14 @@
       "expiredUnregistered": "Vencidas sin registro",
       "entries": "Entradas confirmadas",
       "denied": "Entradas denegadas",
-      "whatsappSent": "WhatsApp enviados",
       "whatsappFailed": "WhatsApp fallidos",
       "activationsPending": "Activaciones pendientes",
       "activationEmailFailures": "Correos de activación fallidos",
       "importRowErrors": "Filas con error en importaciones",
-      "deniedByReason": "Denegadas por motivo:"
+      "deniedByReason": "Denegadas por motivo:",
+      "whatsappAccepted": "WhatsApp aceptados por Meta",
+      "whatsappUnknown": "WhatsApp con resultado desconocido",
+      "whatsappCancelled": "WhatsApp cancelados"
     }
   },
   "selectRole": {

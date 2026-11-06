@@ -1473,17 +1473,22 @@ left here that can fail the way a real delivery provider could.
 `NotificationChannel`); email is used only for account activation and
 password recovery.
 
-`WHATSAPP` (arrival notices only, opt-in with recorded consent) is
-implemented against Meta's official Cloud API and **disabled until
-configured** — see [whatsapp-setup.md](./whatsapp-setup.md). Its delivery
-is never awaited by the triggering request: the guard's entry response
-returns as soon as the entry commits, and a Meta outage only produces
-`FAILED` rows with retries (claimed atomically, so no duplicate sends;
-abandoned after 3 attempts or 30 minutes; purged after 30 days). The
-retry/purge timers run in-process (`NotificationsWorker`); several API
-instances are safe because each attempt is a compare-and-set on
-`attemptCount`. The phone number is read from the preference at send
-time and never copied into notification rows or logs.
+`WHATSAPP` (arrival notices only, opt-in with consent bound to the exact
+number) is implemented against Meta's official Cloud API and **disabled
+until configured** — see [whatsapp-setup.md](./whatsapp-setup.md) for the
+full state table. Its delivery is never awaited by the triggering request:
+the guard's entry response returns as soon as the entry commits, and
+nothing that happens to the message (including failure to queue it) can
+fail or roll back the entry. Before every attempt the recipient's account,
+membership, preferences, and consent are re-checked; a delivery that no
+longer qualifies is `CANCELLED`, never retried. Each attempt is claimed
+atomically (one worker per attempt, across instances), but delivery is
+**not exactly-once**: Meta's endpoint has no idempotency key, so an
+ambiguous outcome (timeout after sending, lost result) is recorded as
+`UNKNOWN` and never resent. `ACCEPTED` means Meta accepted the message, not
+that it reached the phone; status webhooks are not implemented. The phone
+number is read from the preference at send time and never copied into
+notification rows or logs.
 
 Entry notifications are queued only by the request that actually recorded
 the entry, so concurrent retries of one confirmation produce one

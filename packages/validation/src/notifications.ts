@@ -20,6 +20,9 @@ export const WHATSAPP_CONSENT_VERSION = 'whatsapp-llegadas-2026-11-v1';
  * account activation and password recovery, which bypass this system.
  * Turning WhatsApp on requires a number (E.164, e.g. +50588881234) and
  * explicit consent to the wording versioned by WHATSAPP_CONSENT_VERSION.
+ * Consent is recorded for the normalized number it accompanies; changing
+ * to a different number without `whatsappConsent: true` turns WhatsApp off
+ * (NotificationsService.updatePreferences).
  */
 export const updateNotificationPreferencesSchema = z
   .object({

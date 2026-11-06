@@ -1,5 +1,6 @@
 import {
   WhatsAppDeliveryError,
+  type WhatsAppFailureKind,
   type WhatsAppNotificationProvider,
 } from './whatsapp-notification-provider.interface.js';
 
@@ -14,29 +15,40 @@ export interface MetaWhatsAppConfig {
   fetchImpl?: typeof fetch;
 }
 
-/** Meta error codes a retry will not fix (recipient, template, or permission problems). */
-const PERMANENT_META_ERRORS = new Set([
-  100, // invalid parameter
-  131008, // required parameter missing
-  131009, // parameter value invalid
-  131026, // message undeliverable (not a WhatsApp user, old app, ...)
-  131047, // re-engagement required
-  131051, // unsupported message type
-  132000, // template parameter count mismatch
-  132001, // template does not exist
-  132005, // translated text too long
-  132007, // template format character policy
-  132012, // template parameter format mismatch
-  132015, // template paused
-  132016, // template disabled
-  132018, // template parameter problem
+/**
+ * Meta error codes whose documented action is to try again later (rate
+ * limits and service errors). Every other code means the message was not
+ * sent and retrying the same request cannot help. Source: WhatsApp Cloud
+ * API error codes, developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+ */
+const RETRYABLE_META_ERRORS = new Set([1, 2, 4, 80007, 130429, 131000, 131016, 131056, 133004]);
+
+/** Network failures that happen before the request can reach Meta. */
+const NOT_SENT_NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
 ]);
+
+function networkFailure(error: unknown): WhatsAppDeliveryError {
+  const cause = (error as { cause?: { code?: string } } | null)?.cause;
+  if (cause?.code && NOT_SENT_NETWORK_CODES.has(cause.code)) {
+    return new WhatsAppDeliveryError(`NETWORK_${cause.code}`, 'retryable');
+  }
+  // Timeout, reset, or closed socket: Meta may already have the message.
+  const timedOut = (error as { name?: string } | null)?.name === 'TimeoutError';
+  return new WhatsAppDeliveryError(timedOut ? 'TIMEOUT' : 'CONNECTION_LOST', 'ambiguous');
+}
 
 /**
  * Sends an approved template message through Meta's WhatsApp Business
  * Platform Cloud API: POST https://graph.facebook.com/{version}/{phone-number-id}/messages.
- * Business-initiated messages outside a customer-service window must be
- * templates; this provider only sends templates.
+ * A 200 means Meta *accepted* the message for processing (message_status
+ * "accepted"), not that it reached the phone; delivery is only reported by
+ * status webhooks, which this pilot does not consume.
  */
 export class MetaWhatsAppCloudProvider implements WhatsAppNotificationProvider {
   private readonly fetchImpl: typeof fetch;
@@ -45,7 +57,9 @@ export class MetaWhatsAppCloudProvider implements WhatsAppNotificationProvider {
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 
-  async send(message: Parameters<WhatsAppNotificationProvider['send']>[0]): Promise<void> {
+  async send(
+    message: Parameters<WhatsAppNotificationProvider['send']>[0],
+  ): Promise<{ providerMessageId: string | null }> {
     const url = `https://graph.facebook.com/${this.config.apiVersion}/${this.config.phoneNumberId}/messages`;
     let response: Response;
     try {
@@ -73,24 +87,30 @@ export class MetaWhatsAppCloudProvider implements WhatsAppNotificationProvider {
         }),
         signal: AbortSignal.timeout(10_000),
       });
-    } catch {
-      throw new WhatsAppDeliveryError('NETWORK', true);
+    } catch (error) {
+      throw networkFailure(error);
     }
-    if (response.ok) return;
 
     const body = (await response.json().catch(() => null)) as {
+      messages?: { id?: string }[];
       error?: { code?: number };
     } | null;
+    if (response.ok) {
+      return { providerMessageId: body?.messages?.[0]?.id ?? null };
+    }
+
     const metaCode = body?.error?.code;
-    if (metaCode !== undefined) {
+    if (typeof metaCode === 'number') {
+      // A Meta error response: the message was definitely not accepted.
       throw new WhatsAppDeliveryError(
         `META_${metaCode}`,
-        !PERMANENT_META_ERRORS.has(metaCode) && response.status !== 401 && response.status !== 403,
+        RETRYABLE_META_ERRORS.has(metaCode) ? 'retryable' : 'permanent',
       );
     }
-    throw new WhatsAppDeliveryError(
-      `HTTP_${response.status}`,
-      response.status === 429 || response.status >= 500,
-    );
+    // No Meta error body: a 429 is a definite rejection; a bare 5xx (e.g. a
+    // gateway timeout) may have been processed upstream.
+    const kind: WhatsAppFailureKind =
+      response.status === 429 ? 'retryable' : response.status >= 500 ? 'ambiguous' : 'permanent';
+    throw new WhatsAppDeliveryError(`HTTP_${response.status}`, kind);
   }
 }

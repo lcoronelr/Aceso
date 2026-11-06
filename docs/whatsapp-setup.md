@@ -14,23 +14,47 @@ unofficial clients, scraping, or browser automation.
   arrived"), nothing else.
 - Opt-in only, in **Notificaciones → Avisos de llegada por WhatsApp**: a
   number in international format and a consent checkbox naming the sender
-  (Acceso). The API stores when they consented and which wording
-  (`whatsappConsentAt`, `whatsappConsentVersion`). Turning it off stops
-  pending retries immediately.
+  (Acceso). Consent is recorded **for that exact number**
+  (`whatsappConsentAt`, `whatsappConsentVersion`,
+  `whatsappConsentPhoneE164`). Changing the number without consenting
+  again turns WhatsApp off; reformatting the same number does not.
+  Turning it off cancels pending retries.
 - The entry is recorded no matter what happens to the message. Sending runs
   after the guard's confirmation responds.
+- **Reconfirmation:** the migration `20261107000000_bind_whatsapp_consent_and_outcomes`
+  turns off any existing opt-in, because older consents were not tied to a
+  number. WhatsApp has never been enabled in a deployment, so this should
+  affect nobody; anyone affected simply opts in again.
 
 ## Delivery behavior
 
-|                      |                                                                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Outbox               | One `notifications` row per arrival with `channel = WHATSAPP` (the phone number is not stored in it)                                                   |
-| Duplicate protection | Only the request that recorded the entry queues it; each attempt is claimed atomically, so several workers or instances never send twice               |
-| Retries              | Up to 3 attempts (30 s, then 2 min backoff) for network errors, HTTP 429/5xx; none for permanent errors (invalid number, template rejected, bad token) |
-| Timeliness           | Abandoned 30 minutes after the arrival (`failureCode = EXPIRED`)                                                                                       |
-| Retention            | WhatsApp rows deleted after 30 days; the in-app notice is the resident's record                                                                        |
-| Logs                 | Notification id and an error code only (`META_131026`, `HTTP_429`, `NETWORK`); never the number, token, visitor name, or Meta's response body          |
-| Status               | `status` / `failureCode` / `attemptCount` on each row; see "Pilot measurements" in docs/operations.md                                                  |
+Delivery is **at most once per attempt, not exactly once**. Meta's send
+endpoint has no idempotency key, so the app never resends a message whose
+outcome it cannot know.
+
+| Status (`notifications.status`, `channel = WHATSAPP`) | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING`                                             | Queued; the delivery is bound to the consent it was queued under (`destinationConsentAt`)                                                                                                                                                                                                                                                                                                                               |
+| `SENDING`                                             | An attempt is in flight (atomic claim: one worker per attempt, across instances)                                                                                                                                                                                                                                                                                                                                        |
+| `ACCEPTED`                                            | Meta accepted it for processing (`providerMessageId` = wamid). **Not** confirmed delivery to the phone                                                                                                                                                                                                                                                                                                                  |
+| `FAILED`                                              | Meta definitely rejected it. Retried (30 s, then 2 min; 3 attempts total) only for Meta's documented retryable codes (rate limits, service errors) and connection failures before sending; never for permanent errors (`META_131026`, template, token)                                                                                                                                                                  |
+| `UNKNOWN`                                             | Ambiguous: timeout or lost connection after sending, gateway 5xx without a Meta response, or an attempt whose result could not be saved (`OUTCOME_NOT_RECORDED`, after the 2-minute lease). **Never resent automatically**; Meta may or may not have accepted it                                                                                                                                                        |
+| `CANCELLED`                                           | Not sent: re-checked before every attempt, the resident was no longer active (`RECIPIENT_INACTIVE`), no longer a member of the community (`NOT_A_MEMBER`), turned WhatsApp or arrival notices off (`WHATSAPP_DISABLED`, `TYPE_DISABLED`), had no valid consent for the number (`CONSENT_INVALID`), changed number or consent since queuing (`DESTINATION_CHANGED`), or the notice was older than 30 minutes (`EXPIRED`) |
+
+Other properties:
+
+- One outbox row per arrival; only the request that recorded the entry
+  queues it. The phone number is never stored in the row.
+- Retention: WhatsApp rows deleted after 30 days; the in-app notice is the
+  resident's record.
+- Logs carry the notification id and a code only (`META_131026`,
+  `HTTP_429`, `TIMEOUT`); never the number, token, visitor name, or Meta's
+  response body.
+- **Not implemented:** Meta status webhooks (sent / delivered / read /
+  failed). Without them the app cannot confirm delivery or resolve
+  `UNKNOWN` rows; an operator reviews `UNKNOWN` counts on the pilot
+  measurements panel. Add webhook reconciliation before relying on
+  WhatsApp for anything beyond a convenience notice.
 
 ## Activation checklist
 
@@ -80,8 +104,9 @@ developer.
 
 8. **Real end-to-end test** before telling residents: opt in with your own
    phone, have a guard confirm a test visitor's entry, confirm the message
-   arrives, then check the row: `status = SENT`. Also try a non-WhatsApp
-   number and confirm `FAILED` / `META_131026` with no retries.
+   arrives, then check the row: `status = ACCEPTED` with a `providerMessageId`
+   (acceptance only; the arrival on your phone is the actual proof). Also try
+   a non-WhatsApp number and confirm `FAILED` / `META_131026` with no retries.
 
 Only after step 8 succeeds may the feature be described as working.
 

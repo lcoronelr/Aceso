@@ -113,8 +113,13 @@ export interface PilotMetricsDto {
   };
   notifications: {
     inApp: number;
-    whatsappSent: number;
+    /** Accepted by Meta for processing — not confirmed delivery to the phone. */
+    whatsappAccepted: number;
     whatsappFailed: number;
+    /** Outcome ambiguous (e.g. timeout after sending); not resent, needs review. */
+    whatsappUnknown: number;
+    /** Not sent because authorization or consent no longer held. */
+    whatsappCancelled: number;
     whatsappFailedByCode: Record<string, number>;
   };
   support: {

@@ -28,22 +28,52 @@ const DEFAULT_PREFERENCES = {
   visitorExited: true,
   whatsappEnabled: false,
   whatsappPhoneE164: null as string | null,
+  whatsappConsentAt: null as Date | null,
+  whatsappConsentVersion: null as string | null,
+  whatsappConsentPhoneE164: null as string | null,
 };
 
 type StoredPreferences = typeof DEFAULT_PREFERENCES;
 
 /**
- * Arrival notices are worth sending only while they are timely; failed
- * deliveries retry with backoff and are abandoned after this.
+ * WhatsApp may be used only with a current, explicit consent recorded for
+ * exactly the number on file.
+ */
+function hasWhatsAppConsent(preferences: StoredPreferences): boolean {
+  return (
+    preferences.whatsappEnabled &&
+    !!preferences.whatsappPhoneE164 &&
+    !!preferences.whatsappConsentAt &&
+    preferences.whatsappConsentVersion === WHATSAPP_CONSENT_VERSION &&
+    preferences.whatsappConsentPhoneE164 === preferences.whatsappPhoneE164
+  );
+}
+
+/**
+ * Arrival notices are worth sending only while they are timely; definite
+ * retryable rejections retry with backoff and are abandoned after this.
  */
 export const WHATSAPP_DELIVERY = {
   maxAttempts: 3,
   backoffSeconds: [30, 120],
   maxAgeMinutes: 30,
-  /** Lease while an attempt is in flight, so a crashed attempt is retried later. */
+  /**
+   * An attempt still SENDING after this lost its outcome (crash, or the
+   * result could not be saved): it becomes UNKNOWN, never resent.
+   */
   leaseSeconds: 120,
   retentionDays: 30,
 } as const;
+
+/** Internal reasons a queued delivery is cancelled before sending. */
+export type WhatsAppCancelReason =
+  | 'RECIPIENT_INACTIVE'
+  | 'NOT_A_MEMBER'
+  | 'WHATSAPP_DISABLED'
+  | 'TYPE_DISABLED'
+  | 'CONSENT_INVALID'
+  | 'DESTINATION_CHANGED'
+  | 'EXPIRED';
 
 export interface QueueNotificationInput {
   organizationId: string;
@@ -94,13 +124,8 @@ export class NotificationsService {
 
       const channels: NotificationChannel[] = [];
       if (preferences.inAppEnabled) channels.push('IN_APP');
-      // Only arrival notices go to WhatsApp, and only for opted-in residents.
-      if (
-        input.type === 'VISITOR_ENTERED' &&
-        this.whatsapp &&
-        preferences.whatsappEnabled &&
-        preferences.whatsappPhoneE164
-      )
+      // Only arrival notices go to WhatsApp, and only with valid consent.
+      if (input.type === 'VISITOR_ENTERED' && this.whatsapp && hasWhatsAppConsent(preferences))
         channels.push('WHATSAPP');
 
       for (const channel of channels) {
@@ -112,6 +137,11 @@ export class NotificationsService {
             channel,
             templateKey: input.type.toLowerCase(),
             payload: input.payload as Prisma.InputJsonValue,
+            // Binds the delivery to this consent: if the number or consent
+            // changes before sending, the delivery is cancelled, never moved.
+            ...(channel === 'WHATSAPP' && {
+              destinationConsentAt: preferences.whatsappConsentAt,
+            }),
           },
         });
         await this.dispatch(notification, channel);
@@ -142,9 +172,19 @@ export class NotificationsService {
   }
 
   /**
-   * One delivery attempt. The attemptCount compare-and-set is the claim: of
-   * any concurrent callers (the immediate dispatch, a sweep, another API
-   * instance) exactly one sends. Never throws.
+   * One delivery attempt; never throws. Delivery is at most once per
+   * attempt, not exactly once end-to-end: Meta's send endpoint has no
+   * idempotency key, so an attempt whose outcome is unknown (timeout, lost
+   * response, result not saved) is recorded as UNKNOWN and never resent.
+   *
+   * 1. Claim: compare-and-set to SENDING. Of any concurrent callers (the
+   *    immediate dispatch, sweeps, other instances) exactly one proceeds.
+   * 2. Authorize: recipient active, still a member of the organization,
+   *    WhatsApp and arrival notices on, and consent valid for the number
+   *    the delivery was queued under. Otherwise CANCELLED for good.
+   * 3. Send and record ACCEPTED (Meta accepted it, with its message id),
+   *    FAILED (definite rejection; rescheduled only if retryable), or
+   *    UNKNOWN (ambiguous).
    */
   async deliverWhatsApp(notificationId: string): Promise<void> {
     try {
@@ -153,14 +193,19 @@ export class NotificationsService {
       if (
         !row ||
         row.channel !== 'WHATSAPP' ||
-        row.status === 'SENT' ||
+        (row.status !== 'PENDING' && row.status !== 'FAILED') ||
         row.attemptCount >= WHATSAPP_DELIVERY.maxAttempts ||
         (row.scheduledAt && row.scheduledAt > now)
       )
         return;
       const claim = await this.prisma.notification.updateMany({
-        where: { id: row.id, attemptCount: row.attemptCount, status: { not: 'SENT' } },
+        where: {
+          id: row.id,
+          attemptCount: row.attemptCount,
+          status: { in: ['PENDING', 'FAILED'] },
+        },
         data: {
+          status: 'SENDING',
           attemptCount: { increment: 1 },
           scheduledAt: new Date(now.getTime() + WHATSAPP_DELIVERY.leaseSeconds * 1000),
         },
@@ -168,29 +213,23 @@ export class NotificationsService {
       if (claim.count !== 1) return;
       const attempt = row.attemptCount + 1;
 
-      const fail = (code: string, retryable: boolean) =>
-        this.prisma.notification.update({
-          where: { id: row.id },
-          data: {
-            status: 'FAILED',
-            failedAt: new Date(),
-            failureCode: code,
-            scheduledAt:
-              retryable && attempt < WHATSAPP_DELIVERY.maxAttempts
-                ? new Date(Date.now() + WHATSAPP_DELIVERY.backoffSeconds[attempt - 1]! * 1000)
-                : null,
-            ...(!retryable && { attemptCount: WHATSAPP_DELIVERY.maxAttempts }),
-          },
+      const finish = (data: Prisma.NotificationUpdateInput) =>
+        this.prisma.notification.update({ where: { id: row.id }, data });
+      const cancel = (reason: WhatsAppCancelReason) =>
+        finish({
+          status: 'CANCELLED',
+          failureCode: reason,
+          failedAt: new Date(),
+          scheduledAt: null,
         });
 
-      // Re-checked at send time: an opt-out takes effect immediately.
-      const preferences = await this.getPreferences(row.recipientUserId ?? '');
-      if (!this.whatsapp || !preferences.whatsappEnabled || !preferences.whatsappPhoneE164) {
-        await fail('OPTED_OUT', false);
+      if (now.getTime() - row.createdAt.getTime() > WHATSAPP_DELIVERY.maxAgeMinutes * 60_000) {
+        await cancel('EXPIRED');
         return;
       }
-      if (now.getTime() - row.createdAt.getTime() > WHATSAPP_DELIVERY.maxAgeMinutes * 60_000) {
-        await fail('EXPIRED', false);
+      const authorization = await this.authorizeWhatsApp(row);
+      if ('reason' in authorization) {
+        await cancel(authorization.reason);
         return;
       }
 
@@ -202,9 +241,11 @@ export class NotificationsService {
       const timeZone = await this.prisma.organization
         .findUnique({ where: { id: row.organizationId }, select: { timezone: true } })
         .then((organization) => organization?.timezone ?? 'America/Managua');
+
+      let accepted: { providerMessageId: string | null };
       try {
-        await this.whatsapp.send({
-          toPhoneE164: preferences.whatsappPhoneE164,
+        accepted = await this.whatsapp!.send({
+          toPhoneE164: authorization.phoneE164,
           templateKey: 'visitor_entered',
           parameters: [
             payload.visitorName ?? '',
@@ -218,15 +259,33 @@ export class NotificationsService {
         const failure =
           error instanceof WhatsAppDeliveryError
             ? error
-            : new WhatsAppDeliveryError('UNKNOWN', true);
-        await fail(failure.code, failure.retryable);
+            : new WhatsAppDeliveryError('UNEXPECTED', 'ambiguous');
+        if (failure.kind === 'ambiguous') {
+          await finish({ status: 'UNKNOWN', failureCode: failure.code, scheduledAt: null });
+        } else {
+          const retry = failure.kind === 'retryable' && attempt < WHATSAPP_DELIVERY.maxAttempts;
+          await finish({
+            status: 'FAILED',
+            failedAt: new Date(),
+            failureCode: failure.code,
+            scheduledAt: retry
+              ? new Date(Date.now() + WHATSAPP_DELIVERY.backoffSeconds[attempt - 1]! * 1000)
+              : null,
+            ...(!retry && { attemptCount: WHATSAPP_DELIVERY.maxAttempts }),
+          });
+        }
         // Notification id and code only: never the number or the visitor's name.
-        this.logger.warn(`WhatsApp delivery ${row.id} attempt ${attempt} failed: ${failure.code}`);
+        this.logger.warn(`WhatsApp delivery ${row.id} attempt ${attempt}: ${failure.code}`);
         return;
       }
-      await this.prisma.notification.update({
-        where: { id: row.id },
-        data: { status: 'SENT', sentAt: new Date(), failureCode: null, scheduledAt: null },
+      // If this update fails the row stays SENDING; the sweep turns it into
+      // UNKNOWN after the lease instead of sending it again.
+      await finish({
+        status: 'ACCEPTED',
+        sentAt: new Date(),
+        providerMessageId: accepted.providerMessageId,
+        failureCode: null,
+        scheduledAt: null,
       });
     } catch (error) {
       this.logger.error(
@@ -235,9 +294,49 @@ export class NotificationsService {
     }
   }
 
-  /** Retries due WhatsApp deliveries. Called periodically by NotificationsWorker. */
+  /**
+   * Re-checked before every attempt (initial and retries): authorization
+   * and consent may have changed since the entry was queued.
+   */
+  private async authorizeWhatsApp(
+    row: Notification,
+  ): Promise<{ phoneE164: string } | { reason: WhatsAppCancelReason }> {
+    if (!this.whatsapp || !row.recipientUserId) return { reason: 'WHATSAPP_DISABLED' };
+    const user = await this.prisma.user.findUnique({
+      where: { id: row.recipientUserId },
+      select: {
+        status: true,
+        memberships: {
+          where: { organizationId: row.organizationId, status: 'ACTIVE' },
+          select: { id: true },
+        },
+      },
+    });
+    if (!user || user.status !== 'ACTIVE') return { reason: 'RECIPIENT_INACTIVE' };
+    if (user.memberships.length === 0) return { reason: 'NOT_A_MEMBER' };
+    const preferences = await this.getPreferences(row.recipientUserId);
+    if (!preferences.whatsappEnabled) return { reason: 'WHATSAPP_DISABLED' };
+    if (!this.isTypeEnabled(preferences, row.type)) return { reason: 'TYPE_DISABLED' };
+    if (!hasWhatsAppConsent(preferences)) return { reason: 'CONSENT_INVALID' };
+    if (
+      !row.destinationConsentAt ||
+      row.destinationConsentAt.getTime() !== preferences.whatsappConsentAt!.getTime()
+    )
+      return { reason: 'DESTINATION_CHANGED' };
+    return { phoneE164: preferences.whatsappPhoneE164! };
+  }
+
+  /**
+   * Called periodically by NotificationsWorker: retries due definite
+   * retryable failures, and marks attempts whose outcome was lost (still
+   * SENDING after the lease) as UNKNOWN for operator review.
+   */
   async retryDueWhatsApp(): Promise<number> {
     const now = new Date();
+    await this.prisma.notification.updateMany({
+      where: { channel: 'WHATSAPP', status: 'SENDING', scheduledAt: { lt: now } },
+      data: { status: 'UNKNOWN', failureCode: 'OUTCOME_NOT_RECORDED', scheduledAt: null },
+    });
     const due = await this.prisma.notification.findMany({
       where: {
         channel: 'WHATSAPP',
@@ -384,25 +483,37 @@ export class NotificationsService {
   ): Promise<NotificationPreferencesDto> {
     const current = await this.getPreferences(userId);
     const { whatsappPhone, whatsappConsent, ...flags } = body;
-    void whatsappConsent; // enforced by the schema when enabling
+    // Already normalized to E.164 by the schema, so "+505 8888-1234" and
+    // "+50588881234" are the same destination.
+    const phone = whatsappPhone ?? current.whatsappPhoneE164;
+    if ((whatsappConsent || flags.whatsappEnabled) && !this.whatsapp)
+      throw new BadRequestException('WhatsApp notifications are not available yet.');
+    if ((whatsappConsent || flags.whatsappEnabled) && !phone)
+      throw new BadRequestException('A WhatsApp number is required.');
+
+    // Consent applies to one number. Fresh consent records that number; a
+    // different number without it turns WhatsApp off until consent is given.
+    const consent = whatsappConsent
+      ? {
+          whatsappConsentAt: new Date(),
+          whatsappConsentVersion: WHATSAPP_CONSENT_VERSION,
+          whatsappConsentPhoneE164: phone,
+        }
+      : {};
+    const consentedPhone = whatsappConsent ? phone : current.whatsappConsentPhoneE164;
+    const whatsappEnabled =
+      phone !== consentedPhone
+        ? false
+        : (flags.whatsappEnabled ?? (whatsappConsent ? true : current.whatsappEnabled));
+
     const merged = {
       inAppEnabled: flags.inAppEnabled ?? current.inAppEnabled,
       visitorRegistered: flags.visitorRegistered ?? current.visitorRegistered,
       visitorEntered: flags.visitorEntered ?? current.visitorEntered,
       visitorExited: flags.visitorExited ?? current.visitorExited,
-      whatsappEnabled: flags.whatsappEnabled ?? current.whatsappEnabled,
-      whatsappPhoneE164: whatsappPhone ?? current.whatsappPhoneE164,
+      whatsappEnabled,
+      whatsappPhoneE164: phone,
     };
-    if (flags.whatsappEnabled === true) {
-      if (!this.whatsapp)
-        throw new BadRequestException('WhatsApp notifications are not available yet.');
-      if (!merged.whatsappPhoneE164)
-        throw new BadRequestException('A WhatsApp number is required.');
-    }
-    const consent =
-      flags.whatsappEnabled === true
-        ? { whatsappConsentAt: new Date(), whatsappConsentVersion: WHATSAPP_CONSENT_VERSION }
-        : {};
 
     const updated = await this.prisma.notificationPreference.upsert({
       where: { userId },
@@ -430,7 +541,7 @@ export class NotificationsService {
       visitorRegistered: row.visitorRegistered,
       visitorEntered: row.visitorEntered,
       visitorExited: row.visitorExited,
-      whatsappEnabled: row.whatsappEnabled && this.whatsapp !== null,
+      whatsappEnabled: hasWhatsAppConsent(row) && this.whatsapp !== null,
       whatsappPhone: row.whatsappPhoneE164,
       whatsappAvailable: this.whatsapp !== null,
     };
