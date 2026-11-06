@@ -65,11 +65,12 @@ Acceso allows residents to securely invite visitors, visitors to register withou
 > invitation/visitor/security policy field, changes forward-only and
 > audited), residents receive in-app notifications for visitor
 > registration/entry/exit and pass revocation with per-type preferences
-> (`apps/web/src/app/resident/notifications`; in-app only — email was
-> retired as a notification channel in favor of WhatsApp, not yet
-> implemented), admins have an operational
+> (`apps/web/src/app/resident/notifications`; in-app, plus opt-in
+> WhatsApp arrival notices that are implemented but disabled until
+> configured — see docs/whatsapp-setup.md), admins have an operational
 > dashboard and a security-relevant audit trail
-> (`apps/web/src/app/admin/audit`), the "currently inside" view is
+> (`apps/web/src/app/admin/audit`), the "entered today" view (the product
+> is entry-only; there is no exit scan or "currently inside" state) is
 > correct regardless of how much access history an organization has
 > accumulated (no longer a bounded recent-events window), and a
 > multi-role/multi-organization user is asked explicitly which to act as

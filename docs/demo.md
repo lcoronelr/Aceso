@@ -44,9 +44,10 @@ Principal / Entrada de Servicio.
 ## Script
 
 1. **Admin overview.** Log in as `admin@demo.acceso.local` → `/admin`. Point out the operational
-   dashboard (units, residents, guards, active invitations, visitors currently inside, entries/
-   denials today) and the left nav (Viviendas, Residentes, Seguridad, Entradas, Historial de
-   acceso, Auditoría, Configuración).
+   dashboard (setup checklist, active invitations, visitors who entered today, entries/denials
+   today) and the left nav, grouped into daily operations (Historial de acceso, Visitantes,
+   Vehículos) and community setup (Viviendas, Residentes, Guardias, Entradas, Configuración,
+   Auditoría).
 2. **Show org settings.** `/admin/settings` — General/Invitaciones/Visitantes/Seguridad tabs.
    Point out the identity-check requirement toggle under Seguridad; mention policy changes only
    affect future invitations/registrations, never already-issued passes.

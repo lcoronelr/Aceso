@@ -21,15 +21,15 @@ The API writes one JSON line per request (`route`, `status`,
 `durationMs`, no bodies or tokens) plus JSON application logs. Search
 Railway's log view for:
 
-| Signal             | Search                                                                    | Action                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Server errors      | `"level":"error"` or `"status":5`                                         | Read the matching `requestId`; 5xx on `/security/gates/:gateId/entries` is urgent                                        |
-| API not ready      | `/health/ready` returning 503                                             | Check the Postgres/Redis services                                                                                        |
-| Rate limiting      | `"status":429`                                                            | A few is normal; many from `/auth/refresh` means client-IP setup is wrong (see deployment.md "Client IP behind a proxy") |
-| Failed scans       | `gate_scan decision=INVALID` / `decision=DENIED reason=…`                 | Spikes of INVALID suggest damaged or wrong QR codes at a gate                                                            |
-| Slow confirmations | `"route":"/api/v1/security/gates/:gateId/entries"` with high `durationMs` | Above ~1500 ms, check database load                                                                                      |
-| Activation email   | `Activation email submission failed`                                      | Check Resend domain and quota                                                                                            |
-| WhatsApp           | `WhatsApp delivery … failed: <code>`                                      | `META_190` = token invalid (rotate); repeated `HTTP_429` = Meta rate limit                                               |
+| Signal             | Search                                                                    | Action                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server errors      | `"level":"error"` or `"status":5`                                         | Read the matching `requestId`; 5xx on `/security/gates/:gateId/entries` is urgent                                                                                                                                                         |
+| API not ready      | `/health/ready` returning 503                                             | Check the Postgres/Redis services                                                                                                                                                                                                         |
+| Rate limiting      | `"status":429`                                                            | A few is normal; many from `/auth/refresh` means client-IP setup is wrong (see deployment.md "Client IP behind a proxy")                                                                                                                  |
+| Failed scans       | `gate_scan decision=INVALID` / `decision=DENIED reason=…`                 | Spikes of INVALID suggest damaged or wrong QR codes at a gate                                                                                                                                                                             |
+| Slow confirmations | `"route":"/api/v1/security/gates/:gateId/entries"` with high `durationMs` | Above ~1500 ms, check database load                                                                                                                                                                                                       |
+| Activation email   | `Activation email submission failed`                                      | Check Resend domain and quota                                                                                                                                                                                                             |
+| WhatsApp           | `WhatsApp delivery <id> attempt <n>: <code>`                              | `META_190` = token invalid (rotate); repeated `META_130429` / `HTTP_429` = Meta rate limit; any `UNKNOWN` row (pilot measurements) means Meta may or may not have the message: it is not resent, so check with the resident if it matters |
 
 Recommended: an external uptime check of `/health/ready` every minute with
 an alert to the operator's phone. Any monitor that can poll a URL works;
@@ -65,11 +65,14 @@ Three layers, from Railway's documentation
    (for example an encrypted disk image) and delete dumps older than the
    retention period you set in the privacy notice.
 
-**Verified so far:** `verify:restore` was run against an isolated local
-database (27 tables, 12 migrations; all row counts matched). It has **not**
-yet been run against the Railway database, and no Railway volume restore
-has been rehearsed. Do both before go-live: run the command above once,
-and restore a volume backup into a separate environment.
+**Verified so far (local only):** `verify:restore` was run against an
+isolated local database (27 tables, 12 migrations at the time; all row
+counts matched). It has **not** been run against the Railway database, and
+no Railway volume backup or point-in-time restore has been rehearsed. A
+local restore proves the script and dump format work; it is not evidence
+that Railway backups exist or can be restored. Do both before go-live:
+run the command above once, and restore a Railway backup into a separate
+environment.
 
 **To restore production data** after a bad data change: prefer PITR to
 just before the change; otherwise a volume backup; otherwise
@@ -91,13 +94,14 @@ releases, so the previous release keeps working against the new schema
 and a code rollback never needs a schema rollback. Take a backup before
 anything that rewrites or locks a large table.
 
-Migrations added on this branch, all additive and safe with the previous
-release:
+Migrations added since `b20c7eb` (the last commit on Railway's `main`),
+all additive in schema; apply them in order before deploying the code:
 
-| Migration                                   | Adds                                                                               |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `20261105000000_add_password_reset_tokens`  | `password_reset_tokens` table                                                      |
-| `20261106000000_add_whatsapp_notifications` | WhatsApp opt-in columns on `notification_preferences`; an index on `notifications` |
+| Migration                                           | Adds                                                                                                                                                                            |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261105000000_add_password_reset_tokens`          | `password_reset_tokens` table                                                                                                                                                   |
+| `20261106000000_add_whatsapp_notifications`         | WhatsApp opt-in columns on `notification_preferences`; an index on `notifications`                                                                                              |
+| `20261107000000_bind_whatsapp_consent_and_outcomes` | WhatsApp outcome statuses (`SENDING`, `ACCEPTED`, `UNKNOWN`, `CANCELLED`), `providerMessageId`, consent bound to a number; turns off existing WhatsApp opt-ins (expected: none) |
 
 ## Rollback
 
@@ -108,6 +112,15 @@ image is retained (24 hours to 15 days depending on plan,
 after that, **Redeploy** rebuilds from that commit. Roll back the web and
 API services together if the release changed both. Because migrations are
 additive, leave the schema as it is.
+
+One exception to plan for: the new notification statuses (`SENDING`,
+`ACCEPTED`, `UNKNOWN`, `CANCELLED`) appear only on WhatsApp rows, and a
+release older than `20261107000000_bind_whatsapp_consent_and_outcomes`
+cannot read them. While WhatsApp is disabled no such rows exist and
+rollback is unaffected. If WhatsApp has been enabled, before rolling back
+past that migration either delete the WhatsApp delivery rows
+(`DELETE FROM notifications WHERE channel = 'WHATSAPP'`; the in-app notices
+are separate) or set their status to `FAILED`.
 
 ## Configuration and secrets
 
@@ -166,7 +179,7 @@ Platform super admin → community page → **Medición del piloto** (or
 | Do visitors complete registration? | invitations created vs registered, median minutes to register, expired unregistered                                                                    |
 | Do gates work?                     | confirmed vs denied entries, denials by reason; failed scans from `gate_scan` log lines                                                                |
 | How fast is confirmation?          | `durationMs` of `POST …/entries` in the request logs (server time; the guard's own decision time is not measured)                                      |
-| Do notices arrive?                 | in-app count, WhatsApp sent / failed by code                                                                                                           |
+| Do notices arrive?                 | in-app count; WhatsApp accepted by Meta (not confirmed delivered), failed by code, unknown, cancelled                                                  |
 | Where will support time go?        | pending and expired activations, activation email failures, import row errors; password-reset requests via `audit_events` (`PASSWORD_RESET_REQUESTED`) |
 
 No new tracking was added for this: everything comes from records the app
