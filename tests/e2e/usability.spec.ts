@@ -575,3 +575,68 @@ test('a resident opts in to WhatsApp only with a number and explicit consent', a
     { whatsappEnabled: true, whatsappPhone: '+505 8888 1234', whatsappConsent: true },
   ]);
 });
+
+test('a stopped import reports what committed and what was not processed', async ({ page }) => {
+  await mockSession(page, 'ORGANIZATION_ADMIN', async (route, path) => {
+    if (path !== '/organizations/org/residents/import') return false;
+    await route.fulfill({
+      json: {
+        dryRun: false,
+        stoppedAtLine: 3,
+        totals: {
+          rows: 3,
+          unitsCreated: 1,
+          residentsCreated: 1,
+          residentsAdded: 0,
+          linksCreated: 1,
+          unchanged: 0,
+          errors: 0,
+          notProcessed: 2,
+          activationsNeeded: 1,
+          activationEmailsSent: 0,
+          activationEmailsFailed: 1,
+        },
+        rows: [
+          {
+            line: 2,
+            unitCode: '61',
+            unitAction: 'CREATE',
+            residentAction: 'CREATE',
+            status: 'OK',
+            activationEmail: 'FAILED',
+          },
+          {
+            line: 3,
+            unitCode: '62',
+            unitAction: null,
+            residentAction: null,
+            status: 'ERROR',
+            error: 'NOT_PROCESSED',
+          },
+          {
+            line: 4,
+            unitCode: '63',
+            unitAction: null,
+            residentAction: null,
+            status: 'ERROR',
+            error: 'NOT_PROCESSED',
+          },
+        ],
+      },
+    });
+    return true;
+  });
+  await page.goto('/admin/residents/import');
+  await page.locator('#import-file').setInputFiles({
+    name: 'r.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('codigo_vivienda,nombre_vivienda\n61,Casa 61\n'),
+  });
+  await page.getByRole('button', { name: /revisar archivo|check file/i }).click();
+  const region = page.getByRole('region', { name: /vista previa|preview/i });
+  await expect(region.getByRole('alert')).toContainText(/se detuvo en la fila 3|stopped at row 3/i);
+  await expect(region.getByText(/no se procesó|not processed:/i)).toHaveCount(2);
+  await expect(
+    region.getByText(/correo de activación no enviado|activation email not sent/i),
+  ).toBeVisible();
+});

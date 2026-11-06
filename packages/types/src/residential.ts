@@ -156,7 +156,12 @@ export type ResidentImportRowError =
   | 'MEMBER_WITH_OTHER_ROLE'
   | 'MEMBERSHIP_DISABLED'
   | 'ACCOUNT_PENDING_ELSEWHERE'
-  | 'FAILED';
+  /** Someone else changed this home/resident during the import: re-run to finish it. */
+  | 'CHANGED_DURING_IMPORT'
+  /** The row's data was rejected by the database (e.g. a constraint). */
+  | 'FAILED'
+  /** Not attempted: the import stopped earlier because of a system error. */
+  | 'NOT_PROCESSED';
 
 export interface ResidentImportRowDto {
   /** 1-based line number in the uploaded file (the header is line 1). */
@@ -165,14 +170,23 @@ export interface ResidentImportRowDto {
   unitAction: 'CREATE' | 'EXISTS' | null;
   /** CREATE: new account; ADD: existing account joins; LINK: existing resident gets this home. */
   residentAction: 'CREATE' | 'ADD' | 'LINK' | 'ALREADY_LINKED' | null;
+  /** ERROR rows may still have committed part of their work (see unitAction). */
   status: 'OK' | 'UNCHANGED' | 'ERROR';
   error?: ResidentImportRowError;
+  /** New accounts only: whether the activation email went out now. */
+  activationEmail?: 'SENT' | 'FAILED' | 'NOT_SENT';
 }
 
 export interface ResidentImportResultDto {
   dryRun: boolean;
   /** Present when the file itself could not be read (no rows processed). */
   fileError?: 'MISSING_COLUMNS' | 'NO_ROWS' | 'TOO_MANY_ROWS';
+  /**
+   * Set when a system error (e.g. the database became unreachable) stopped
+   * the import at this line. Earlier rows are reported as they committed;
+   * this and later rows are NOT_PROCESSED. Re-running the file is safe.
+   */
+  stoppedAtLine?: number;
   totals: {
     rows: number;
     unitsCreated: number;
@@ -181,6 +195,7 @@ export interface ResidentImportResultDto {
     linksCreated: number;
     unchanged: number;
     errors: number;
+    notProcessed: number;
     /** New accounts that need an activation link (emailed or pending). */
     activationsNeeded: number;
     activationEmailsSent: number;

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type { ResidentRelationshipType } from '@acceso/database';
 import type {
@@ -89,6 +89,43 @@ interface Person {
  * email, and links are all looked up first), so it cannot create duplicate
  * accounts, memberships, or activation emails.
  */
+function prismaCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined;
+}
+
+/**
+ * A failure caused by this row's data (Prisma P2xxx request errors, or a
+ * domain exception from provisioning), as opposed to a systemic failure
+ * (connection, P1xxx, unexpected errors) that would affect every later row.
+ */
+function isRowLevelError(error: unknown): boolean {
+  return /^P2\d{3}$/.test(prismaCode(error) ?? '') || error instanceof HttpException;
+}
+
+function errorName(error: unknown): string {
+  return prismaCode(error) ?? (error instanceof Error ? error.name : 'unknown');
+}
+
+/** A systemic failure after part of the row committed; carries that partial outcome. */
+class ImportStopped extends Error {
+  constructor(public readonly outcome: ResidentImportRowDto) {
+    super('IMPORT_STOPPED');
+  }
+}
+
+function notProcessed(row: { line: number; unitCode: string }): ResidentImportRowDto {
+  return {
+    line: row.line,
+    unitCode: row.unitCode,
+    unitAction: null,
+    residentAction: null,
+    status: 'ERROR',
+    error: 'NOT_PROCESSED',
+  };
+}
+
 @Injectable()
 export class ResidentImportService {
   private readonly logger = new Logger('ResidentImport');
@@ -114,6 +151,7 @@ export class ResidentImportService {
         linksCreated: 0,
         unchanged: 0,
         errors: 0,
+        notProcessed: 0,
         activationsNeeded: 0,
         activationEmailsSent: 0,
         activationEmailsFailed: 0,
@@ -148,10 +186,41 @@ export class ResidentImportService {
 
     for (const row of parsed) {
       result.totals.rows++;
-      const outcome = isParsed(row)
-        ? await this.applyRow(organizationId, row, { units, people, seen }, input, actor, result)
-        : row;
-      if (outcome.status === 'ERROR') result.totals.errors++;
+      let outcome: ResidentImportRowDto;
+      if (result.stoppedAtLine !== undefined) {
+        outcome = notProcessed(row);
+      } else if (!isParsed(row)) {
+        outcome = row;
+      } else {
+        // The whole row (home and resident) is inside this boundary, so one
+        // row's failure is reported against that row instead of aborting
+        // the request after earlier rows already committed.
+        try {
+          outcome = await this.applyRow(
+            organizationId,
+            row,
+            { units, people, seen },
+            input,
+            actor,
+            result,
+          );
+        } catch (error) {
+          this.logger.warn(`Import row ${row.line} failed: ${errorName(error)}`);
+          if (error instanceof ImportStopped) {
+            result.stoppedAtLine = row.line;
+            outcome = error.outcome;
+          } else if (isRowLevelError(error)) {
+            outcome = { ...notProcessed(row), error: 'FAILED' };
+          } else {
+            // Systemic (database unreachable, unexpected error): stop rather
+            // than report later rows as if they had been attempted.
+            result.stoppedAtLine = row.line;
+            outcome = notProcessed(row);
+          }
+        }
+      }
+      if (outcome.error === 'NOT_PROCESSED') result.totals.notProcessed++;
+      else if (outcome.status === 'ERROR') result.totals.errors++;
       if (outcome.status === 'UNCHANGED') result.totals.unchanged++;
       result.rows.push(outcome);
     }
@@ -163,7 +232,11 @@ export class ResidentImportService {
         actorType: 'USER',
         actorId: actor.userId,
         action: 'RESIDENT_IMPORT_COMPLETED',
-        metadata: { ...result.totals, sendActivationEmails: input.sendActivationEmails },
+        metadata: {
+          ...result.totals,
+          sendActivationEmails: input.sendActivationEmails,
+          stopped: result.stoppedAtLine !== undefined,
+        },
         ipAddress: actor.ipAddress,
         requestId: actor.requestId,
       });
@@ -273,14 +346,23 @@ export class ResidentImportService {
     if (unit && unit.status !== 'ACTIVE') return fail('UNIT_INACTIVE');
     if (unit) {
       outcome.unitAction = 'EXISTS';
-    } else {
-      unit = input.dryRun
-        ? { id: `planned:${row.unitCode}`, status: 'ACTIVE' }
-        : await this.createUnit(organizationId, row, actor);
+    } else if (input.dryRun) {
+      unit = { id: `planned:${row.unitCode}`, status: 'ACTIVE' };
       state.units.set(row.unitCode, unit);
       outcome.unitAction = 'CREATE';
       outcome.status = 'OK';
       result.totals.unitsCreated++;
+    } else {
+      const created = await this.createUnit(organizationId, row, actor);
+      unit = { id: created.id, status: created.status };
+      state.units.set(row.unitCode, unit);
+      // Created concurrently by someone else: re-check it like any existing home.
+      if (unit.status !== 'ACTIVE') return fail('UNIT_INACTIVE');
+      outcome.unitAction = created.created ? 'CREATE' : 'EXISTS';
+      if (created.created) {
+        outcome.status = 'OK';
+        result.totals.unitsCreated++;
+      }
     }
     if (!row.email) return outcome;
 
@@ -301,7 +383,7 @@ export class ResidentImportService {
 
     if (!input.dryRun) {
       try {
-        await this.applyResident(
+        outcome.activationEmail = await this.applyResident(
           organizationId,
           row,
           unit.id,
@@ -313,10 +395,41 @@ export class ResidentImportService {
           result,
         );
       } catch (error) {
-        this.logger.warn(
-          `Import row ${row.line} failed: ${error instanceof Error ? error.name : 'unknown'}`,
-        );
-        return fail(error instanceof ConflictException ? 'ACCOUNT_PENDING_ELSEWHERE' : 'FAILED');
+        if (!(error instanceof ConflictException)) {
+          // Keep what this row already committed (e.g. its new home) in the report.
+          this.logger.warn(`Import row ${row.line} failed: ${errorName(error)}`);
+          if (isRowLevelError(error)) return fail('FAILED');
+          throw new ImportStopped(fail('FAILED'));
+        }
+        // The account or membership changed since the file was read (e.g. a
+        // concurrent import). Re-check eligibility from the database and
+        // finish only what is still missing, never creating a duplicate.
+        const fresh = (await this.loadPeople(organizationId, [row])).get(row.email);
+        if (fresh) state.people.set(row.email, fresh);
+        if (
+          fresh?.membershipId &&
+          fresh.role === 'RESIDENT' &&
+          fresh.membershipStatus === 'ACTIVE'
+        ) {
+          outcome.residentAction = fresh.links.has(unit.id) ? 'ALREADY_LINKED' : 'LINK';
+          if (outcome.residentAction === 'ALREADY_LINKED') return outcome;
+          await this.applyResident(
+            organizationId,
+            row,
+            unit.id,
+            'LINK',
+            fresh,
+            input,
+            actor,
+            state,
+            result,
+          );
+          action = 'LINK';
+        } else if (fresh && !fresh.canJoin && !fresh.membershipId) {
+          return fail('ACCOUNT_PENDING_ELSEWHERE');
+        } else {
+          return fail('CHANGED_DURING_IMPORT');
+        }
       }
     } else {
       const planned = person ?? { canJoin: true, links: new Set<string>() };
@@ -331,6 +444,7 @@ export class ResidentImportService {
     if (action === 'CREATE') result.totals.residentsCreated++;
     if (action === 'ADD') result.totals.residentsAdded++;
     result.totals.linksCreated++;
+    outcome.residentAction = action;
     outcome.status = 'OK';
     return outcome;
   }
@@ -345,7 +459,7 @@ export class ResidentImportService {
     actor: ActorContext,
     state: { people: Map<string, Person> },
     result: ResidentImportResultDto,
-  ): Promise<void> {
+  ): Promise<ResidentImportRowDto['activationEmail']> {
     if (action === 'LINK') {
       await this.residents.assignToUnit(
         organizationId,
@@ -356,7 +470,7 @@ export class ResidentImportService {
         actor,
       );
       person!.links.add(unitId);
-      return;
+      return undefined;
     }
     const provisioned = await this.residents.provision(
       organizationId,
@@ -378,12 +492,20 @@ export class ResidentImportService {
       canJoin: true,
       links: new Set([unitId]),
     });
-    if (provisioned.activation.required) {
-      result.totals.activationsNeeded++;
-      const status = provisioned.activation.deliveryStatus;
-      if (status === 'SENT' || status === 'DEVELOPMENT') result.totals.activationEmailsSent++;
-      if (status === 'FAILED') result.totals.activationEmailsFailed++;
+    if (!provisioned.activation.required) return undefined;
+    result.totals.activationsNeeded++;
+    const status = provisioned.activation.deliveryStatus;
+    if (status === 'SENT' || status === 'DEVELOPMENT') {
+      result.totals.activationEmailsSent++;
+      return 'SENT';
     }
+    if (status === 'FAILED') {
+      // The account exists; re-importing will not email again. Send it from
+      // the resident's profile ("resend activation").
+      result.totals.activationEmailsFailed++;
+      return 'FAILED';
+    }
+    return 'NOT_SENT';
   }
 
   private async createUnit(organizationId: string, row: ParsedRow, actor: ActorContext) {
@@ -402,14 +524,15 @@ export class ResidentImportService {
         ipAddress: actor.ipAddress,
         requestId: actor.requestId,
       });
-      return { id: unit.id, status: unit.status as string };
+      return { id: unit.id, status: unit.status as string, created: true };
     } catch (error) {
-      // Created concurrently since the file was read: use the existing home.
-      if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002') {
+      // Created concurrently since the file was read: report the existing
+      // home (not as newly created) and let the caller re-check its status.
+      if (prismaCode(error) === 'P2002') {
         const existing = await this.prisma.unit.findUniqueOrThrow({
           where: { organizationId_code: { organizationId, code: row.unitCode } },
         });
-        return { id: existing.id, status: existing.status as string };
+        return { id: existing.id, status: existing.status as string, created: false };
       }
       throw error;
     }

@@ -378,8 +378,13 @@
         "MEMBER_WITH_OTHER_ROLE": "Este correo ya pertenece a la comunidad con otro rol (por ejemplo, guardia).",
         "MEMBERSHIP_DISABLED": "Este residente está desactivado. Reactivalo desde su ficha.",
         "ACCOUNT_PENDING_ELSEWHERE": "Esta cuenta todavía no terminó su activación en otra comunidad.",
-        "FAILED": "No se pudo importar esta fila. Intentá de nuevo."
-      }
+        "FAILED": "No se pudo importar esta fila. Intentá de nuevo.",
+        "CHANGED_DURING_IMPORT": "Otra persona cambió esta vivienda o residente durante la importación. Volvé a importar para completarlo.",
+        "NOT_PROCESSED": "No se procesó: la importación se detuvo antes."
+      },
+      "stopped": "La importación se detuvo en la fila {line} por un error del sistema. Las filas anteriores quedaron como se indica; las demás no se procesaron. Podés volver a importar el mismo archivo: lo ya importado no se duplica.",
+      "totalsNotProcessed": "Filas sin procesar",
+      "emailFailedRow": "correo de activación no enviado: reenviarlo desde la ficha"
     }
   },
   "resident": {

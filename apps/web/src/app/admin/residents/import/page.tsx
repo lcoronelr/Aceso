@@ -159,6 +159,9 @@ export default function ResidentImportPage() {
                     [t.totalsLinks, shown.totals.linksCreated],
                     [t.totalsUnchanged, shown.totals.unchanged],
                     [t.totalsErrors, shown.totals.errors],
+                    ...(shown.totals.notProcessed
+                      ? ([[t.totalsNotProcessed, shown.totals.notProcessed]] as const)
+                      : []),
                   ] as const
                 ).map(([label, value]) => (
                   <div key={label} className="rounded-control bg-slate-50 p-3">
@@ -171,6 +174,15 @@ export default function ResidentImportPage() {
                   </div>
                 ))}
               </dl>
+
+              {shown.stoppedAtLine !== undefined && (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-control bg-danger-50 p-3 text-sm text-danger-700"
+                >
+                  {t.stopped.replace('{line}', String(shown.stoppedAtLine))}
+                </p>
+              )}
 
               {result && (
                 <div role="status" className="mt-4 space-y-2 text-sm text-slate-700">
@@ -255,7 +267,14 @@ export default function ResidentImportPage() {
                       <tr key={row.line}>
                         <td className="py-2 pr-3 text-slate-500">{row.line}</td>
                         <td className="py-2 pr-3 font-medium text-slate-900">{row.unitCode}</td>
-                        <td className="py-2 pr-3 text-slate-700">{changeLabel(row)}</td>
+                        <td className="py-2 pr-3 text-slate-700">
+                          {changeLabel(row)}
+                          {row.activationEmail === 'FAILED' && (
+                            <span className="block text-xs text-danger-700">
+                              {t.emailFailedRow}
+                            </span>
+                          )}
+                        </td>
                         <td
                           className={`py-2 ${row.status === 'ERROR' ? 'text-danger-700' : 'text-slate-700'}`}
                         >

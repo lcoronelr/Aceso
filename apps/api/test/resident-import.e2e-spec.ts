@@ -1,11 +1,12 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { DevEmailNotificationProvider } from '../src/notifications/providers/dev-email-notification.provider.js';
+import { EmailDeliveryError } from '../src/notifications/providers/email-notification-provider.interface.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import { resetRateLimits } from './utils/reset-rate-limits.js';
@@ -317,5 +318,191 @@ describe('Resident CSV import (e2e)', () => {
       dryRun: true,
     });
     expect(preview.body.totals).toMatchObject({ rows: 3, errors: 0 });
+  });
+
+  describe('failures and retries', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const threeRows = [
+      HEADER,
+      '61,Casa 61,Uno,uno@import.test,',
+      '62,Casa 62,Dos,dos@import.test,',
+      '63,Casa 63,Tres,tres@import.test,',
+    ].join('\n');
+
+    /** Fails creating the given home code once, with the given database error. */
+    function failHomeCreation(code: string, error: object) {
+      const create = prisma.unit.create.bind(prisma.unit);
+      let failed = false;
+      vi.spyOn(prisma.unit, 'create').mockImplementation(((args: { data: { code: string } }) => {
+        if (args.data.code === code && !failed) {
+          failed = true;
+          return Promise.reject(Object.assign(new Error('db'), error));
+        }
+        return create(args as never);
+      }) as never);
+    }
+
+    const summarize = (body: { rows: { line: number; status: string; error?: string }[] }) =>
+      body.rows.map((row) => [row.line, row.status, row.error ?? null]);
+
+    it('reports a recoverable home failure on its row and keeps going; a re-run finishes only that', async () => {
+      const { organization, token } = await adminOf();
+      failHomeCreation('62', { code: 'P2000' });
+
+      const first = await runImport(organization.id, token, threeRows);
+      expect(first.status).toBe(200);
+      expect(summarize(first.body)).toEqual([
+        [2, 'OK', null],
+        [3, 'ERROR', 'FAILED'],
+        [4, 'OK', null],
+      ]);
+      expect(first.body.totals).toMatchObject({ unitsCreated: 2, residentsCreated: 2, errors: 1 });
+      expect(first.body.stoppedAtLine).toBeUndefined();
+      vi.restoreAllMocks();
+
+      const retry = await runImport(organization.id, token, threeRows);
+      expect(summarize(retry.body)).toEqual([
+        [2, 'UNCHANGED', null],
+        [3, 'OK', null],
+        [4, 'UNCHANGED', null],
+      ]);
+      expect(retry.body.totals).toMatchObject({ unitsCreated: 1, residentsCreated: 1, errors: 0 });
+      expect(await counts(organization.id)).toMatchObject({
+        units: 3,
+        memberships: 3,
+        links: 3,
+        tokens: 3,
+      });
+    });
+
+    it('stops honestly on a systemic failure, reporting what committed and what was not attempted', async () => {
+      const { organization, token } = await adminOf();
+      failHomeCreation('62', { code: 'P1001' }); // database unreachable
+
+      const first = await runImport(organization.id, token, threeRows);
+      expect(first.status).toBe(200);
+      expect(first.body.stoppedAtLine).toBe(3);
+      expect(summarize(first.body)).toEqual([
+        [2, 'OK', null],
+        [3, 'ERROR', 'NOT_PROCESSED'],
+        [4, 'ERROR', 'NOT_PROCESSED'],
+      ]);
+      expect(first.body.totals).toMatchObject({
+        unitsCreated: 1,
+        residentsCreated: 1,
+        notProcessed: 2,
+        errors: 0,
+      });
+      expect(await counts(organization.id)).toMatchObject({ units: 1, memberships: 1 });
+      vi.restoreAllMocks();
+
+      const retry = await runImport(organization.id, token, threeRows);
+      expect(retry.body.totals).toMatchObject({
+        unitsCreated: 2,
+        residentsCreated: 2,
+        unchanged: 1,
+        errors: 0,
+      });
+      expect(await counts(organization.id)).toMatchObject({
+        units: 3,
+        memberships: 3,
+        links: 3,
+        tokens: 3,
+      });
+    });
+
+    it('two concurrent identical imports create everything exactly once', async () => {
+      const { organization, token } = await adminOf();
+
+      const responses = await Promise.all([
+        runImport(organization.id, token, file, { sendActivationEmails: true }),
+        runImport(organization.id, token, file, { sendActivationEmails: true }),
+      ]);
+
+      for (const response of responses) expect(response.status).toBe(200);
+      const errors = responses.flatMap((r) =>
+        (r.body.rows as { error?: string }[]).filter((row) => row.error).map((row) => row.error),
+      );
+      // Losing a race is reported as "changed during import" at worst, never as a duplicate.
+      expect(errors.every((error) => error === 'CHANGED_DURING_IMPORT')).toBe(true);
+      expect(responses.reduce((sum, r) => sum + r.body.totals.unitsCreated, 0)).toBe(3);
+      expect(responses.reduce((sum, r) => sum + r.body.totals.residentsCreated, 0)).toBe(2);
+      expect(await counts(organization.id)).toMatchObject({
+        units: 3,
+        memberships: 2,
+        links: 3,
+        tokens: 2,
+      });
+      expect(
+        email
+          .getCaptured()
+          .map((m) => m.to)
+          .sort(),
+      ).toEqual(['ana@import.test', 'luis@import.test']);
+
+      const settledRun = await runImport(organization.id, token, file, {
+        sendActivationEmails: true,
+      });
+      expect(settledRun.body.totals).toMatchObject({ unchanged: 4, errors: 0 });
+    });
+
+    it('reports a failed activation email per row, never re-sends it on re-import, and allows a resend', async () => {
+      const { organization, token } = await adminOf();
+      vi.spyOn(email, 'send').mockRejectedValueOnce(new EmailDeliveryError('EMAIL_PROVIDER_DOWN'));
+      const oneResident = `${HEADER}\n70,Casa 70,Correo,correo@import.test,\n`;
+
+      const first = await runImport(organization.id, token, oneResident, {
+        sendActivationEmails: true,
+      });
+      expect(first.body.rows[0]).toMatchObject({ status: 'OK', activationEmail: 'FAILED' });
+      expect(first.body.totals).toMatchObject({
+        activationEmailsFailed: 1,
+        activationEmailsSent: 0,
+      });
+      vi.restoreAllMocks();
+      email.reset();
+
+      const retry = await runImport(organization.id, token, oneResident, {
+        sendActivationEmails: true,
+      });
+      expect(retry.body.rows[0]).toMatchObject({ status: 'UNCHANGED' });
+      expect(email.getCaptured()).toHaveLength(0);
+
+      const membership = await prisma.organizationMembership.findFirstOrThrow({
+        where: { organizationId: organization.id, user: { email: 'correo@import.test' } },
+      });
+      const resend = await request(app.getHttpServer())
+        .post(
+          `/api/v1/organizations/${organization.id}/residents/${membership.id}/resend-activation`,
+        )
+        .set('Authorization', `Bearer ${token}`);
+      expect(resend.status).toBe(201);
+      expect(email.getCaptured().map((m) => m.to)).toEqual(['correo@import.test']);
+    });
+
+    it('re-checks a home created concurrently as inactive instead of counting it as new', async () => {
+      const { organization, token } = await adminOf();
+      const create = prisma.unit.create.bind(prisma.unit);
+      vi.spyOn(prisma.unit, 'create').mockImplementationOnce((async (args: {
+        data: { organizationId: string; code: string; displayName: string };
+      }) => {
+        // Someone else creates (and deactivates) the same home first.
+        await create({ data: { ...args.data, status: 'INACTIVE' } } as never);
+        throw Object.assign(new Error('unique'), { code: 'P2002' });
+      }) as never);
+
+      const response = await runImport(
+        organization.id,
+        token,
+        `${HEADER}\n80,Casa 80,Ana,ana80@import.test,\n`,
+      );
+
+      expect(response.body.rows[0]).toMatchObject({ status: 'ERROR', error: 'UNIT_INACTIVE' });
+      expect(response.body.totals).toMatchObject({ unitsCreated: 0, residentsCreated: 0 });
+      expect(await prisma.user.count({ where: { email: 'ana80@import.test' } })).toBe(0);
+    });
   });
 });

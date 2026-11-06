@@ -378,8 +378,13 @@
         "MEMBER_WITH_OTHER_ROLE": "This email already belongs to the community with another role (for example, guard).",
         "MEMBERSHIP_DISABLED": "This resident is deactivated. Reactivate them from their profile.",
         "ACCOUNT_PENDING_ELSEWHERE": "This account has not finished activating in another community yet.",
-        "FAILED": "This row could not be imported. Try again."
-      }
+        "FAILED": "This row could not be imported. Try again.",
+        "CHANGED_DURING_IMPORT": "Someone else changed this home or resident during the import. Import again to finish it.",
+        "NOT_PROCESSED": "Not processed: the import stopped earlier."
+      },
+      "stopped": "The import stopped at row {line} because of a system error. Earlier rows are as shown; the rest were not processed. You can import the same file again: what was already imported is not duplicated.",
+      "totalsNotProcessed": "Rows not processed",
+      "emailFailedRow": "activation email not sent: resend it from the profile"
     }
   },
   "resident": {
