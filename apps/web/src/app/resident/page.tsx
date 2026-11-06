@@ -11,6 +11,7 @@ import { useLiveResource } from '@/lib/use-live-resource';
 import { renderNotificationMessage } from '@/lib/notification-message';
 import { formatInTimeZone } from '@/lib/timezone';
 import { RefreshStatus } from '@/components/RefreshStatus';
+import { LatestAttempt } from '@/components/LatestAttempt';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
@@ -124,6 +125,11 @@ export default function ResidentHomePage() {
                               invitation.organizationTimezone,
                             )}
                           </p>
+                          <LatestAttempt
+                            attempt={invitation.accessPass?.latestAttempt}
+                            timeZone={invitation.organizationTimezone}
+                            className="mt-1"
+                          />
                         </div>
                         <InvitationStatus invitation={invitation} />
                       </Link>

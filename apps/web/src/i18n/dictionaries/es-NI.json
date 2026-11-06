@@ -530,6 +530,20 @@
       "whatsappDisable": "Desactivar avisos por WhatsApp",
       "whatsappEnabledAs": "Activado para {phone}.",
       "whatsappError": "No pudimos guardar el cambio. Revisá el número e intentá de nuevo."
+    },
+    "attempt": {
+      "label": "Último intento en la entrada",
+      "entry": "Entrada confirmada",
+      "denied": "Entrada denegada",
+      "deniedNote": "Un intento denegado no revoca ni usa el pase; el estado del pase es el que aparece arriba.",
+      "reasons": {
+        "ID_NOT_PRESENTED": "No presentó documento",
+        "ID_MISMATCH": "El documento no coincidía",
+        "OUTSIDE_SCHEDULE": "Fuera del horario permitido",
+        "PASS_NOT_VALID": "El pase no era válido en ese momento",
+        "DECLINED_AT_GATE": "Rechazada en la entrada",
+        "OTHER": "Otro motivo"
+      }
     }
   },
   "invitationLookup": {

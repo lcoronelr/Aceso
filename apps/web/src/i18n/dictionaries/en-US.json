@@ -530,6 +530,20 @@
       "whatsappDisable": "Turn off WhatsApp notices",
       "whatsappEnabledAs": "On for {phone}.",
       "whatsappError": "We couldn’t save the change. Check the number and try again."
+    },
+    "attempt": {
+      "label": "Latest gate attempt",
+      "entry": "Entry confirmed",
+      "denied": "Entry denied",
+      "deniedNote": "A denied attempt does not revoke or use the pass; the pass status is shown above.",
+      "reasons": {
+        "ID_NOT_PRESENTED": "ID not presented",
+        "ID_MISMATCH": "ID did not match",
+        "OUTSIDE_SCHEDULE": "Outside the allowed schedule",
+        "PASS_NOT_VALID": "Pass not valid at that time",
+        "DECLINED_AT_GATE": "Declined at the gate",
+        "OTHER": "Other reason"
+      }
     }
   },
   "invitationLookup": {

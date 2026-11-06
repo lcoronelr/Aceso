@@ -1,8 +1,10 @@
-import type { AccessEventType, AccessPassStatus } from '@acceso/database';
+import type { AccessDecisionReason, AccessEventType, AccessPassStatus } from '@acceso/database';
 import type {
   AccessPassEffectiveStatus,
   AccessPassSummaryDto,
+  GateAttemptSummaryDto,
   PassResolutionState,
+  ResidentDenialReason,
 } from '@acceso/types';
 
 /**
@@ -60,11 +62,59 @@ export function computePassResolutionState(
  * Builds the resident-facing AccessPassSummaryDto, including the
  * Phase 6 lastEntryAt/lastExitAt fields — derived from AccessEvent
  * history (never a stored boolean/timestamp on AccessPass itself, same
- * "computed, not persisted" philosophy as effective status). Shared by
+ * "computed, not persisted" philosophy as effective status), plus the
+ * latest gate attempt so a resident sees a denial without it ever
+ * changing the pass status. Shared by
  * InvitationsService and AccessPassesService so both compute this
  * identically. A pass can have multiple ENTRY/EXIT events (DAY_PASS);
  * only the most recent of each is reported.
  */
+const RESIDENT_DENIAL_REASON: Record<AccessDecisionReason, ResidentDenialReason> = {
+  IDENTITY_NOT_PRESENTED: 'ID_NOT_PRESENTED',
+  IDENTITY_MISMATCH: 'ID_MISMATCH',
+  OUTSIDE_RECURRING_SCHEDULE: 'OUTSIDE_SCHEDULE',
+  PASS_EXPIRED: 'PASS_NOT_VALID',
+  PASS_REVOKED: 'PASS_NOT_VALID',
+  PASS_USED: 'PASS_NOT_VALID',
+  OUTSIDE_VALIDITY: 'PASS_NOT_VALID',
+  GUARD_DENIED: 'DECLINED_AT_GATE',
+  VISITOR_BLOCKED: 'DECLINED_AT_GATE',
+  OTHER: 'OTHER',
+};
+
+interface SummaryEvent {
+  id: string;
+  eventType: AccessEventType;
+  occurredAt: Date;
+  createdAt: Date;
+  decisionReason: AccessDecisionReason | null;
+}
+
+/**
+ * The latest confirmed entry or recorded denial. Ordered by occurredAt,
+ * then createdAt, then id, so events with equal timestamps always resolve
+ * the same way.
+ */
+export function latestGateAttempt(events: SummaryEvent[]): GateAttemptSummaryDto | null {
+  const latest = events
+    .filter((event) => event.eventType === 'ENTRY' || event.eventType === 'DENIED')
+    .sort(
+      (a, b) =>
+        b.occurredAt.getTime() - a.occurredAt.getTime() ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
+    )[0];
+  if (!latest) return null;
+  return {
+    outcome: latest.eventType === 'ENTRY' ? 'ENTRY' : 'DENIED',
+    occurredAt: latest.occurredAt.toISOString(),
+    reason:
+      latest.eventType === 'DENIED'
+        ? RESIDENT_DENIAL_REASON[latest.decisionReason ?? 'OTHER']
+        : null,
+  };
+}
+
 export function toAccessPassSummary(
   pass: {
     status: AccessPassStatus;
@@ -72,7 +122,7 @@ export function toAccessPassSummary(
     validUntil: Date;
     revokedAt: Date | null;
   },
-  events: { eventType: AccessEventType; occurredAt: Date }[],
+  events: SummaryEvent[],
   now: Date = new Date(),
 ): AccessPassSummaryDto {
   const lastEntry = events
@@ -86,5 +136,6 @@ export function toAccessPassSummary(
     status: computeEffectivePassStatus(pass, now),
     lastEntryAt: lastEntry?.occurredAt.toISOString() ?? null,
     lastExitAt: lastExit?.occurredAt.toISOString() ?? null,
+    latestAttempt: latestGateAttempt(events),
   };
 }

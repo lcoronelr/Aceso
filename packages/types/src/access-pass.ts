@@ -23,6 +23,33 @@ export interface AccessPassSummaryDto {
   lastEntryAt?: string | null;
   /** Timestamp of the most recent confirmed EXIT, if any. */
   lastExitAt?: string | null;
+  /**
+   * The most recent gate attempt (confirmed entry or recorded denial),
+   * derived from AccessEvents. Independent of `status`: a denial never
+   * revokes or consumes the pass. Optional while API versions roll out.
+   */
+  latestAttempt?: GateAttemptSummaryDto | null;
+}
+
+/**
+ * Resident-facing reason for a denied attempt: deliberately coarse. A
+ * blocked visitor reads as DECLINED_AT_GATE (the community blocklist is
+ * not disclosed to hosts); pass-validity denials collapse into
+ * PASS_NOT_VALID.
+ */
+export type ResidentDenialReason =
+  | 'ID_NOT_PRESENTED'
+  | 'ID_MISMATCH'
+  | 'OUTSIDE_SCHEDULE'
+  | 'PASS_NOT_VALID'
+  | 'DECLINED_AT_GATE'
+  | 'OTHER';
+
+export interface GateAttemptSummaryDto {
+  outcome: 'ENTRY' | 'DENIED';
+  occurredAt: string;
+  /** Null for ENTRY. */
+  reason: ResidentDenialReason | null;
 }
 
 /** Response for POST /invitations/:token/register — the one time the raw pass URL is ever returned. */

@@ -640,3 +640,112 @@ test('a stopped import reports what committed and what was not processed', async
     region.getByText(/correo de activación no enviado|activation email not sent/i),
   ).toBeVisible();
 });
+
+test('the invitation form and its confirmation sit in one centered column on desktop, full width on a phone', async ({
+  page,
+}) => {
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/invitations' || route.request().method() !== 'POST') return false;
+    await route.fulfill({
+      status: 201,
+      json: {
+        shareUrl: 'https://app.example.test/i/share-token',
+        invitation: {
+          id: 'inv-1',
+          visitorName: 'Visita centrada',
+          unitDisplayName: 'Casa 12',
+          organizationTimezone: 'America/Managua',
+          type: 'SINGLE_USE',
+          status: 'PENDING_REGISTRATION',
+          validFrom: '2026-09-10T12:00:00Z',
+          validUntil: '2026-09-11T05:59:00Z',
+          recurrence: null,
+          accessPass: null,
+        },
+      },
+    });
+    return true;
+  });
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const noOverflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/resident/invitations/new');
+  await expect(page.locator('#visitorName')).toBeVisible();
+  const main = await box('main#portal-content');
+  const form = await box('main#portal-content form');
+  const heading = await box('main#portal-content h1');
+  // Centered within the content area, at a readable width; heading aligned with the form.
+  expect(Math.abs(form.x + form.width / 2 - (main.x + main.width / 2))).toBeLessThan(2);
+  expect(form.width).toBeLessThanOrEqual(577);
+  expect(form.width).toBeGreaterThan(500);
+  expect(Math.abs(heading.x - form.x)).toBeLessThan(1);
+  expect(await noOverflow()).toBe(true);
+
+  await page.locator('#visitorName').fill('Visita centrada');
+  await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
+  await expect(page.getByText('Visita centrada').first()).toBeVisible();
+  const card = await box('main#portal-content h1 + div');
+  expect(Math.abs(card.x + card.width / 2 - (main.x + main.width / 2))).toBeLessThan(2);
+  expect(card.width).toBeLessThanOrEqual(577);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/resident/invitations/new');
+  await expect(page.locator('#visitorName')).toBeVisible();
+  const phoneMain = await box('main#portal-content');
+  const phoneForm = await box('main#portal-content form');
+  // Fills the page width inside the usual 20px page padding.
+  expect(Math.abs(phoneForm.width - (phoneMain.width - 40))).toBeLessThan(2);
+  expect(await noOverflow()).toBe(true);
+});
+
+test('resident home shows the latest gate attempt on an active pass, and nothing when there is none', async ({
+  page,
+}) => {
+  const invitation = (id: string, visitorName: string, latestAttempt?: unknown) => ({
+    id,
+    visitorName,
+    unitDisplayName: 'Casa 12',
+    organizationTimezone: 'America/Managua',
+    type: 'SINGLE_USE',
+    status: 'REGISTERED',
+    validFrom: '2026-09-10T12:00:00Z',
+    validUntil: '2099-09-11T05:59:00Z',
+    recurrence: null,
+    accessPass: {
+      status: 'ACTIVE',
+      lastEntryAt: null,
+      ...(latestAttempt === undefined ? {} : { latestAttempt }),
+    },
+  });
+  await mockSession(page, 'RESIDENT', async (route, path) => {
+    if (path !== '/me/invitations') return false;
+    await route.fulfill({
+      json: {
+        ...emptyList,
+        data: [
+          invitation('a', 'Visita denegada', {
+            outcome: 'DENIED',
+            occurredAt: '2026-09-10T21:15:00Z',
+            reason: 'ID_NOT_PRESENTED',
+          }),
+          invitation('b', 'Visita sin intento', null),
+          invitation('c', 'Visita de API anterior'), // field missing
+        ],
+        pagination: { page: 1, limit: 20, total: 3, totalPages: 1 },
+      },
+    });
+    return true;
+  });
+  await page.goto('/resident');
+  const denied = page.getByRole('link', { name: /visita denegada/i });
+  await expect(denied).toContainText(/último intento en la entrada|latest gate attempt/i);
+  // Community time: 21:15 UTC is 3:15 p. m. in Managua.
+  await expect(denied).toContainText(/entrada denegada — no presentó documento — .*3:15/i);
+  for (const name of [/visita sin intento/i, /visita de api anterior/i]) {
+    const row = page.getByRole('link', { name });
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText(/último intento|latest gate attempt/i);
+  }
+});

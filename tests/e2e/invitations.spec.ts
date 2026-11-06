@@ -324,3 +324,80 @@ test('admin loads settings, changes a safe policy value, and restores it', async
   await page.locator('#max-invitation-duration').blur();
   await expect(page.getByText(/cambios guardados|changes saved/i)).toBeVisible();
 });
+
+/**
+ * The resident sees the latest gate attempt next to the pass status: a
+ * denial for a missing ID is shown without revoking or using the pass, and
+ * a later successful entry replaces it as the latest attempt.
+ */
+test('a denied attempt is shown to the resident, then a successful retry supersedes it', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
+  await page.goto('/resident/invitations/new');
+  const runId = Date.now();
+  const visitorName = `Playwright Denied Visitor ${runId}`;
+  await page.locator('#visitorName').fill(visitorName);
+  await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
+  const invitationUrl = (await page.locator('p.break-all').textContent())!.trim();
+
+  const visitorContext = await browser.newContext();
+  const visitorPage = await visitorContext.newPage();
+  await visitorPage.goto(invitationUrl);
+  await visitorPage.locator('#fullName').fill(visitorName);
+  await visitorPage.locator('#documentType').selectOption('CEDULA');
+  await visitorPage.locator('#documentNumber').fill(`001-${String(runId).slice(-6)}-0003D`);
+  await visitorPage.locator('input[type="checkbox"]').check();
+  await visitorPage
+    .getByRole('button', { name: /completar registro|complete registration/i })
+    .click();
+  await expect(visitorPage).toHaveURL(/\/p\//);
+  const passToken = new URL(visitorPage.url()).pathname.split('/').pop()!;
+  await visitorContext.close();
+
+  const guardContext = await browser.newContext();
+  const guard = await guardContext.newPage();
+  const lookUp = async () => {
+    await guard
+      .getByRole('button', { name: /ingresar código manualmente|enter code manually/i })
+      .click();
+    await guard.getByLabel(/código del pase|pass code/i).fill(passToken);
+    await guard.getByRole('button', { name: /^buscar$|^look up$/i }).click();
+    await expect(guard.getByText(visitorName)).toBeVisible();
+  };
+  await login(guard, fixture.guardEmail, /\/security$/);
+
+  // 1. Denied: no ID presented.
+  await lookUp();
+  await guard.getByRole('button', { name: /no presentó documento|no document/i }).click();
+  await expect(guard.getByText(/acceso denegado|access denied/i).first()).toBeVisible();
+
+  await page.goto('/resident/invitations');
+  const row = page.getByRole('row', { name: new RegExp(visitorName) });
+  await expect(row).toContainText(
+    /entrada denegada — no presentó documento|entry denied — id not presented/i,
+  );
+  await row.click();
+  const pass = page.getByText(/^(pase de acceso|access pass)$/i).locator('..');
+  await expect(pass).toContainText(/activo|active/i);
+  await expect(page.getByText(/último intento en la entrada|latest gate attempt/i)).toBeVisible();
+  await expect(
+    page.getByText(/no revoca ni usa el pase|does not revoke or use the pass/i),
+  ).toBeVisible();
+
+  // 2. Admitted after showing the ID: the latest attempt becomes the entry.
+  await guard.getByRole('button', { name: /escanear otro|scan another/i }).click();
+  await lookUp();
+  await guard.getByRole('button', { name: /documento coincide|document matches/i }).click();
+  await guard.getByRole('button', { name: /confirmar entrada|confirm entry/i }).click();
+  await expect(guard.getByText(/entrada registrada|entry recorded/i).first()).toBeVisible();
+  await guardContext.close();
+
+  await page.reload();
+  await expect(page.getByText(/entrada confirmada|entry confirmed/i).first()).toBeVisible();
+  await expect(page.getByText(/entrada denegada|entry denied/i)).toHaveCount(0);
+  // A single-use pass is used by the confirmed entry, never by the denial.
+  await expect(pass).toContainText(/usado|used/i);
+});
