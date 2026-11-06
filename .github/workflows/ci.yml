@@ -134,6 +134,13 @@ jobs:
   security:
     name: Dependency and secret scan
     runs-on: ubuntu-latest
+    # gitleaks-action lists a pull request's commits through the API on
+    # pull_request events, which needs pull-requests: read (it fails with
+    # 403 "Resource not accessible by integration" otherwise). Read-only;
+    # this job only.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
