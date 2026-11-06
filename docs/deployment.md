@@ -159,7 +159,11 @@ Rollback redeploys the previous known-good immutable image tag (by git
 SHA) — production never rebuilds from source to "roll back." Any migration
 shipped alongside a rolled-back release must itself be backward compatible
 with the previous code version, which is why the expand-and-contract
-pattern above is mandatory for breaking schema changes.
+pattern above is mandatory for breaking schema changes. The concrete
+Railway steps are in [operations.md](./operations.md#rollback), including
+the extra procedure for rolling back past the WhatsApp outcome migration
+(new enum values older releases cannot read; delivery rows must never be
+made retryable).
 
 ## Health and readiness
 

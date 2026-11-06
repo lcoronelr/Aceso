@@ -113,14 +113,72 @@ after that, **Redeploy** rebuilds from that commit. Roll back the web and
 API services together if the release changed both. Because migrations are
 additive, leave the schema as it is.
 
-One exception to plan for: the new notification statuses (`SENDING`,
-`ACCEPTED`, `UNKNOWN`, `CANCELLED`) appear only on WhatsApp rows, and a
-release older than `20261107000000_bind_whatsapp_consent_and_outcomes`
-cannot read them. While WhatsApp is disabled no such rows exist and
-rollback is unaffected. If WhatsApp has been enabled, before rolling back
-past that migration either delete the WhatsApp delivery rows
-(`DELETE FROM notifications WHERE channel = 'WHATSAPP'`; the in-app notices
-are separate) or set their status to `FAILED`.
+### Rolling back past the WhatsApp outcome migration
+
+Applies only when rolling back to a release older than
+`20261107000000_bind_whatsapp_consent_and_outcomes` (for example Railway's
+current `main`, `b20c7eb`, or the `38e59e9` pilot-readiness release).
+
+**First check whether anything needs doing** (read-only):
+
+```sql
+SELECT status, count(*) FROM notifications WHERE channel = 'WHATSAPP' GROUP BY status;
+```
+
+No rows: WhatsApp was never used; skip to step 4, and still keep
+`WHATSAPP_PROVIDER` unset while the older release runs.
+
+Why a procedure is needed: newer releases store WhatsApp outcomes as
+`SENDING`, `ACCEPTED`, `UNKNOWN`, and `CANCELLED`. Older releases cannot read
+those values (Prisma fails on an unknown enum value; the `38e59e9` pilot
+metrics query reads WhatsApp statuses), and the `38e59e9` worker resends any
+WhatsApp row that is `PENDING` or `FAILED` with fewer than 3 attempts (its
+`deliverWhatsApp` sends for any status except `SENT`). So rows must never be
+made `FAILED`/`PENDING` with attempts left — that would resend accepted,
+ambiguous, or cancelled notices.
+
+1. **Disable dispatch and drain.** In Railway, remove `WHATSAPP_PROVIDER`
+   from the API service variables and redeploy the **current** release. With
+   no provider the current code queues no WhatsApp messages and starts no
+   retry timer. Wait until Railway shows only the new deployment (the old
+   container has stopped) and then 2 more minutes (the attempt lease). The
+   API logs must show no `WhatsApp delivery` lines after that.
+2. **Prepare the records** (one transaction, preserves everything):
+   `psql "<railway postgres url>" --single-transaction -f scripts/whatsapp-rollback/prepare.sql`.
+   It copies all WhatsApp rows unchanged into `whatsapp_rollback_archive`,
+   maps `ACCEPTED` → `SENT` (the older code's terminal state), and turns every
+   other WhatsApp row into `FAILED` with the attempt limit used and its
+   original state kept in `failureCode` (e.g. `ROLLBACK_CANCELLED:NOT_A_MEMBER`).
+   Nothing becomes retryable. It refuses to run twice.
+3. **Verify** (read-only): `psql "<url>" -f scripts/whatsapp-rollback/verify.sql`;
+   both counts must be `0`.
+4. **Roll back** the API and web services in Railway (above). Keep
+   `WHATSAPP_PROVIDER` **unset for as long as the older release runs**: the
+   `38e59e9` code would send under its older consent rules (a number change
+   kept the previous consent), and `b20c7eb` has no WhatsApp support at all.
+5. **Re-enabling delivery** is safe only after rolling **forward** to a release
+   that includes `20261107000000_bind_whatsapp_consent_and_outcomes`, with
+   migrations applied and WhatsApp still disabled. Then optionally run
+   `scripts/whatsapp-rollback/restore-after-roll-forward.sql` to bring back the
+   original `ACCEPTED` / `UNKNOWN` / `CANCELLED` labels (an attempt that was in
+   flight becomes `UNKNOWN`; nothing is made sendable), confirm
+   `SELECT count(*) FROM notifications WHERE channel = 'WHATSAPP' AND status IN ('PENDING','FAILED') AND "attemptCount" < 3;`
+   returns `0`, and only then set `WHATSAPP_PROVIDER` again and redeploy.
+   Drop `whatsapp_rollback_archive` once it has been reviewed; it holds
+   visitor names and follows the same 30-day retention as delivery rows.
+
+**Destructive alternative:** if the delivery records are not needed, run step
+1, then `DELETE FROM notifications WHERE channel = 'WHATSAPP';` (in-app notices
+are separate rows and are kept), then steps 4–5. This loses the record of
+which notices were accepted, ambiguous, or cancelled.
+
+The added enum values stay in the PostgreSQL type (they cannot be removed
+without rebuilding it); that is harmless, because older releases only fail
+when they read a row holding one, and step 2 leaves none.
+
+The SQL is verified against the `38e59e9` worker's actual retry conditions in
+`apps/api/test/whatsapp-rollback.e2e-spec.ts` (isolated test database). It has
+not been run against Railway.
 
 ## Configuration and secrets
 

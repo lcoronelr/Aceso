@@ -138,4 +138,6 @@ review-fixes branch; where something was verified only locally, the item says so
       database or Redis outage, or an internet outage at the gate (docs/security.md "Incident
       response basics", docs/operations.md).
 - [ ] Rollback rehearsed once: Railway → Deployments → previous deployment → Rollback, for both
-      services; migrations are additive and stay in place (docs/operations.md "Rollback").
+      services; migrations are additive and stay in place (docs/operations.md "Rollback"). If
+      WhatsApp was ever enabled, follow "Rolling back past the WhatsApp outcome migration"
+      first; never make WhatsApp rows `FAILED`/`PENDING` with attempts left.
