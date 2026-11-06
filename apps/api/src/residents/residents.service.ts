@@ -10,7 +10,10 @@ import type {
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { ProvisioningService } from '../provisioning/provisioning.service.js';
+import {
+  ProvisioningService,
+  type ProvisionOptions,
+} from '../provisioning/provisioning.service.js';
 import { buildPaginationMeta, paginationSkip } from '../common/pagination.util.js';
 
 interface ActorContext {
@@ -81,6 +84,7 @@ export class ResidentsService {
     organizationId: string,
     body: ProvisionResidentRequest,
     actor: ActorContext,
+    options: ProvisionOptions = {},
   ): Promise<ProvisionResidentResponseDto> {
     let units: UnitAssignmentSummaryDto[] = [];
     let assignmentId: string | undefined;
@@ -120,6 +124,7 @@ export class ResidentsService {
           },
         ];
       },
+      options,
     );
     if (assignmentId)
       await this.audit.record({

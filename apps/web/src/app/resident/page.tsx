@@ -11,18 +11,27 @@ import { useLiveResource } from '@/lib/use-live-resource';
 import { renderNotificationMessage } from '@/lib/notification-message';
 import { formatInTimeZone } from '@/lib/timezone';
 import { RefreshStatus } from '@/components/RefreshStatus';
+import { LatestAttempt } from '@/components/LatestAttempt';
 import { LoadingState, ErrorState } from '@/components/PageStates';
 
 const dictionary = getDictionary();
 const t = dictionary.experience;
 
+const INACTIVE = new Set(['EXPIRED', 'REVOKED', 'USED']);
+
+/** Still usable: not expired/revoked, and its pass (if any) not used up or revoked. */
+function isActive(invitation: InvitationDto): boolean {
+  return !INACTIVE.has(invitation.status) && !INACTIVE.has(invitation.accessPass?.status ?? '');
+}
+
 async function loadHome() {
-  const [invitations, units, notifications] = await Promise.all([
-    listInvitations({ limit: 5 }),
+  const [invitations, units, arrivals] = await Promise.all([
+    // Newest first; enough to find the handful still active.
+    listInvitations({ limit: 20 }),
     getMyUnits(),
-    listNotifications({ limit: 4 }),
+    listNotifications({ limit: 5, type: 'VISITOR_ENTERED' }),
   ]);
-  return { invitations, units, notifications };
+  return { active: invitations.data.filter(isActive).slice(0, 5), units, arrivals };
 }
 
 function InvitationStatus({ invitation }: { invitation: InvitationDto }) {
@@ -85,25 +94,10 @@ export default function ResidentHomePage() {
       {!data && !resource.error && <LoadingState label={dictionary.resident.common.loading} />}
       {data && (
         <>
-          <section className="flex flex-wrap items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
-            <House size={20} className="text-slate-400" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {data.units.length ? t.yourHomes : t.noUnits}
-              </h2>
-              <p className="mt-1 text-sm text-slate-700">
-                {data.units.length
-                  ? data.units
-                      .map((unit) => `${unit.displayName} · ${unit.organizationName}`)
-                      .join(' / ')
-                  : t.noUnitsBody}
-              </p>
-            </div>
-          </section>
           <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
             <section className="overflow-hidden rounded-card border border-slate-200 bg-white">
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
-                <h2 className="font-semibold text-slate-900">{t.recentInvitations}</h2>
+                <h2 className="font-semibold text-slate-900">{t.activePasses}</h2>
                 <Link
                   href="/resident/invitations"
                   className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"
@@ -112,9 +106,9 @@ export default function ResidentHomePage() {
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </Link>
               </div>
-              {data.invitations.data.length ? (
+              {data.active.length ? (
                 <ul className="divide-y divide-slate-100">
-                  {data.invitations.data.map((invitation) => (
+                  {data.active.map((invitation) => (
                     <li key={invitation.id}>
                       <Link
                         href={`/resident/invitations/${invitation.id}`}
@@ -131,6 +125,11 @@ export default function ResidentHomePage() {
                               invitation.organizationTimezone,
                             )}
                           </p>
+                          <LatestAttempt
+                            attempt={invitation.accessPass?.latestAttempt}
+                            timeZone={invitation.organizationTimezone}
+                            className="mt-1"
+                          />
                         </div>
                         <InvitationStatus invitation={invitation} />
                       </Link>
@@ -140,14 +139,14 @@ export default function ResidentHomePage() {
               ) : (
                 <div className="p-8 text-center">
                   <Ticket size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-semibold text-slate-700">{t.noInvitations}</p>
-                  <p className="mt-2 text-sm text-slate-500">{t.noInvitationsBody}</p>
+                  <p className="mt-3 text-sm font-semibold text-slate-700">{t.noActivePasses}</p>
+                  <p className="mt-2 text-sm text-slate-500">{t.noActivePassesBody}</p>
                 </div>
               )}
             </section>
             <section className="overflow-hidden rounded-card border border-slate-200 bg-white">
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
-                <h2 className="font-semibold text-slate-900">{t.recentActivity}</h2>
+                <h2 className="font-semibold text-slate-900">{t.recentArrivals}</h2>
                 <Link
                   href="/resident/notifications"
                   className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"
@@ -156,9 +155,9 @@ export default function ResidentHomePage() {
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </Link>
               </div>
-              {data.notifications.data.length ? (
+              {data.arrivals.data.length ? (
                 <ul className="divide-y divide-slate-100">
-                  {data.notifications.data.map((notification) => (
+                  {data.arrivals.data.map((notification) => (
                     <li key={notification.id} className="flex gap-3 p-5">
                       <span
                         className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.readAt ? 'bg-slate-200' : 'bg-emerald-500'}`}
@@ -181,11 +180,26 @@ export default function ResidentHomePage() {
               ) : (
                 <div className="p-8 text-center">
                   <Bell size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-                  <p className="mt-3 text-sm text-slate-500">{t.noActivity}</p>
+                  <p className="mt-3 text-sm text-slate-500">{t.noArrivals}</p>
                 </div>
               )}
             </section>
           </div>
+          <section className="flex flex-wrap items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
+            <House size={20} className="text-slate-400" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                {data.units.length ? t.yourHomes : t.noUnits}
+              </h2>
+              <p className="mt-1 text-sm text-slate-700">
+                {data.units.length
+                  ? data.units
+                      .map((unit) => `${unit.displayName} · ${unit.organizationName}`)
+                      .join(' / ')
+                  : t.noUnitsBody}
+              </p>
+            </div>
+          </section>
         </>
       )}
     </div>

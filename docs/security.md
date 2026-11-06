@@ -62,11 +62,14 @@ threat-by-threat analysis.
   returned in the JSON response body for the client to hold in memory;
   the refresh token is set via an `HttpOnly`, `SameSite=Strict` cookie
   (`Secure` in production) scoped to the `/api/v1/auth` path only.
-- Login and refresh are rate-limited (Redis `INCR`/`EXPIRE`, keyed by IP +
-  normalized email) — see [Rate limiting](#rate-limiting). Password reset
-  is not implemented yet (no email delivery exists before Phase 7); when
-  it lands it must follow the same "don't reveal whether the email exists"
-  rule already applied to login.
+- Login is rate-limited per IP + normalized email; refresh is limited per
+  session, with separate limits for invalid tokens — see
+  [Rate limiting](#rate-limiting) and
+  [Refresh rate limiting](#refresh-rate-limiting).
+- Forgotten passwords are recovered with an emailed single-use link that
+  never reveals whether an address has an account, and completing it
+  signs the account out everywhere — see
+  [Password recovery](#password-recovery).
 - `POST /api/v1/auth/logout` revokes the current session; because
   `JwtAuthGuard` re-checks the `Session` row (not just the JWT's
   signature/expiry) on every request, revocation is immediate — an
@@ -74,7 +77,7 @@ threat-by-threat analysis.
   its session is revoked. `POST /api/v1/auth/logout-all` revokes every
   session for the user.
 - There is no public self-registration endpoint. Only
-  `login`/`logout`/`logout-all`/`refresh`/`me`/`activate` exist under
+  `login`/`logout`/`logout-all`/`refresh`/`me`/`activate`/`password-reset/*` exist under
   `/api/v1/auth`; provisioning users (and granting `OrganizationMembership`
   roles) is an admin-controlled action, not something a client can request
   for itself — see [Authorization](#authorization) and
@@ -857,6 +860,40 @@ assigned gate and `eventType=ENTRY`, reached only through a proven
 security endpoint uses). It is not the same code path as
 `currentVisitors` above.
 
+### Gate exception: pass lookup (no QR)
+
+Pilot policy, chosen by the product owner: **pass lookup only.** A visitor
+who cannot show a usable QR (dead phone, deleted message) can be admitted
+only through a pass a resident already issued:
+
+1. The guard picks the destination home and types at least two letters of
+   the visitor's name (`POST /security/gates/:gateId/lookup`). Only passes
+   of the guard's assigned gate's community, for that home, that would be
+   admitted right now are returned (at most 5; never blocked, revoked,
+   expired, used up, or out of schedule). Both inputs are required, so the
+   endpoint cannot list a community's or a home's visitors; it is rate
+   limited (20 / 5 min per guard) and every search is audited
+   (`MANUAL_LOOKUP_SEARCHED`: home and result count, not the typed name).
+2. Confirming (`POST …/manual-entries`) runs the same revalidation,
+   atomic redemption, and idempotency as a QR entry. Because the QR was not
+   presented, the **identity check is mandatory regardless of community
+   policy**: only `MATCHED` admits; `MISMATCH` / `NOT_PRESENTED` record a
+   denial.
+3. The event is an ordinary `ENTRY` (so counts, notifications, and history
+   work unchanged) with `metadata = { method: 'MANUAL_LOOKUP', reason,
+authorizedByUserId }`, where the authorizer is the resident whose
+   invitation is the basis. The audit action is
+   `MANUAL_LOOKUP_ENTRY_CONFIRMED`. The admin access log labels these
+   entries "sin QR (búsqueda manual)".
+
+Never authorization: a name match alone, the guard's assertion, or lost
+connectivity. No pass means no entry through the app; the resident must
+invite the visitor (or the community's paper procedure applies, see
+operations.md "Gate internet outage"). `MANUAL_ENTRY` stays reserved for a
+future approved override without a pass, which this policy does not
+include. Tests: `apps/api/test/manual-lookup.e2e-spec.ts`,
+`tests/e2e/lookup.spec.ts`.
+
 ## Time handling
 
 - All timestamps are stored as UTC instants via Prisma `DateTime`, per
@@ -1015,22 +1052,37 @@ predictable counter.
 ## Rate limiting
 
 `RateLimitGuard` (`apps/api/src/common/guards/rate-limit.guard.ts`) is a
-fixed-window limiter backed by Redis `INCR`/`EXPIRE`, keyed by client IP
-plus a secondary key: the **authenticated user's id** when the route is
-behind `JwtAuthGuard` (which runs first as a global guard, so
-`request.authContext` is already populated), else the normalized `email`
-request-body field for the public auth routes that have no authenticated
-user yet. This two-tier key means brute force against one account spread
-across many IPs, and a spray across many accounts from one IP, are both
-bounded independently — and, since Phase 4, that an authenticated
-per-actor limit (like invitation creation) actually bounds one resident's
-behavior rather than an IP's, which matters because bare-IP keying would
-let every resident behind the same NAT/office/apartment-building network
-share one bucket. (This IP-only gap is exactly what Phase 4 fixed — an
-integration-test run surfaced it as cross-test rate-limit contamination,
-tracked down to the guard falling back to a shared `-` key for any route
-with no `email` field in its body.) Applied today via `@RateLimit()` to
-`POST /auth/login` (10/5 min), `POST /auth/refresh` (30/5 min),
+fixed-window limiter backed by Redis (`RateLimiterService` runs `INCR` and
+`EXPIRE` in one Lua script, so a counter can never be left without an
+expiry — the earlier two-command version could leave a permanent lockout
+if the process died between them, and the script repairs any such key it
+finds). A 429 carries `Retry-After`.
+
+Every `@RateLimit` declares its **key strategy** explicitly
+(`RateLimitKeyStrategy`), and a route may declare several limits that all
+must pass:
+
+- `ip` — trusted client IP only. Used by every public route (refresh,
+  activation, token inspection/resolution, visitor registration, reset
+  completion). Before this was explicit, the guard fell back to a raw
+  body `email` field on public routes — and the guard reads the body
+  before validation — so a caller could rotate an arbitrary `email` value
+  to mint fresh buckets, including on refresh's coarse ceiling.
+- `user` — the authenticated user id (server-derived), so residents or
+  guards sharing a NAT never share a bucket.
+- `email` — IP plus normalized email (bounded length), for per-account
+  limits. Always paired with an `ip` limit on the same route, because the
+  email is caller-chosen: login has 10 / 5 min per IP + email **and** 100 /
+  5 min per IP; password-reset requests pair theirs with a per-IP limit in
+  `PasswordResetService`.
+
+Integration tests clear rate-limit counters before each test
+(`test/utils/isolate-rate-limits.ts`, isolated test Redis only), so
+per-IP limits shared by the whole test run cannot leak between tests.
+
+Applied today via `@RateLimit()` to
+`POST /auth/login` (see above), `POST /auth/refresh` (see
+[Refresh rate limiting](#refresh-rate-limiting)),
 `POST /auth/activate` (10/5 min), `POST /me/invitations` (20/5 min, per
 resident), the public `GET /invitations/resolve/:token` (30/5 min, per
 IP — no authenticated user to key by), the public
@@ -1046,8 +1098,92 @@ the same two-tier scheme as every other authenticated route; no special
 handling was needed to get per-guard isolation. `POST
 /me/invitations/:invitationId/pass/revoke` is likewise keyed by
 authenticated `userId` with no separate consideration needed. Password
-reset, OTP/MFA verification, and manual-lookup search will get the same
-treatment as each ships in its respective phase.
+recovery has its own layered limits (see
+[Password recovery](#password-recovery)).
+
+**Client IP.** Every IP-keyed bucket depends on `request.ip` being the
+real client. Behind a hosting proxy it is the proxy's address unless
+`CLIENT_IP_HEADER` (Railway: `x-real-ip`) or `TRUST_PROXY` is set — without
+either, every user would share one bucket per scope. `TRUST_PROXY=true` is
+rejected at boot because it trusts the client-supplied leftmost
+`X-Forwarded-For` entry. Setup and verification: docs/deployment.md
+"Client IP behind a proxy."
+
+### Refresh rate limiting
+
+Every full page load calls `POST /auth/refresh` (the access token lives
+only in memory), so the old 30-per-5-minutes-per-IP bucket was shared by
+every user behind one NAT, carrier-grade NAT, or — before `CLIENT_IP_HEADER`
+— the hosting proxy. It also counted logged-out page loads. The limits are
+now (`REFRESH_LIMITS`, `apps/api/src/auth/auth.service.ts`):
+
+| Bucket         | Key                    | Limit       | Counts                                                                                                  |
+| -------------- | ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
+| Flood ceiling  | IP                     | 600 / 5 min | every request (guard on the route)                                                                      |
+| Per session    | server-side session id | 30 / 5 min  | valid refresh tokens                                                                                    |
+| Invalid tokens | IP                     | 30 / 5 min  | presented-but-invalid, revoked, expired, or replayed tokens; past the limit they get 429 instead of 401 |
+
+- The per-session key is the session id found by looking the token up —
+  never a value the caller chooses, so forged cookies cannot mint fresh
+  buckets.
+- Valid sessions are never blocked by another client's invalid traffic
+  from the same address (only the coarse flood ceiling is shared).
+- A request without a refresh cookie does no lookup and counts only
+  toward the flood ceiling.
+- The per-session check runs before the token is rotated, so a rate-limited
+  request does not burn the token: the same cookie works once the window
+  resets (`Retry-After`). Reuse detection is unchanged.
+- Client side (`apps/web/src/lib/api.ts`): refreshes are deduplicated per
+  tab and serialized across tabs with a Web Lock, so two tabs restoring at
+  once never send the same token twice (which reuse detection would treat
+  as theft and revoke the session). Visitor and legal pages skip the
+  session bootstrap entirely (`isSessionlessPath`).
+
+Regression tests: `apps/api/test/rate-limits.e2e-spec.ts` (36 refreshes
+from one IP across 12 sessions, forged-token floods, spoofed
+`X-Forwarded-For`, per-session limit and recovery, window expiry, key
+repair, both proxy modes).
+
+### Password recovery
+
+`POST /auth/password-reset/request` → emailed link →
+`/reset-password?token=…` → `POST /auth/password-reset/inspect` and
+`POST /auth/password-reset/complete` (`PasswordResetService`).
+
+- **Non-enumerating.** The request endpoint returns `204` with no body for
+  any well-formed email. Lookup, token creation, and sending run after
+  the response, so timing does not depend on whether the account exists.
+  Unknown, disabled, and not-yet-activated accounts get nothing (the last
+  finish setup through their activation link). Unknown addresses are not
+  written to the audit log.
+- **Tokens.** 32 random bytes, only the SHA-256 hash stored
+  (`PasswordResetToken`), 30-minute expiry, one outstanding link per
+  account (a new request revokes older ones). Completing claims the row
+  atomically (`usedAt: null` → now), so a link works once even under
+  concurrent submissions.
+- **Link.** Built only from the validated `APP_URL` (https in deployed
+  environments); nothing from the request is used. `/reset-password` is
+  served with `Referrer-Policy: no-referrer` and `noindex`.
+- **Sessions.** Completing a reset revokes every session and refresh
+  token of the user (all devices); existing access tokens stop working
+  immediately because `JwtAuthGuard` re-checks the session. The user then
+  signs in with the new password; memberships and role routing are
+  unchanged.
+- **Limits.** 5 / 15 min per IP + email (guard); 20 / hour per IP across
+  all emails (429, independent of account existence); at most 3 emails per
+  account per hour (excess requests are silently dropped, so an inbox
+  cannot be flooded and the response never changes). Completion: 10 / 5
+  min per IP.
+- **Logging.** Raw tokens and passwords are never logged; delivery
+  failures log only the error code. Audit: `PASSWORD_RESET_REQUESTED` and
+  `PASSWORD_RESET_COMPLETED` (with the number of revoked sessions).
+- **Delivery** uses the existing email provider (`password_reset`
+  template). In development the dev provider captures it without sending,
+  so local testing needs a token issued directly in the database (see
+  `tests/e2e/password-reset.spec.ts`).
+
+Tests: `apps/api/test/password-reset.e2e-spec.ts`,
+`tests/e2e/password-reset.spec.ts`.
 
 Because the public token/pass-resolve endpoints are IP-keyed rather than
 user-keyed, their integration tests explicitly reset the Redis rate-limit
@@ -1334,20 +1470,29 @@ left here that can fail the way a real delivery provider could.
 
 `EMAIL` was removed as a notification channel entirely (both the
 `emailEnabled` preference field and the `EMAIL` value of
-`NotificationChannel` — see schema.prisma's doc comment on that enum): a
-product decision moved everyday resident notifications to WhatsApp
-instead, which isn't implemented yet (`WHATSAPP` stays
-architected-only in the enum). `NotificationsService.dispatch` has an
-explicit no-op branch for `WHATSAPP` today, documenting that as the hook
-point for whoever wires up a real WhatsApp Business API integration.
+`NotificationChannel`); email is used only for account activation and
+password recovery.
 
-Not yet built: a decoupled background worker (BullMQ, per
-docs/architecture.md's original technology stack). Dispatch today runs
-synchronously-but-isolated within the same request that triggered it —
-correct and simple at pilot scale (one condominium, sub-second in-process
-dispatch), and the "queue write, then separately attempt delivery"
-structure is already the right shape to move onto a real queue later
-without changing any call site.
+`WHATSAPP` (arrival notices only, opt-in with consent bound to the exact
+number) is implemented against Meta's official Cloud API and **disabled
+until configured** — see [whatsapp-setup.md](./whatsapp-setup.md) for the
+full state table. Its delivery is never awaited by the triggering request:
+the guard's entry response returns as soon as the entry commits, and
+nothing that happens to the message (including failure to queue it) can
+fail or roll back the entry. Before every attempt the recipient's account,
+membership, preferences, and consent are re-checked; a delivery that no
+longer qualifies is `CANCELLED`, never retried. Each attempt is claimed
+atomically (one worker per attempt, across instances), but delivery is
+**not exactly-once**: Meta's endpoint has no idempotency key, so an
+ambiguous outcome (timeout after sending, lost result) is recorded as
+`UNKNOWN` and never resent. `ACCEPTED` means Meta accepted the message, not
+that it reached the phone; status webhooks are not implemented. The phone
+number is read from the preference at send time and never copied into
+notification rows or logs.
+
+Entry notifications are queued only by the request that actually recorded
+the entry, so concurrent retries of one confirmation produce one
+notification (`security.e2e-spec.ts`, "SAME key").
 
 ### Real email delivery — activation only (post-Phase-7)
 

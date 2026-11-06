@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import type { AuthenticatedUserDto, MembershipSummaryDto } from '@acceso/types';
-import { bootstrapSession } from './api';
+import { bootstrapSession, isSessionlessPath } from './api';
 import { getMe, login as loginRequest, logout as logoutRequest } from './resources';
 
 const SELECTED_MEMBERSHIP_KEY = 'acceso:selectedMembership';
@@ -71,8 +72,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthenticatedUserDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<MembershipSummaryDto | null>(null);
+  // Visitor and legal pages never read the session; restore it only once
+  // the user reaches a page that does (see isSessionlessPath).
+  const deferBootstrap = isSessionlessPath(usePathname());
+  const bootstrapped = useRef(false);
 
   useEffect(() => {
+    if (deferBootstrap || bootstrapped.current) return;
     let cancelled = false;
 
     (async () => {
@@ -88,13 +94,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!cancelled) setUser(null);
         }
       }
-      if (!cancelled) setLoading(false);
+      if (!cancelled) {
+        bootstrapped.current = true;
+        setLoading(false);
+      }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [deferBootstrap]);
 
   async function login(email: string, password: string): Promise<AuthenticatedUserDto> {
     window.sessionStorage.removeItem(SELECTED_MEMBERSHIP_KEY);

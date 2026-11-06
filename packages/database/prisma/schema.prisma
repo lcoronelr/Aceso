@@ -210,10 +210,20 @@ enum NotificationChannel {
   WHATSAPP
 }
 
+/// IN_APP uses PENDING -> SENT. WHATSAPP: PENDING (queued) -> SENDING (an
+/// attempt is in flight) -> ACCEPTED (Meta accepted it for processing; NOT
+/// confirmed delivery to the phone) | FAILED (definitely not accepted;
+/// retried while scheduledAt is set) | UNKNOWN (the outcome is ambiguous,
+/// e.g. a timeout after sending: never resent automatically) | CANCELLED
+/// (authorization or consent no longer holds).
 enum NotificationStatus {
   PENDING
   SENT
   FAILED
+  SENDING
+  ACCEPTED
+  UNKNOWN
+  CANCELLED
 }
 
 /// Represents any authenticated human: platform admin, org admin, resident,
@@ -239,6 +249,7 @@ model User {
   auditEvents             AuditEvent[]             @relation("AuditEventActor")
   residentUnitMemberships ResidentUnitMembership[]
   activationTokens        ActivationToken[]
+  passwordResetTokens     PasswordResetToken[]
   invitationsCreated      Invitation[]             @relation("InvitationCreatedBy")
   invitationsRevoked      Invitation[]             @relation("InvitationRevokedBy")
   accessPassesRevoked     AccessPass[]             @relation("AccessPassRevokedBy")
@@ -965,6 +976,25 @@ model ActivationToken {
   @@map("activation_tokens")
 }
 
+/// Single-use "forgot password" link. Only the SHA-256 hash of the raw
+/// token is stored; the raw token exists only in the emailed link. Claimed
+/// atomically (usedAt) when the new password is set, which also revokes
+/// every session of the user. Issuing a new one revokes older unused ones.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
 /// A logical login session. Access-token JWTs carry only the session id
 /// (`sid`) — validity is re-checked against this row on every request, so
 /// revocation (logout, reuse detection, admin disablement) takes effect
@@ -1068,6 +1098,11 @@ model Notification {
   failedAt           DateTime?
   failureCode        String?
   attemptCount       Int                  @default(0)
+  /// WHATSAPP: Meta's message id (wamid) once accepted.
+  providerMessageId  String?
+  /// WHATSAPP: the consent (NotificationPreference.whatsappConsentAt) this
+  /// delivery was queued under; it is cancelled if that consent changes.
+  destinationConsentAt DateTime?
   /// Null = unread. Set by POST /me/notifications/:id/read or /read-all.
   readAt             DateTime?
   createdAt          DateTime             @default(now())
@@ -1079,6 +1114,8 @@ model Notification {
   @@index([organizationId])
   @@index([recipientUserId, readAt])
   @@index([recipientUserId, status])
+  /// Retry sweep and retention purge for external channels (WHATSAPP).
+  @@index([channel, status, scheduledAt])
   @@map("notifications")
 }
 
@@ -1099,6 +1136,15 @@ model NotificationPreference {
   visitorRegistered Boolean  @default(true)
   visitorEntered    Boolean  @default(true)
   visitorExited     Boolean  @default(true)
+  /// WhatsApp arrival notices: opt-in only. Enabling records the consent
+  /// time and wording version; disabling stops pending deliveries too.
+  whatsappEnabled       Boolean   @default(false)
+  whatsappPhoneE164     String?
+  whatsappConsentAt     DateTime?
+  whatsappConsentVersion String?
+  /// The number the consent was given for. Consent is valid only while it
+  /// equals whatsappPhoneE164; changing the number needs fresh consent.
+  whatsappConsentPhoneE164 String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

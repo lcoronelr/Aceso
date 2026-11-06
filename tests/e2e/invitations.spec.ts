@@ -1,27 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { fixtureFor, login } from './fixtures';
 
 /**
  * Critical path only (Phase 4): resident login -> create invitation ->
- * share screen -> detail -> revoke -> revoked status. Exercises the demo
- * seed data from `pnpm db:seed` (resident@demo.acceso.local / Casa 34) —
- * run that first against a database the suite is allowed to write to.
+ * share screen -> detail -> revoke -> revoked status. Uses this project's
+ * own fixture community (see fixtures.ts).
  */
-const RESIDENT_EMAIL = 'resident@demo.acceso.local';
-const RESIDENT_PASSWORD = 'DevPassword123!';
 
-test('resident creates, views, and revokes an invitation', async ({ page }) => {
-  await page.goto('/login');
-  // `next dev`'s Turbopack HMR does a couple of extra internal reloads
-  // right after first load - WebKit (mobile-ios project) is slow enough
-  // relative to those that filling the form immediately after goto() can
-  // land on a reload-in-progress and lose the value. Waiting for network
-  // idle first avoids that; harmless on Chromium, which never showed it.
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-
-  await expect(page).toHaveURL(/\/resident$/);
+test('resident creates, views, and revokes an invitation', async ({ page }, testInfo) => {
+  await login(page, fixtureFor(testInfo).residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -35,6 +22,7 @@ test('resident creates, views, and revokes an invitation', async ({ page }) => {
   const now = new Date();
   const start = new Date(now.getTime() + 60 * 60 * 1000);
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
 
@@ -65,7 +53,7 @@ test('resident creates, views, and revokes an invitation', async ({ page }) => {
   await expect(page.getByText(/revocada|revoked/i).first()).toBeVisible();
 });
 
-// The seeded demo org's timezone (packages/database/prisma/schema.prisma's
+// The fixture org's timezone (packages/database/prisma/schema.prisma's
 // Organization.timezone default) - the app interprets a submitted
 // validFrom/validUntil wall-clock string in the ORGANIZATION's timezone,
 // not the browser's. Formatting with plain Date.getHours()/getDate() etc.
@@ -105,13 +93,9 @@ function toDateTimeLocal(date: Date, timeZone: string = ORG_TIMEZONE): string {
 test('visitor registers from the invitation link and the resident revokes the resulting pass', async ({
   page,
   browser,
-}) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/resident$/);
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -129,6 +113,7 @@ test('visitor registers from the invitation link and the resident revokes the re
   const now = new Date();
   const start = new Date(now.getTime() + 60 * 60 * 1000);
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
   await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
@@ -178,10 +163,6 @@ test('visitor registers from the invitation link and the resident revokes the re
   await visitorContext.close();
 });
 
-const GUARD_EMAIL = 'guard@demo.acceso.local';
-const ADMIN_EMAIL = 'admin@demo.acceso.local';
-const DEMO_PASSWORD = 'DevPassword123!';
-
 /**
  * Phase 6 critical path, updated for the entry-only guard portal: resident
  * creates an invitation -> visitor registers and gets a QR pass -> guard
@@ -200,13 +181,9 @@ const DEMO_PASSWORD = 'DevPassword123!';
 test('guard scans a visitor pass, confirms entry, and it is visible to the guard, resident, and admin', async ({
   page,
   browser,
-}) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(RESIDENT_EMAIL);
-  await page.locator('input[type="password"]').fill(RESIDENT_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/resident$/);
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
 
   await page
     .getByRole('link', { name: /invitar visitante|invite a visitor/i })
@@ -231,6 +208,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   const now = new Date();
   const start = new Date(now.getTime());
   const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  await page.locator('label', { hasText: /otra fecha y hora|another date and time/i }).click();
   await page.locator('#validFrom').fill(toDateTimeLocal(start));
   await page.locator('#validUntil').fill(toDateTimeLocal(end));
   await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
@@ -256,12 +234,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   // Guard: login redirects straight to /security (no admin/resident membership).
   const guardContext = await browser.newContext();
   const guardPage = await guardContext.newPage();
-  await guardPage.goto('/login');
-  await guardPage.waitForLoadState('networkidle');
-  await guardPage.locator('input[type="email"]').fill(GUARD_EMAIL);
-  await guardPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await guardPage.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(guardPage).toHaveURL(/\/security$/);
+  await login(guardPage, fixture.guardEmail, /\/security$/);
 
   await guardPage
     .getByRole('button', { name: /ingresar código manualmente|enter code manually/i })
@@ -301,12 +274,7 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
   // "currently inside" — see its doc comment).
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
-  await adminPage.goto('/login');
-  await adminPage.waitForLoadState('networkidle');
-  await adminPage.locator('input[type="email"]').fill(ADMIN_EMAIL);
-  await adminPage.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await adminPage.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(adminPage).toHaveURL(/\/admin$/);
+  await login(adminPage, fixture.adminEmail, /\/admin$/);
   const adminMenu = adminPage.getByRole('button', { name: /^menú$|^menu$/i });
   if (await adminMenu.isVisible()) await adminMenu.click();
   await adminPage.getByRole('link', { name: /historial de acceso|access log/i }).click();
@@ -328,13 +296,10 @@ test('guard scans a visitor pass, confirms entry, and it is visible to the guard
  * value — proving the settings UI round-trips correctly against the real
  * API without needing a fresh fixture per assertion.
  */
-test('admin loads settings, changes a safe policy value, and restores it', async ({ page }) => {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(ADMIN_EMAIL);
-  await page.locator('input[type="password"]').fill(DEMO_PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+test('admin loads settings, changes a safe policy value, and restores it', async ({
+  page,
+}, testInfo) => {
+  await login(page, fixtureFor(testInfo).adminEmail, /\/admin$/);
 
   const adminMenu = page.getByRole('button', { name: /^menú$|^menu$/i });
   if (await adminMenu.isVisible()) await adminMenu.click();
@@ -358,4 +323,81 @@ test('admin loads settings, changes a safe policy value, and restores it', async
   await page.locator('#max-invitation-duration').fill(originalValue);
   await page.locator('#max-invitation-duration').blur();
   await expect(page.getByText(/cambios guardados|changes saved/i)).toBeVisible();
+});
+
+/**
+ * The resident sees the latest gate attempt next to the pass status: a
+ * denial for a missing ID is shown without revoking or using the pass, and
+ * a later successful entry replaces it as the latest attempt.
+ */
+test('a denied attempt is shown to the resident, then a successful retry supersedes it', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.residentEmail, /\/resident$/);
+  await page.goto('/resident/invitations/new');
+  const runId = Date.now();
+  const visitorName = `Playwright Denied Visitor ${runId}`;
+  await page.locator('#visitorName').fill(visitorName);
+  await page.getByRole('button', { name: /crear invitación|create invitation/i }).click();
+  const invitationUrl = (await page.locator('p.break-all').textContent())!.trim();
+
+  const visitorContext = await browser.newContext();
+  const visitorPage = await visitorContext.newPage();
+  await visitorPage.goto(invitationUrl);
+  await visitorPage.locator('#fullName').fill(visitorName);
+  await visitorPage.locator('#documentType').selectOption('CEDULA');
+  await visitorPage.locator('#documentNumber').fill(`001-${String(runId).slice(-6)}-0003D`);
+  await visitorPage.locator('input[type="checkbox"]').check();
+  await visitorPage
+    .getByRole('button', { name: /completar registro|complete registration/i })
+    .click();
+  await expect(visitorPage).toHaveURL(/\/p\//);
+  const passToken = new URL(visitorPage.url()).pathname.split('/').pop()!;
+  await visitorContext.close();
+
+  const guardContext = await browser.newContext();
+  const guard = await guardContext.newPage();
+  const lookUp = async () => {
+    await guard
+      .getByRole('button', { name: /ingresar código manualmente|enter code manually/i })
+      .click();
+    await guard.getByLabel(/código del pase|pass code/i).fill(passToken);
+    await guard.getByRole('button', { name: /^buscar$|^look up$/i }).click();
+    await expect(guard.getByText(visitorName)).toBeVisible();
+  };
+  await login(guard, fixture.guardEmail, /\/security$/);
+
+  // 1. Denied: no ID presented.
+  await lookUp();
+  await guard.getByRole('button', { name: /no presentó documento|no document/i }).click();
+  await expect(guard.getByText(/acceso denegado|access denied/i).first()).toBeVisible();
+
+  await page.goto('/resident/invitations');
+  const row = page.getByRole('row', { name: new RegExp(visitorName) });
+  await expect(row).toContainText(
+    /entrada denegada — no presentó documento|entry denied — id not presented/i,
+  );
+  await row.click();
+  const pass = page.getByText(/^(pase de acceso|access pass)$/i).locator('..');
+  await expect(pass).toContainText(/activo|active/i);
+  await expect(page.getByText(/último intento en la entrada|latest gate attempt/i)).toBeVisible();
+  await expect(
+    page.getByText(/no revoca ni usa el pase|does not revoke or use the pass/i),
+  ).toBeVisible();
+
+  // 2. Admitted after showing the ID: the latest attempt becomes the entry.
+  await guard.getByRole('button', { name: /escanear otro|scan another/i }).click();
+  await lookUp();
+  await guard.getByRole('button', { name: /documento coincide|document matches/i }).click();
+  await guard.getByRole('button', { name: /confirmar entrada|confirm entry/i }).click();
+  await expect(guard.getByText(/entrada registrada|entry recorded/i).first()).toBeVisible();
+  await guardContext.close();
+
+  await page.reload();
+  await expect(page.getByText(/entrada confirmada|entry confirmed/i).first()).toBeVisible();
+  await expect(page.getByText(/entrada denegada|entry denied/i)).toHaveCount(0);
+  // A single-use pass is used by the confirmed entry, never by the denial.
+  await expect(pass).toContainText(/usado|used/i);
 });

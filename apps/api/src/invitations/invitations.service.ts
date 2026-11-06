@@ -368,6 +368,9 @@ export class InvitationsService {
       validUntil: invitation.validUntil.toISOString(),
       visitorName: invitation.visitorName,
       vehiclePlate: invitation.vehiclePlate,
+      // Prefills the form only when the community requires a phone, so the
+      // link reveals no more of what the resident typed than it must.
+      ...(registration?.requireVisitorPhone && { visitorPhone: invitation.visitorPhone }),
       recurrence: invitation.recurrenceRule
         ? {
             daysOfWeek: invitation.recurrenceRule.daysOfWeek,

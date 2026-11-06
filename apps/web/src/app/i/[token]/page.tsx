@@ -14,6 +14,7 @@ import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
 import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { FormField, inputClassName } from '@/components/FormField';
+import { ErrorState } from '@/components/PageStates';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
@@ -52,6 +53,8 @@ export default function InvitationLookupPage() {
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,16 +62,21 @@ export default function InvitationLookupPage() {
       .then((response) => {
         if (cancelled) return;
         setResult(response);
-        if (response.visitorName) setFullName(response.visitorName);
-        if (response.vehiclePlate) setVehiclePlate(response.vehiclePlate);
+        setLoadError(false);
+        // Prefill what the resident already entered; the visitor can correct it.
+        if (response.visitorName) setFullName((current) => current || response.visitorName!);
+        if (response.vehiclePlate) setVehiclePlate((current) => current || response.vehiclePlate!);
+        if (response.visitorPhone) setPhone((current) => current || response.visitorPhone!);
       })
       .catch(() => {
-        if (!cancelled) setResult({ state: 'INVALID' });
+        // An unknown link resolves to state INVALID; a thrown error is a
+        // connection or server problem, which must not read as "invalid".
+        if (!cancelled) setLoadError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [params.token]);
+  }, [params.token, attempt]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -103,7 +111,20 @@ export default function InvitationLookupPage() {
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-xl font-bold text-slate-900">{t.title}</h1>
 
-        {!result && <p className="mt-4 text-sm text-slate-500">{t.loading}</p>}
+        {loadError && !result && (
+          <div className="mt-4">
+            <ErrorState
+              title={dictionary.experience.invitationLoadError}
+              retryLabel={dictionary.experience.retry}
+              onRetry={() => {
+                setLoadError(false);
+                setAttempt((value) => value + 1);
+              }}
+            />
+          </div>
+        )}
+
+        {!result && !loadError && <p className="mt-4 text-sm text-slate-500">{t.loading}</p>}
 
         {result && !canRegister && (
           <div className="mt-4">
@@ -157,6 +178,7 @@ export default function InvitationLookupPage() {
                 <input
                   id="fullName"
                   required
+                  autoComplete="name"
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
                   className={inputClassName}
@@ -186,6 +208,8 @@ export default function InvitationLookupPage() {
                     <input
                       id="documentNumber"
                       required
+                      autoComplete="off"
+                      autoCapitalize="characters"
                       value={documentNumber}
                       onChange={(event) => setDocumentNumber(event.target.value)}
                       className={inputClassName}
@@ -211,7 +235,9 @@ export default function InvitationLookupPage() {
                 <FormField label={tr.phoneLabel} htmlFor="phone">
                   <input
                     id="phone"
+                    type="tel"
                     required
+                    autoComplete="tel"
                     value={phone}
                     onChange={(event) => setPhone(event.target.value)}
                     className={inputClassName}
@@ -226,6 +252,7 @@ export default function InvitationLookupPage() {
                 >
                   <input
                     id="vehiclePlate"
+                    autoCapitalize="characters"
                     value={vehiclePlate}
                     onChange={(event) => setVehiclePlate(event.target.value)}
                     className={inputClassName}

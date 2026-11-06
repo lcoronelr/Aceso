@@ -8,7 +8,9 @@ import {
   type InviteAdministratorRequest,
   listAccessEventsQuerySchema,
   listUnitsQuerySchema,
+  pilotMetricsQuerySchema,
   type CreateOrganizationRequest,
+  type PilotMetricsQuery,
   type ListAccessEventsQuery,
   type ListUnitsQuery,
 } from '@acceso/validation';
@@ -18,9 +20,11 @@ import type {
   CreateOrganizationResponseDto,
   CurrentVisitorDto,
   PaginatedDto,
+  PilotMetricsDto,
   PlatformOrganizationSummaryDto,
   UnitDto,
 } from '@acceso/types';
+import { PilotMetricsService } from './pilot-metrics.service.js';
 import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
 import { RateLimitGuard } from '../common/guards/rate-limit.guard.js';
 import { PlatformSuperAdminGuard } from '../common/guards/platform-super-admin.guard.js';
@@ -57,6 +61,7 @@ export class PlatformController {
     private readonly organizationSettingsService: OrganizationSettingsService,
     private readonly unitsService: UnitsService,
     private readonly accessService: AccessService,
+    private readonly pilotMetrics: PilotMetricsService,
   ) {}
 
   @Get()
@@ -74,7 +79,7 @@ export class PlatformController {
 
   @Post()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'organization-create', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'organization-create', key: 'user', limit: 10, windowSeconds: 300 })
   async createOrganization(
     @Body(new ZodValidationPipe(createOrganizationSchema)) body: CreateOrganizationRequest,
     @CurrentUser() user: AuthContext,
@@ -94,7 +99,7 @@ export class PlatformController {
 
   @Post(':organizationId/administrators')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'admin-invitation-create', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'admin-invitation-create', key: 'user', limit: 10, windowSeconds: 300 })
   inviteAdministrator(
     @Param('organizationId') organizationId: string,
     @Body(new ZodValidationPipe(inviteAdministratorSchema)) body: InviteAdministratorRequest,
@@ -105,7 +110,7 @@ export class PlatformController {
 
   @Post(':organizationId/administrators/:membershipId/resend')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'admin-invitation-resend', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'admin-invitation-resend', key: 'user', limit: 10, windowSeconds: 300 })
   resendAdministrator(
     @Param('organizationId') organizationId: string,
     @Param('membershipId') membershipId: string,
@@ -138,6 +143,15 @@ export class PlatformController {
     @Param('organizationId') organizationId: string,
   ): Promise<AdminDashboardSummaryDto> {
     return this.organizationSettingsService.getDashboardSummary(organizationId);
+  }
+
+  /** Aggregate pilot measurements (counts only); see docs/operations.md. */
+  @Get(':organizationId/metrics')
+  async metrics(
+    @Param('organizationId') organizationId: string,
+    @Query(new ZodValidationPipe(pilotMetricsQuerySchema)) query: PilotMetricsQuery,
+  ): Promise<PilotMetricsDto> {
+    return this.pilotMetrics.forOrganization(organizationId, query.days);
   }
 
   @Get(':organizationId/units')

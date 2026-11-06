@@ -31,6 +31,14 @@ type Activation = {
   deliveryStatus?: ActivationInfoDto['deliveryStatus'];
   deliveryError?: string;
 };
+export interface ProvisionOptions {
+  /**
+   * Default true. Bulk import passes false unless the admin explicitly
+   * chose to email everyone: the activation link still exists (deliveryStatus
+   * stays PENDING) and can be sent later with "resend activation".
+   */
+  deliverActivation?: boolean;
+}
 export interface ProvisionMembershipResult {
   user: User;
   membership: OrganizationMembership;
@@ -54,6 +62,7 @@ export class ProvisioningService {
       tx: Prisma.TransactionClient,
       result: ProvisionMembershipResult,
     ) => Promise<void>,
+    options: ProvisionOptions = {},
   ): Promise<ProvisionMembershipResult> {
     const result = await this.prisma
       .$transaction(async (tx) => {
@@ -68,7 +77,7 @@ export class ProvisioningService {
           );
         throw error;
       });
-    await this.completeProvision(result, params);
+    await this.completeProvision(result, params, options);
     return result;
   }
 
@@ -138,7 +147,11 @@ export class ProvisioningService {
     return { required: true, id: token.id, rawToken, expiresAt };
   }
 
-  async completeProvision(result: ProvisionMembershipResult, actor: Actor): Promise<void> {
+  async completeProvision(
+    result: ProvisionMembershipResult,
+    actor: Actor,
+    options: ProvisionOptions = {},
+  ): Promise<void> {
     const prefix =
       result.membership.role === 'ORGANIZATION_ADMIN'
         ? 'ADMIN'
@@ -166,7 +179,11 @@ export class ProvisioningService {
         ipAddress: actor.ipAddress,
         requestId: actor.requestId,
       });
-      await this.deliver(result.activation, result.user.email, result.membership);
+      if (options.deliverActivation !== false) {
+        await this.deliver(result.activation, result.user.email, result.membership);
+      } else {
+        result.activation.deliveryStatus = 'PENDING';
+      }
     }
   }
 

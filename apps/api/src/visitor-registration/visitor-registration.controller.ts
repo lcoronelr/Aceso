@@ -20,7 +20,7 @@ export class VisitorRegistrationController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'visitor-registration', limit: 10, windowSeconds: 300 })
+  @RateLimit({ scope: 'visitor-registration', key: 'ip', limit: 10, windowSeconds: 300 })
   @Post(':token/register')
   async register(
     @Param('token') token: string,

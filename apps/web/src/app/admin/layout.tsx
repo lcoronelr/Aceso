@@ -53,16 +53,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             ?.organizationName ?? dictionary.experience.admin
         }
         items={[
-          { href: '/admin', label: t.dashboard, icon: LayoutDashboard },
-          { href: '/admin/units', label: t.units, icon: House },
-          { href: '/admin/residents', label: t.residents, icon: Users },
-          { href: '/admin/guards', label: t.guards, icon: Shield },
-          { href: '/admin/gates', label: t.gates, icon: DoorOpen },
-          { href: '/admin/visitors', label: t.visitors, icon: Contact },
-          { href: '/admin/vehicles', label: t.vehicles, icon: Car },
-          { href: '/admin/access', label: t.access, icon: History },
-          { href: '/admin/audit', label: t.audit, icon: ClipboardList },
-          { href: '/admin/settings', label: t.settings, icon: Settings },
+          // Daily work first; one-time and occasional setup separately.
+          { href: '/admin', label: t.dashboard, icon: LayoutDashboard, group: t.groupDaily },
+          { href: '/admin/access', label: t.access, icon: History, group: t.groupDaily },
+          { href: '/admin/visitors', label: t.visitors, icon: Contact, group: t.groupDaily },
+          { href: '/admin/vehicles', label: t.vehicles, icon: Car, group: t.groupDaily },
+          { href: '/admin/units', label: t.units, icon: House, group: t.groupSetup },
+          { href: '/admin/residents', label: t.residents, icon: Users, group: t.groupSetup },
+          { href: '/admin/guards', label: t.guards, icon: Shield, group: t.groupSetup },
+          { href: '/admin/gates', label: t.gates, icon: DoorOpen, group: t.groupSetup },
+          { href: '/admin/settings', label: t.settings, icon: Settings, group: t.groupSetup },
+          { href: '/admin/audit', label: t.audit, icon: ClipboardList, group: t.groupSetup },
         ]}
       >
         {children}

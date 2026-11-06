@@ -14,6 +14,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:e2e": "tsx prisma/e2e-fixtures.ts",
     "db:validate": "prisma validate"
   },
   "dependencies": {

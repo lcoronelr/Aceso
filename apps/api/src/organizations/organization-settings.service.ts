@@ -54,7 +54,7 @@ export class OrganizationSettingsService {
   async getDashboardSummary(organizationId: string): Promise<AdminDashboardSummaryDto> {
     const organization = await this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },
-      select: { timezone: true },
+      select: { timezone: true, contactEmail: true, contactPhone: true },
     });
     const todayStart = startOfTodayUtc(organization.timezone);
     const now = new Date();
@@ -68,6 +68,7 @@ export class OrganizationSettingsService {
       currentlyInside,
       entriesToday,
       deniedEntriesToday,
+      setup,
     ] = await Promise.all([
       this.prisma.unit.count({ where: { organizationId } }),
       this.prisma.organizationMembership.count({ where: { organizationId, role: 'RESIDENT' } }),
@@ -90,6 +91,7 @@ export class OrganizationSettingsService {
       this.prisma.accessEvent.count({
         where: { organizationId, eventType: 'DENIED', occurredAt: { gte: todayStart } },
       }),
+      this.getSetupCounts(organizationId),
     ]);
 
     return {
@@ -101,6 +103,60 @@ export class OrganizationSettingsService {
       visitorsCurrentlyInside: currentlyInside.length,
       entriesToday,
       deniedEntriesToday,
+      setup: {
+        contactConfigured: Boolean(organization.contactEmail || organization.contactPhone),
+        ...setup,
+      },
+    };
+  }
+
+  private async getSetupCounts(organizationId: string) {
+    // The user's own resident membership must be active (correlated through `user`).
+    const residentMembership = {
+      memberships: {
+        some: { organizationId, role: 'RESIDENT' as const, status: 'ACTIVE' as const },
+      },
+    };
+    const activeResident = {
+      organizationId,
+      status: 'ACTIVE' as const,
+      unit: { status: 'ACTIVE' as const },
+    };
+    const [activeGates, activeUnits, linked, activated, guardsAssigned, invitationsCreated] =
+      await Promise.all([
+        this.prisma.gate.count({ where: { organizationId, status: 'ACTIVE' } }),
+        this.prisma.unit.count({ where: { organizationId, status: 'ACTIVE' } }),
+        this.prisma.residentUnitMembership.findMany({
+          where: { ...activeResident, user: residentMembership },
+          distinct: ['userId'],
+          select: { userId: true },
+        }),
+        this.prisma.residentUnitMembership.findMany({
+          where: {
+            ...activeResident,
+            user: { ...residentMembership, passwordHash: { not: null }, status: 'ACTIVE' },
+          },
+          distinct: ['userId'],
+          select: { userId: true },
+        }),
+        this.prisma.organizationMembership.count({
+          where: {
+            organizationId,
+            role: 'SECURITY_GUARD',
+            status: 'ACTIVE',
+            user: { passwordHash: { not: null }, status: 'ACTIVE' },
+            guardGateAssignments: { some: { status: 'ACTIVE', gate: { status: 'ACTIVE' } } },
+          },
+        }),
+        this.prisma.invitation.count({ where: { organizationId } }),
+      ]);
+    return {
+      activeGates,
+      activeUnits,
+      residentsLinked: linked.length,
+      residentsActivated: activated.length,
+      guardsAssigned,
+      invitationsCreated,
     };
   }
 

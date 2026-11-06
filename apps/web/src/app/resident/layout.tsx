@@ -70,8 +70,8 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
         {
           href: '/resident/invitations/new',
           label: dictionary.resident.nav.newInvitation,
+          shortLabel: t.inviteTab,
           icon: Plus,
-          mobile: false,
         },
         {
           href: '/resident/invitations',
@@ -87,10 +87,12 @@ export default function ResidentLayout({ children }: { children: React.ReactNode
           badge: unreadCount,
         },
         {
+          // Rarely used: in the menu, not the phone tab bar.
           href: '/resident/vehicles',
           label: dictionary.resident.nav.vehicles,
           shortLabel: t.vehicles,
           icon: Car,
+          mobile: false,
         },
       ]}
     >

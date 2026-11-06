@@ -71,13 +71,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      {
-        source: '/activate',
+      // Both carry a single-use token in the URL: never leak it via Referer.
+      ...['/activate', '/reset-password'].map((source) => ({
+        source,
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
-      },
+      })),
     ];
   },
   // Same-origin API proxy: when API_INTERNAL_URL is set (a server-only

@@ -30,10 +30,32 @@ if (testDatabaseUrl === process.env.DATABASE_URL) {
   );
 }
 
+/**
+ * resetRateLimits() deletes every `ratelimit:*` key between tests, so the
+ * suite must never share a Redis keyspace with a running dev server.
+ * TEST_REDIS_URL if set, otherwise logical database 15 of REDIS_URL.
+ */
+function testRedisUrl(): string {
+  if (process.env.TEST_REDIS_URL) return process.env.TEST_REDIS_URL;
+  const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
+  url.pathname = '/15';
+  return url.toString();
+}
+
+const redisUrl = testRedisUrl();
+
+if (redisUrl === process.env.REDIS_URL) {
+  throw new Error(
+    'TEST_REDIS_URL must not be the same as REDIS_URL — integration tests delete rate-limit ' +
+      'keys between tests.',
+  );
+}
+
 export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.e2e-spec.ts'],
+    setupFiles: ['test/utils/isolate-rate-limits.ts'],
     hookTimeout: 20_000,
     testTimeout: 20_000,
     // All specs share one real database via beforeEach(resetDatabase).
@@ -46,6 +68,7 @@ export default defineConfig({
     // DATABASE_URL happens to be set to in the developer's shell.
     env: {
       DATABASE_URL: testDatabaseUrl,
+      REDIS_URL: redisUrl,
     },
   },
 });

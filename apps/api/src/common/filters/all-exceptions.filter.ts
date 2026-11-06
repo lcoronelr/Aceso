@@ -9,7 +9,7 @@ import {
 import type { Request, Response } from 'express';
 import type { ApiErrorResponse, ErrorCode } from '@acceso/types';
 import { redactSensitiveData } from '@acceso/security';
-import { AppException } from '../exceptions/app-exception.js';
+import { AppException, AuthRateLimitedException } from '../exceptions/app-exception.js';
 
 function codeForStatus(status: number): ErrorCode {
   switch (status) {
@@ -56,6 +56,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
             : JSON.stringify(redactSensitiveData(exception))
         }`,
       );
+    }
+
+    if (exception instanceof AuthRateLimitedException && exception.retryAfterSeconds) {
+      response.setHeader('Retry-After', String(exception.retryAfterSeconds));
     }
 
     const body: ApiErrorResponse = { error: { code, message, requestId, metadata } };

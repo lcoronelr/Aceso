@@ -1,14 +1,22 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { hashToken } from '@acceso/security';
 import { Prisma } from '@acceso/database';
-import type { ConfirmEntryRequest, ListAccessEventsQuery } from '@acceso/validation';
+import type {
+  ConfirmEntryRequest,
+  ListAccessEventsQuery,
+  ManualEntryRequest,
+  PassLookupRequest,
+} from '@acceso/validation';
 import type {
   AccessDecisionReason,
   AccessEventDto,
   AccessEventSummaryDto,
   EntryConfirmationResultDto,
+  GateUnitOptionDto,
   IdentityCheckResult as IdentityCheckResultDto,
+  InvitationType as InvitationTypeDto,
   PaginatedDto,
+  PassLookupCandidateDto,
   ScanPassDto,
   ScanResultDto,
   ScanVisitorDto,
@@ -44,8 +52,26 @@ interface RedemptionRow {
   maxUses: number | null;
 }
 
+const PASS_INCLUDE = {
+  visitor: { include: { identities: true } },
+  unit: true,
+  invitation: true,
+  organization: true,
+  recurrenceRule: true,
+} as const;
+
+/** Stored on lookup-based AccessEvents and their audit records. */
+type ManualEntryMetadata = {
+  method: 'MANUAL_LOOKUP';
+  reason: ManualEntryRequest['reason'];
+  /** The resident whose invitation is the authorization basis. */
+  authorizedByUserId: string;
+};
+
 @Injectable()
 export class SecurityService {
+  private readonly logger = new Logger('GateScan');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -76,6 +102,80 @@ export class SecurityService {
     });
   }
 
+  /** Active homes of the gate's community, for the no-QR lookup form. */
+  async gateUnits(userId: string, gateId: string): Promise<GateUnitOptionDto[]> {
+    const context = await this.guardGateAccess.resolve(userId, gateId);
+    const units = await this.prisma.unit.findMany({
+      where: { organizationId: context.organizationId, status: 'ACTIVE' },
+      select: { id: true, displayName: true },
+      orderBy: { displayName: 'asc' },
+    });
+    return units.map((unit) => ({ unitId: unit.id, label: unit.displayName }));
+  }
+
+  /**
+   * No-QR fallback, step 1: passes for one home whose visitor name contains
+   * the typed text and that would be admitted right now. Both inputs are
+   * required and results are capped, so this cannot enumerate visitors;
+   * every search is audited (home and result count, not the typed name).
+   */
+  async lookupPasses(
+    userId: string,
+    gateId: string,
+    body: PassLookupRequest,
+    actor: ActorContext,
+  ): Promise<PassLookupCandidateDto[]> {
+    const context = await this.guardGateAccess.resolve(userId, gateId);
+    const now = new Date();
+    const passes = await this.prisma.accessPass.findMany({
+      where: {
+        organizationId: context.organizationId,
+        unitId: body.unitId,
+        status: 'ACTIVE',
+        validFrom: { lte: now },
+        validUntil: { gte: now },
+        visitor: { fullName: { contains: body.visitorName, mode: 'insensitive' } },
+      },
+      include: PASS_INCLUDE,
+      orderBy: { validFrom: 'desc' },
+      take: 20,
+    });
+    const usable = passes
+      .filter(
+        (pass) =>
+          computeAccessDecision(this.toDecisionInput(pass), pass.visitor).decision === 'AUTHORIZED',
+      )
+      .slice(0, 5);
+
+    await this.audit.record({
+      organizationId: context.organizationId,
+      actorType: 'USER',
+      actorId: context.userId,
+      action: 'MANUAL_LOOKUP_SEARCHED',
+      targetType: 'Unit',
+      targetId: body.unitId,
+      metadata: { gateId: context.gateId, results: usable.length },
+      ipAddress: actor.ipAddress,
+      requestId: actor.requestId,
+    });
+
+    return usable.map((pass) => {
+      const identity = pass.visitor.identities[0];
+      return {
+        accessPassId: pass.id,
+        visitorName: pass.visitor.fullName,
+        unitLabel: pass.unit.displayName,
+        passType: pass.invitation.type as InvitationTypeDto,
+        validFrom: pass.validFrom.toISOString(),
+        validUntil: pass.validUntil.toISOString(),
+        organizationTimezone: pass.organization.timezone,
+        document: identity
+          ? { type: identity.documentType, last4: identity.documentNumberLast4 }
+          : null,
+      };
+    });
+  }
+
   /**
    * Read-only. Never mutates the AccessPass — see docs/security.md
    * "Scan does not redeem." A guard may scan the same code any number of
@@ -83,6 +183,20 @@ export class SecurityService {
    * the barrier) with zero effect on useCount.
    */
   async scan(userId: string, gateId: string, rawToken: string): Promise<ScanResultDto> {
+    const result = await this.evaluateScan(userId, gateId, rawToken);
+    // Pilot measurement of failed scans (a scan writes nothing, by design):
+    // one line per decision; never the token or the visitor.
+    this.logger.log(
+      `gate_scan decision=${result.decision}${result.reason ? ` reason=${result.reason}` : ''} gate=${gateId}`,
+    );
+    return result;
+  }
+
+  private async evaluateScan(
+    userId: string,
+    gateId: string,
+    rawToken: string,
+  ): Promise<ScanResultDto> {
     const context = await this.guardGateAccess.resolve(userId, gateId);
     const pass = await this.findPassByToken(rawToken);
 
@@ -135,7 +249,53 @@ export class SecurityService {
     if (pass.organizationId !== context.organizationId) {
       return { decision: 'WRONG_ORGANIZATION' };
     }
+    return this.redeemEntry(pass, context, body, actor, null);
+  }
 
+  /**
+   * No-QR fallback (docs/security.md "Gate exception: pass lookup"): the
+   * same revalidation and atomic redemption as confirmEntry, for a pass the
+   * guard found by home + visitor name. Authorization still comes only from
+   * the pass the resident issued; because the QR was not presented, the
+   * identity check is required whatever the community's policy. The event
+   * is an ordinary ENTRY marked MANUAL_LOOKUP with the reason and the
+   * authorizing resident, so it is distinguishable in the access log.
+   */
+  async confirmManualEntry(
+    userId: string,
+    gateId: string,
+    body: ManualEntryRequest,
+    actor: ActorContext,
+  ): Promise<EntryConfirmationResultDto> {
+    const context = await this.guardGateAccess.resolve(userId, gateId);
+    const pass = await this.prisma.accessPass.findFirst({
+      where: { id: body.accessPassId, organizationId: context.organizationId },
+      include: PASS_INCLUDE,
+    });
+    if (!pass) {
+      return { decision: 'INVALID' };
+    }
+    return this.redeemEntry(
+      pass,
+      context,
+      { identityCheck: body.identityCheck, idempotencyKey: body.idempotencyKey },
+      actor,
+      {
+        method: 'MANUAL_LOOKUP',
+        reason: body.reason,
+        authorizedByUserId: pass.invitation.createdByUserId,
+      },
+    );
+  }
+
+  private async redeemEntry(
+    pass: PassWithRelations,
+    context: GuardGateContext,
+    body: Pick<ConfirmEntryRequest, 'identityCheck' | 'reject' | 'idempotencyKey'>,
+    actor: ActorContext,
+    manual: ManualEntryMetadata | null,
+  ): Promise<EntryConfirmationResultDto> {
+    const userId = context.userId;
     const existingEntry = await this.findIdempotentEvent(pass.id, 'ENTRY', body.idempotencyKey);
     if (existingEntry) {
       return this.buildEntryResult(pass, { decision: 'AUTHORIZED' }, existingEntry);
@@ -144,7 +304,14 @@ export class SecurityService {
     const policy = await resolveOrganizationPolicy(this.prisma, context.organizationId);
     const preCheck = computeAccessDecision(this.toDecisionInput(pass), pass.visitor);
     if (preCheck.decision === 'DENIED') {
-      const event = await this.recordDenial(pass, context, preCheck.reason, 'NOT_REQUIRED', actor);
+      const event = await this.recordDenial(
+        pass,
+        context,
+        preCheck.reason,
+        'NOT_REQUIRED',
+        actor,
+        manual,
+      );
       return this.buildEntryResult(pass, preCheck, event);
     }
 
@@ -152,12 +319,19 @@ export class SecurityService {
     // before identity check so a guard can reject even when policy
     // doesn't require an identity check at all.
     if (body.reject) {
-      const event = await this.recordDenial(pass, context, 'GUARD_DENIED', 'NOT_REQUIRED', actor);
+      const event = await this.recordDenial(
+        pass,
+        context,
+        'GUARD_DENIED',
+        'NOT_REQUIRED',
+        actor,
+        manual,
+      );
       return this.buildEntryResult(pass, { decision: 'DENIED', reason: 'GUARD_DENIED' }, event);
     }
 
     let identityCheckResult: IdentityCheckResultDto = 'NOT_REQUIRED';
-    if (policy.requireGateIdentityCheck) {
+    if (policy.requireGateIdentityCheck || manual) {
       if (body.identityCheck === 'MATCHED') {
         identityCheckResult = 'MATCHED';
       } else {
@@ -169,6 +343,7 @@ export class SecurityService {
           reason,
           body.identityCheck ?? 'NOT_PRESENTED',
           actor,
+          manual,
         );
         return this.buildEntryResult(pass, { decision: 'DENIED', reason }, event);
       }
@@ -189,7 +364,7 @@ export class SecurityService {
     const recurringWindowStart = recurringWindow?.windowStart ?? new Date(0);
     const recurringWindowEnd = recurringWindow?.windowEnd ?? new Date(0);
 
-    const redemption = await this.prisma.$transaction(async (tx) => {
+    const transaction = this.prisma.$transaction(async (tx) => {
       // now() is evaluated server-side by Postgres in the session's
       // configured TimeZone (e.g. America/Managua locally, per
       // docs/security.md "Time handling"), but validFrom/validUntil are
@@ -238,7 +413,8 @@ export class SecurityService {
         // this SELECT runs, so it's visible under READ COMMITTED.
         const sibling = await this.findIdempotentEvent(pass.id, 'ENTRY', body.idempotencyKey, tx);
         if (sibling) {
-          return { redeemed: true as const, event: sibling };
+          // The twin request recorded it and also audits/notifies.
+          return { redeemed: true as const, event: sibling, created: false };
         }
         return { redeemed: false as const };
       }
@@ -257,10 +433,23 @@ export class SecurityService {
           identityCheckResult,
           vehiclePlate: pass.vehiclePlate,
           idempotencyKey: body.idempotencyKey,
+          ...(manual && { metadata: manual }),
         },
       });
 
-      return { redeemed: true as const, event };
+      return { redeemed: true as const, event, created: true };
+    });
+    // For a pass without a use limit (DAY_PASS, recurring) the UPDATE above
+    // cannot lose, so two simultaneous submissions of the same action both
+    // reach the INSERT and the unique idempotency index aborts one
+    // transaction. That is the same retry as the sibling case above: report
+    // the event the twin committed instead of a 500.
+    const redemption = await transaction.catch(async (error: unknown) => {
+      if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002') {
+        const sibling = await this.findIdempotentEvent(pass.id, 'ENTRY', body.idempotencyKey);
+        if (sibling) return { redeemed: true as const, event: sibling, created: false };
+      }
+      throw error;
     });
 
     if (!redemption.redeemed) {
@@ -268,7 +457,10 @@ export class SecurityService {
       // passed, but the pass's own state moved (another guard's
       // concurrent redemption, or the validity window closed) between
       // the pre-check and the atomic UPDATE above.
-      const fresh = await this.findPassByToken(body.token);
+      const fresh = await this.prisma.accessPass.findUnique({
+        where: { id: pass.id },
+        include: PASS_INCLUDE,
+      });
       const outcome = fresh
         ? computeAccessDecision(this.toDecisionInput(fresh), fresh.visitor)
         : preCheck;
@@ -279,15 +471,20 @@ export class SecurityService {
         reason,
         identityCheckResult,
         actor,
+        manual,
       );
       return this.buildEntryResult(fresh ?? pass, { decision: 'DENIED', reason }, event);
+    }
+
+    if (!redemption.created) {
+      return this.buildEntryResult(pass, { decision: 'AUTHORIZED' }, redemption.event);
     }
 
     await this.audit.record({
       organizationId: context.organizationId,
       actorType: 'USER',
       actorId: userId,
-      action: 'ENTRY_CONFIRMED',
+      action: manual ? 'MANUAL_LOOKUP_ENTRY_CONFIRMED' : 'ENTRY_CONFIRMED',
       targetType: 'AccessEvent',
       targetId: redemption.event.id,
       metadata: {
@@ -295,6 +492,7 @@ export class SecurityService {
         visitorId: pass.visitorId,
         gateId: context.gateId,
         unitId: pass.unitId,
+        ...manual,
       },
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,
@@ -317,13 +515,7 @@ export class SecurityService {
   private async findPassByToken(rawToken: string): Promise<PassWithRelations | null> {
     return this.prisma.accessPass.findUnique({
       where: { tokenHash: hashToken(rawToken) },
-      include: {
-        visitor: { include: { identities: true } },
-        unit: true,
-        invitation: true,
-        organization: true,
-        recurrenceRule: true,
-      },
+      include: PASS_INCLUDE,
     });
   }
 
@@ -349,6 +541,7 @@ export class SecurityService {
     reason: AccessDecisionReason,
     identityCheckResult: IdentityCheckResultDto,
     actor: ActorContext,
+    manual: ManualEntryMetadata | null = null,
   ) {
     const event = await this.prisma.accessEvent.create({
       data: {
@@ -364,6 +557,7 @@ export class SecurityService {
         decisionReason: reason,
         identityCheckResult,
         vehiclePlate: pass.vehiclePlate,
+        ...(manual && { metadata: manual }),
       },
     });
 
@@ -380,6 +574,7 @@ export class SecurityService {
         gateId: context.gateId,
         unitId: pass.unitId,
         reason,
+        ...manual,
       },
       ipAddress: actor.ipAddress,
       requestId: actor.requestId,

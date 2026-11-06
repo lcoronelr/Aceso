@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
-import type Redis from 'ioredis';
-import { RateLimitGuard } from './rate-limit.guard.js';
+import { RateLimitGuard, rateLimitKey } from './rate-limit.guard.js';
 import { AuthRateLimitedException } from '../exceptions/app-exception.js';
 import type { RateLimitOptions } from '../decorators/rate-limit.decorator.js';
+import type { RateLimitResult, RateLimiterService } from '../../redis/rate-limiter.service.js';
 
 function mockContext(body: unknown = {}, authContext?: { userId: string }): ExecutionContext {
   const request = { ip: '203.0.113.7', body, authContext };
@@ -15,65 +15,94 @@ function mockContext(body: unknown = {}, authContext?: { userId: string }): Exec
   } as unknown as ExecutionContext;
 }
 
-function guardWith(options: RateLimitOptions | undefined, redisOverrides: Partial<Redis> = {}) {
+function guardWith(
+  options: RateLimitOptions[] | undefined,
+  results: RateLimitResult[] = [{ allowed: true, count: 1, retryAfterSeconds: 60 }],
+) {
   const reflector = { getAllAndOverride: () => options } as unknown as Reflector;
-  const redis = {
-    incr: vi.fn().mockResolvedValue(1),
-    expire: vi.fn().mockResolvedValue(1),
-    ...redisOverrides,
-  } as unknown as Redis;
-  return { guard: new RateLimitGuard(reflector, redis), redis };
+  const consume = vi.fn();
+  for (const result of results) consume.mockResolvedValueOnce(result);
+  consume.mockResolvedValue({ allowed: true, count: 1, retryAfterSeconds: 60 });
+  return {
+    guard: new RateLimitGuard(reflector, { consume } as unknown as RateLimiterService),
+    consume,
+  };
 }
 
+// Window expiry and atomicity are exercised against real Redis in
+// test/rate-limits.e2e-spec.ts.
 describe('RateLimitGuard', () => {
   it('allows the request through when the route has no @RateLimit', async () => {
-    const { guard } = guardWith(undefined);
+    const { guard, consume } = guardWith(undefined);
 
     await expect(guard.canActivate(mockContext())).resolves.toBe(true);
+    expect(consume).not.toHaveBeenCalled();
   });
 
-  it('allows requests under the limit and sets expiry only on the first hit', async () => {
-    const { guard, redis } = guardWith({ scope: 'login', limit: 5, windowSeconds: 60 });
+  it('keys an ip-strategy limit by client IP only, whatever the body contains', async () => {
+    const { guard, consume } = guardWith([
+      { scope: 'refresh', key: 'ip', limit: 5, windowSeconds: 60 },
+    ]);
 
-    await guard.canActivate(mockContext());
+    await guard.canActivate(mockContext({ email: 'rotate-1@example.com', anything: 'x' }));
+    await guard.canActivate(mockContext({ email: 'rotate-2@example.com' }));
 
-    expect(redis.incr).toHaveBeenCalledWith('ratelimit:login:203.0.113.7:-');
-    expect(redis.expire).toHaveBeenCalledWith('ratelimit:login:203.0.113.7:-', 60);
+    expect(consume.mock.calls.map((call) => call[0])).toEqual([
+      'ratelimit:refresh:203.0.113.7:-',
+      'ratelimit:refresh:203.0.113.7:-',
+    ]);
   });
 
-  it('keys separately per email so one account cannot exhaust another IP+email pair', async () => {
-    const { guard, redis } = guardWith({ scope: 'login', limit: 5, windowSeconds: 60 });
-
-    await guard.canActivate(mockContext({ email: 'User@Example.com' }));
-
-    expect(redis.incr).toHaveBeenCalledWith('ratelimit:login:203.0.113.7:user@example.com');
+  it('ignores an authenticated user for an ip-strategy limit', () => {
+    expect(
+      rateLimitKey('refresh', 'ip', {
+        ip: '203.0.113.7',
+        body: {},
+        authContext: { userId: 'u' } as never,
+      }),
+    ).toBe('ratelimit:refresh:203.0.113.7:-');
   });
 
-  it('keys by authenticated userId when present, ignoring any email in the body', async () => {
-    const { guard, redis } = guardWith({ scope: 'invitation-create', limit: 5, windowSeconds: 60 });
+  it('keys an email-strategy limit per normalized email, bounded in length', async () => {
+    const { guard, consume } = guardWith([
+      { scope: 'login', key: 'email', limit: 5, windowSeconds: 60 },
+    ]);
 
-    await guard.canActivate(mockContext({}, { userId: 'user-123' }));
+    await guard.canActivate(mockContext({ email: '  User@Example.com ' }));
 
-    expect(redis.incr).toHaveBeenCalledWith('ratelimit:invitation-create:203.0.113.7:user-123');
+    expect(consume).toHaveBeenCalledWith('ratelimit:login:203.0.113.7:user@example.com', 5, 60);
+    expect(
+      rateLimitKey('login', 'email', { ip: '1.1.1.1', body: { email: 'a'.repeat(5000) } } as never)
+        .length,
+    ).toBeLessThan(300);
   });
 
-  it('rejects once the count exceeds the limit', async () => {
+  it('keys a user-strategy limit by authenticated userId, ignoring any email in the body', async () => {
+    const { guard, consume } = guardWith([
+      { scope: 'invitation-create', key: 'user', limit: 5, windowSeconds: 60 },
+    ]);
+
+    await guard.canActivate(mockContext({ email: 'other@example.com' }, { userId: 'user-123' }));
+
+    expect(consume).toHaveBeenCalledWith('ratelimit:invitation-create:203.0.113.7:user-123', 5, 60);
+  });
+
+  it('enforces every declared limit, so rotating emails still hits the IP ceiling', async () => {
     const { guard } = guardWith(
-      { scope: 'login', limit: 3, windowSeconds: 60 },
-      { incr: vi.fn().mockResolvedValue(4) },
+      [
+        { scope: 'login', key: 'email', limit: 10, windowSeconds: 300 },
+        { scope: 'login-ip', key: 'ip', limit: 100, windowSeconds: 300 },
+      ],
+      [
+        { allowed: true, count: 1, retryAfterSeconds: 300 },
+        { allowed: false, count: 101, retryAfterSeconds: 42 },
+      ],
     );
 
-    await expect(guard.canActivate(mockContext())).rejects.toBeInstanceOf(AuthRateLimitedException);
-  });
-
-  it('does not re-set expiry on subsequent hits within the window', async () => {
-    const { guard, redis } = guardWith(
-      { scope: 'login', limit: 5, windowSeconds: 60 },
-      { incr: vi.fn().mockResolvedValue(2) },
-    );
-
-    await guard.canActivate(mockContext());
-
-    expect(redis.expire).not.toHaveBeenCalled();
+    const error = await guard
+      .canActivate(mockContext({ email: 'fresh@example.com' }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AuthRateLimitedException);
+    expect((error as AuthRateLimitedException).retryAfterSeconds).toBe(42);
   });
 });

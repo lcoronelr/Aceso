@@ -170,25 +170,19 @@ export function CameraQrScanner({
     <DiagnosticsPanel diagnostics={diagnostics} labels={diagnosticsLabels} />
   ) : null;
 
-  if (state === 'unavailable') {
+  // Failure states keep the video's square footprint, so controls below
+  // (e.g. manual code entry) never jump while the camera is starting up.
+  if (state === 'unavailable' || state === 'denied') {
     return (
-      <div className="flex flex-col items-center gap-2">
-        <p className="py-8 text-center text-sm text-slate-600">{cameraNotAvailableLabel}</p>
-        <Button type="button" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
-          {retryLabel}
-        </Button>
-        {panel}
-      </div>
-    );
-  }
-
-  if (state === 'denied') {
-    return (
-      <div className="flex flex-col items-center gap-3 py-8 text-center">
-        <p className="text-sm text-slate-600">{cameraPermissionDeniedLabel}</p>
-        <Button type="button" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
-          {retryLabel}
-        </Button>
+      <div className="flex flex-col gap-2">
+        <div className="flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-card bg-slate-50 p-6 text-center">
+          <p className="text-sm text-slate-600">
+            {state === 'denied' ? cameraPermissionDeniedLabel : cameraNotAvailableLabel}
+          </p>
+          <Button type="button" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
+            {retryLabel}
+          </Button>
+        </div>
         {panel}
       </div>
     );

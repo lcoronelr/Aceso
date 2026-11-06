@@ -18,13 +18,13 @@ const BRAND_WRAPPER_END = '</div></div>';
 
 /**
  * Renders each templateKey to a subject + minimal inline-styled HTML
- * body. No template-rendering library — account activation is the only
- * template this provider ever renders (everyday notifications moved to
- * WhatsApp, not email — see NotificationsService's class doc comment),
- * so a plain switch is clearer than adding a dependency. String values
- * from `payload` are safe to interpolate directly: the one call site
- * building it (provisioning.service.ts) passes only small, structured,
- * pre-approved fields — never a raw request body.
+ * body. No template-rendering library — account activation and password
+ * reset are the only templates this provider renders (everyday
+ * notifications moved to WhatsApp, not email — see NotificationsService's
+ * class doc comment), so a plain switch is clearer than adding a
+ * dependency. Payload values are escaped, and the call sites
+ * (provisioning.service.ts, password-reset.service.ts) pass only small,
+ * structured, server-built fields — never a raw request body.
  */
 export function escapeEmailHtml(value: unknown): string {
   return String(value ?? '').replace(
@@ -44,6 +44,14 @@ function renderTemplate(templateKey: string, payload: Record<string, unknown>): 
             `<p>Te invitaron a <strong>${escapeEmailHtml(payload.organizationName ?? 'tu comunidad')}</strong> en Acceso. Abrí el enlace para crear tu contraseña o iniciar sesión con tu cuenta existente y aceptar el acceso.</p>` +
             `<p><a href="${escapeEmailHtml(payload.activationUrl)}" style="color:#0f172a;font-weight:600;">Revisar invitación</a></p>` +
             `<p style="color:#64748b;font-size:12px;">El enlace vence en 7 días. Si no esperabas este correo, podés ignorarlo.</p>`,
+        };
+      case 'password_reset':
+        return {
+          subject: 'Restablecé tu contraseña de Acceso',
+          content:
+            `<p>Recibimos una solicitud para restablecer la contraseña de tu cuenta de Acceso.</p>` +
+            `<p><a href="${escapeEmailHtml(payload.resetUrl)}" style="color:#0f172a;font-weight:600;">Crear una contraseña nueva</a></p>` +
+            `<p style="color:#64748b;font-size:12px;">El enlace vence en ${escapeEmailHtml(payload.expiresInMinutes ?? 30)} minutos y se puede usar una sola vez. Al cambiar la contraseña se cerrarán tus sesiones abiertas. Si no lo solicitaste, ignorá este correo: tu contraseña no cambiará.</p>`,
         };
       default:
         return {

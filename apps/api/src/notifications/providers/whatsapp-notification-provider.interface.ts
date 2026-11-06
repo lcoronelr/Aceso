@@ -1,28 +1,49 @@
 /**
- * Architecture only — NOT wired into NotificationDispatchService, and no
- * implementation of this interface exists anywhere in this codebase.
- * NotificationChannel.WHATSAPP exists in the schema so a future
- * integration doesn't require a migration, but no code path ever creates
- * a WHATSAPP Notification row.
+ * WhatsApp delivery for arrival notices. The only implementation is
+ * MetaWhatsAppCloudProvider: Meta's official WhatsApp Business Platform
+ * Cloud API, bound only when WHATSAPP_PROVIDER=meta and its credentials
+ * are configured (see notifications.module.ts and docs/whatsapp-setup.md).
+ * No scraping, unofficial clients, or browser automation — ever.
  *
- * The product already supports resident-initiated WhatsApp SHARING (the
- * "Compartir por WhatsApp" button on the invitation-detail screen, which
- * opens a wa.me link — a client-side share action, not automated
- * sending). That stays as-is.
- *
- * A real implementation of this interface would call the official Meta
- * WhatsApp Business Platform Cloud API (https://developers.facebook.com/
- * docs/whatsapp/cloud-api) using a verified business phone number and a
- * permanent access token issued through a Meta Business account —
- * credentials this pilot does not have. Per the Phase 7 spec: no
- * scraping, no unofficial WhatsApp automation, no browser bots. Do not
- * implement this interface without those real, lawfully-obtained
- * credentials.
+ * The resident-initiated "Compartir por WhatsApp" share button (a wa.me
+ * link the resident opens themselves) is unrelated and stays as-is.
  */
 export interface WhatsAppNotificationProvider {
+  /**
+   * Resolves when the provider accepted the message for processing (not
+   * delivery to the phone). Must throw WhatsAppDeliveryError on anything
+   * else; never swallow.
+   */
   send(message: {
     toPhoneE164: string;
-    templateKey: string;
-    payload: Record<string, unknown>;
-  }): Promise<void>;
+    templateKey: 'visitor_entered';
+    /** Template body parameters, in order. */
+    parameters: string[];
+  }): Promise<{ providerMessageId: string | null }>;
+}
+
+/**
+ * - `retryable`: definitely not accepted, and a later attempt may succeed
+ *   (rate limit, Meta service error, connection refused before sending).
+ * - `permanent`: definitely not accepted, and retrying cannot help.
+ * - `ambiguous`: the request may have been accepted (timeout or connection
+ *   loss after sending, gateway error without a Meta response). Never
+ *   resend automatically: Meta offers no idempotency for this endpoint.
+ */
+export type WhatsAppFailureKind = 'retryable' | 'permanent' | 'ambiguous';
+
+export const WHATSAPP_NOTIFICATION_PROVIDER = Symbol('WHATSAPP_NOTIFICATION_PROVIDER');
+
+/**
+ * Safe classification only (e.g. META_131026, HTTP_429, TIMEOUT): never the
+ * recipient number, access token, or provider response body.
+ */
+export class WhatsAppDeliveryError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly kind: WhatsAppFailureKind,
+  ) {
+    super(code);
+    this.name = 'WhatsAppDeliveryError';
+  }
 }

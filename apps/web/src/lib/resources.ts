@@ -530,11 +530,14 @@ export function updateOrganizationPolicy(
 
 // ---- Notifications ----
 
-export function listNotifications(params?: ListParams & { unreadOnly?: boolean }) {
+export function listNotifications(
+  params?: ListParams & { unreadOnly?: boolean; type?: NotificationDto['type'] },
+) {
   const query = new URLSearchParams();
   if (params?.page) query.set('page', String(params.page));
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.unreadOnly) query.set('unreadOnly', 'true');
+  if (params?.type) query.set('type', params.type);
   const qs = query.toString();
   return apiFetch<PaginatedDto<NotificationDto>>(`/me/notifications${qs ? `?${qs}` : ''}`);
 }
@@ -557,7 +560,14 @@ export function getNotificationPreferences() {
   return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences');
 }
 
-export function updateNotificationPreferences(body: Partial<NotificationPreferencesDto>) {
+export function updateNotificationPreferences(
+  body: Partial<
+    Pick<
+      NotificationPreferencesDto,
+      'inAppEnabled' | 'visitorRegistered' | 'visitorEntered' | 'whatsappEnabled'
+    >
+  > & { whatsappPhone?: string; whatsappConsent?: true },
+) {
   return apiFetch<NotificationPreferencesDto>('/me/notifications/preferences', {
     method: 'PATCH',
     body,
@@ -650,4 +660,65 @@ export function getEmailStatus() {
   return apiFetch<{ mode: 'RESEND' | 'DEVELOPMENT'; sender: string | null }>(
     '/platform/organizations/email-status',
   );
+}
+
+// ---- Password recovery ----
+export function requestPasswordReset(email: string): Promise<void> {
+  return apiFetch('/auth/password-reset/request', { method: 'POST', body: { email } });
+}
+export function inspectPasswordReset(token: string) {
+  return apiFetch<import('@acceso/types').PasswordResetInspectResponseDto>(
+    '/auth/password-reset/inspect',
+    { method: 'POST', body: { token } },
+  );
+}
+export function completePasswordReset(token: string, password: string): Promise<void> {
+  return apiFetch('/auth/password-reset/complete', {
+    method: 'POST',
+    body: { token, password },
+  });
+}
+
+// ---- Resident CSV import ----
+export function importResidents(
+  organizationId: string,
+  body: { csv: string; dryRun: boolean; sendActivationEmails: boolean },
+) {
+  return apiFetch<import('@acceso/types').ResidentImportResultDto>(
+    `/organizations/${organizationId}/residents/import`,
+    // Applying up to 500 rows (and optional emails) can take a while.
+    { method: 'POST', body, timeoutMs: 120_000 },
+  );
+}
+
+export function getPilotMetrics(organizationId: string, days = 30) {
+  return apiFetch<import('@acceso/types').PilotMetricsDto>(
+    `/platform/organizations/${organizationId}/metrics?days=${days}`,
+  );
+}
+
+// ---- Gate: no-QR pass lookup ----
+export function listGateUnits(gateId: string) {
+  return apiFetch<import('@acceso/types').GateUnitOptionDto[]>(`/security/gates/${gateId}/units`);
+}
+export function lookupGatePasses(gateId: string, body: { unitId: string; visitorName: string }) {
+  return apiFetch<import('@acceso/types').PassLookupCandidateDto[]>(
+    `/security/gates/${gateId}/lookup`,
+    { method: 'POST', body, timeoutMs: 15_000 },
+  );
+}
+export function confirmManualGateEntry(
+  gateId: string,
+  body: {
+    accessPassId: string;
+    identityCheck: 'MATCHED' | 'MISMATCH' | 'NOT_PRESENTED';
+    reason: import('@acceso/types').ManualEntryReason;
+    idempotencyKey: string;
+  },
+) {
+  return apiFetch<EntryConfirmationResultDto>(`/security/gates/${gateId}/manual-entries`, {
+    method: 'POST',
+    body,
+    timeoutMs: 15_000,
+  });
 }

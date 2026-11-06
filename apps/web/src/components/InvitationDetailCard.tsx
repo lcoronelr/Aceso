@@ -12,6 +12,7 @@ import { getErrorMessage } from '@/lib/error-messages';
 import { formatInTimeZone } from '@/lib/timezone';
 import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LatestAttempt } from './LatestAttempt';
 import { getDictionary } from '@/i18n/get-dictionary';
 
 const dictionary = getDictionary();
@@ -165,6 +166,16 @@ export function InvitationDetailCard({
             {formatInTimeZone(invitation.validUntil, timeZone)}
           </dd>
         </div>
+        <div>
+          <dt className="text-sm text-slate-500">{t.accessLabel}</dt>
+          <dd className="text-sm font-medium text-slate-900">
+            {invitation.type === 'SINGLE_USE'
+              ? dictionary.experience.singleUseHint
+              : invitation.type === 'DAY_PASS'
+                ? dictionary.experience.dayPassHint
+                : dictionary.experience.recurringHint}
+          </dd>
+        </div>
         {invitation.recurrence && (
           <div>
             <dt className="text-sm text-slate-500">{t.recurrenceScheduleLabel}</dt>
@@ -197,6 +208,12 @@ export function InvitationDetailCard({
             />
           </div>
           <p className="mt-1 text-sm text-slate-600">{t.passRegisteredNote}</p>
+          <LatestAttempt
+            attempt={accessPass.latestAttempt}
+            timeZone={timeZone}
+            showNote
+            className="mt-3 rounded-control bg-slate-50 p-3"
+          />
           {(accessPass.lastEntryAt ?? accessPass.lastExitAt) && (
             <dl className="mt-3 flex flex-col gap-1 text-sm">
               {accessPass.lastEntryAt && (

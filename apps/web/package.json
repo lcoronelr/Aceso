@@ -8,7 +8,7 @@
     "predev": "pnpm copy-qr-scanner-worker",
     "dev": "next dev",
     "prebuild": "pnpm copy-qr-scanner-worker",
-    "build": "next build",
+    "build": "NODE_ENV=production next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

@@ -45,3 +45,15 @@ export const listResidentsQuerySchema = paginationQuerySchema.extend({
 });
 
 export type ListResidentsQuery = z.infer<typeof listResidentsQuerySchema>;
+
+/** Bulk CSV import: bounded so one request stays small (JSON body limit is 100 kB). */
+export const RESIDENT_IMPORT_MAX_ROWS = 500;
+
+export const residentImportSchema = z.object({
+  csv: z.string().min(1).max(90_000),
+  dryRun: z.boolean(),
+  // Explicit: emails go out only when the admin ticks the box.
+  sendActivationEmails: z.boolean().default(false),
+});
+
+export type ResidentImportRequest = z.infer<typeof residentImportSchema>;

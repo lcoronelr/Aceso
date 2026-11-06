@@ -98,6 +98,8 @@ export interface TokenResolveResponseDto {
    * disclosure": these booleans reveal no PII, just which form fields to
    * render as required.
    */
+  /** Resident-provided; only present when the community requires a phone. */
+  visitorPhone?: string | null;
   registration?: {
     requireVisitorDocument: boolean;
     requireVisitorDateOfBirth: boolean;

@@ -18,7 +18,7 @@ export class AccessPassResolveController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'access-pass-resolve', limit: 30, windowSeconds: 300 })
+  @RateLimit({ scope: 'access-pass-resolve', key: 'ip', limit: 30, windowSeconds: 300 })
   @Get('resolve/:token')
   @HttpCode(HttpStatus.OK)
   async resolve(@Param('token') token: string): Promise<PassResolveResponseDto> {

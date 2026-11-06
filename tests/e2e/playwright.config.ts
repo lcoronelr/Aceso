@@ -1,32 +1,19 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Small, critical-path browser suite (Phase 4) — not a comprehensive UI
- * regression suite. Requires the API and web dev servers already running
- * against a seeded database, same convention as `pnpm test:integration`
- * requiring Postgres/Redis already running: this suite does not start
- * infrastructure for you (CI's `e2e` job is the exception - see
- * .github/workflows/ci.yml). See tests/e2e/README.md.
- *
- * CI runs the `chromium` project only. `mobile-ios`/`mobile-android` are
- * local-only: all three projects share the same demo accounts, and
- * running all three back-to-back trips the API's real refresh-endpoint
- * rate limit (confirmed, not a guess - see README.md "Status"). Each
- * project is fully stable in isolation.
+ * Critical-path browser suite. Run it with `pnpm verify:e2e` (isolated
+ * database/Redis/ports, production builds — see README.md); CI runs the
+ * same script once per project.
  */
 export default defineConfig({
   testDir: '.',
   timeout: 30_000,
+  // A stalled browser launch must fail the run, never hang it.
+  globalTimeout: 20 * 60_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,
-  // The three projects below replay the same spec against the same
-  // hardcoded demo accounts (resident/guard/admin@demo.acceso.local) and
-  // the same shared dev database - by default Playwright runs different
-  // projects concurrently, so without this, three workers log in as the
-  // same accounts and mutate the same org policy record at once, tripping
-  // the real login rate limiter and racing each other's "restore the
-  // original value" step. This suite's fixtures were never designed for
-  // concurrent use, so force fully serial execution instead.
+  // Each project has its own fixture community, so projects no longer
+  // interfere; one worker keeps a single local run predictable on laptops.
   workers: 1,
   retries: 0,
   reporter: 'list',

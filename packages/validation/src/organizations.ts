@@ -84,3 +84,9 @@ export const inviteAdministratorSchema = createOrganizationSchema.pick({
   adminAccountMode: true,
 });
 export type InviteAdministratorRequest = z.infer<typeof inviteAdministratorSchema>;
+
+export const pilotMetricsQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(366).default(30),
+});
+
+export type PilotMetricsQuery = z.infer<typeof pilotMetricsQuerySchema>;

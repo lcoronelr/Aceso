@@ -4,6 +4,7 @@ import { createGateSchema, updateGateSchema } from '../gates.js';
 import { provisionResidentSchema, assignResidentToUnitSchema } from '../residents.js';
 import { provisionGuardSchema } from '../guards.js';
 import { activateAccountSchema } from '../activation.js';
+import { updateNotificationPreferencesSchema } from '../notifications.js';
 import { paginationQuerySchema } from '../pagination.js';
 
 describe('paginationQuerySchema', () => {
@@ -130,5 +131,38 @@ describe('activateAccountSchema', () => {
           .success,
       ).toBe(false);
     }
+  });
+});
+
+describe('updateNotificationPreferencesSchema (WhatsApp)', () => {
+  it('requires explicit consent to enable WhatsApp', () => {
+    expect(
+      updateNotificationPreferencesSchema.safeParse({
+        whatsappEnabled: true,
+        whatsappPhone: '+50588881234',
+      }).success,
+    ).toBe(false);
+    expect(
+      updateNotificationPreferencesSchema.safeParse({
+        whatsappEnabled: true,
+        whatsappPhone: '+50588881234',
+        whatsappConsent: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('normalizes spacing in an international number and rejects local formats', () => {
+    expect(
+      updateNotificationPreferencesSchema.parse({ whatsappPhone: '+505 8888-1234' }).whatsappPhone,
+    ).toBe('+50588881234');
+    expect(
+      updateNotificationPreferencesSchema.safeParse({ whatsappPhone: '8888 1234' }).success,
+    ).toBe(false);
+  });
+
+  it('lets a resident opt out without re-consenting', () => {
+    expect(updateNotificationPreferencesSchema.safeParse({ whatsappEnabled: false }).success).toBe(
+      true,
+    );
   });
 });

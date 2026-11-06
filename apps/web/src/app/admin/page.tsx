@@ -11,6 +11,7 @@ import { useLiveResource } from '@/lib/use-live-resource';
 import { formatInTimeZone } from '@/lib/timezone';
 import { RefreshStatus } from '@/components/RefreshStatus';
 import { LoadingState, ErrorState } from '@/components/PageStates';
+import { SetupChecklist } from '@/components/SetupChecklist';
 
 const dictionary = getDictionary();
 const t = dictionary.experience;
@@ -45,6 +46,7 @@ export default function AdminDashboardPage() {
       {!data && !resource.error && <LoadingState label={dictionary.admin.common.loading} />}
       {data && summary && (
         <>
+          {summary.setup && <SetupChecklist setup={summary.setup} />}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Card as={Link} href="/admin/access">
               <ArrowDownToLine size={21} aria-hidden="true" className="text-emerald-600" />

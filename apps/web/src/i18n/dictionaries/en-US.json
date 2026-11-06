@@ -39,6 +39,25 @@
     "goToLoginButton": "Go to login",
     "logout": "Log out"
   },
+  "passwordReset": {
+    "forgotLink": "Forgot your password?",
+    "requestTitle": "Reset password",
+    "requestHelp": "Enter your account email. If an active account uses that email, we'll send a link to create a new password.",
+    "requestButton": "Send link",
+    "requestBusy": "Sending…",
+    "requestSent": "Done. If an active account uses that email, you'll receive a link within a few minutes. It expires in 30 minutes and works once. Check your spam folder too.",
+    "requestAgain": "Use a different email",
+    "notActivatedHint": "Never activated your account? Ask your administration to resend your invitation.",
+    "resetTitle": "Create a new password",
+    "resetHelp": "Saving it signs you out on every device.",
+    "resetButton": "Save password",
+    "resetBusy": "Saving…",
+    "resetSuccess": "Your password was changed and your open sessions were signed out. Sign in with your new password.",
+    "invalidLink": "This link is invalid, already used, or expired. Request a new one.",
+    "requestNewLink": "Request a new link",
+    "loading": "Checking the link…",
+    "backToLogin": "Back to sign in"
+  },
   "shared": {
     "daysOfWeekShort": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
   },
@@ -53,7 +72,9 @@
       "visitors": "Visitors",
       "vehicles": "Vehicles",
       "settings": "Settings",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "groupDaily": "Daily operations",
+      "groupSetup": "Community setup"
     },
     "dashboard": {
       "title": "Dashboard",
@@ -230,7 +251,8 @@
       "allUnits": "All units",
       "enteredAt": "Entered at",
       "vehiclePlate": "Plate",
-      "timeInside": "Time inside"
+      "timeInside": "Time inside",
+      "manualLookup": "without QR (manual lookup)"
     },
     "settings": {
       "title": "Settings",
@@ -274,6 +296,95 @@
       "target": "Target",
       "filterAction": "Action",
       "allActions": "All"
+    },
+    "setup": {
+      "title": "Set up your community",
+      "progress": "{done} of {total} steps",
+      "done": "done",
+      "pending": "pending",
+      "settingsTitle": "Community contact details",
+      "settingsDetail": "Administration email or phone. Shown in the privacy notice so visitors can exercise their data rights.",
+      "settingsAction": "Add details",
+      "gatesTitle": "Gates",
+      "gatesDetail": "At least one active gate where guards work.",
+      "gatesAction": "Add a gate",
+      "unitsTitle": "Homes",
+      "unitsDetail": "The houses or apartments visitors come to.",
+      "unitsAction": "Add homes",
+      "residentsTitle": "Residents with an active account",
+      "residentsDetail": "{activated} of {linked} linked residents have activated their account.",
+      "residentsAction": "Add residents",
+      "guardsTitle": "Assigned guards",
+      "guardsDetail": "At least one guard with an active account assigned to a gate.",
+      "guardsAction": "Assign guards",
+      "readyBody": "All set. Residents can now create the first invitation.",
+      "notReadyBody": "Finish the pending steps so residents can invite visitors and guards can record entries."
+    },
+    "import": {
+      "title": "Import homes and residents",
+      "back": "Back to residents",
+      "openButton": "Import CSV",
+      "intro": "Upload a CSV file with one row per resident and home. We first check the file without saving anything; then you confirm the import.",
+      "templateButton": "Download template",
+      "templateHint": "Columns: codigo_vivienda, nombre_vivienda, nombre_residente, correo_residente, relacion (owner, tenant, family, occupant, or other; English headers also work). A row with no resident only creates the home. Up to 500 rows.",
+      "fileLabel": "CSV file",
+      "previewButton": "Check file",
+      "previewing": "Checking…",
+      "previewTitle": "Preview: nothing has been saved yet",
+      "resultTitle": "Import finished",
+      "totalsUnits": "New homes",
+      "totalsResidents": "New residents",
+      "totalsAdded": "Existing accounts added",
+      "totalsLinks": "Home assignments",
+      "totalsUnchanged": "Unchanged (already existed)",
+      "totalsErrors": "Rows with errors",
+      "sendEmails": "Send the activation email now to {count} new residents",
+      "sendEmailsHint": "If you don’t send it now, each resident stays pending and you can send their link later from their profile.",
+      "applyButton": "Import",
+      "applying": "Importing…",
+      "nothingToApply": "There are no changes to import.",
+      "emailsSent": "Activation emails sent: {sent}. Failed: {failed}.",
+      "emailsPending": "{count} new residents are waiting for their activation link: send it from each profile.",
+      "retryHint": "Did a row fail? Fix the file and import the whole file again: what was already imported is not duplicated or emailed again.",
+      "onlyErrors": "Show only rows with errors",
+      "colLine": "Row",
+      "colUnit": "Home",
+      "colChange": "Change",
+      "colStatus": "Status",
+      "unitCreate": "New home",
+      "unitExists": "Existing home",
+      "residentCreate": "New account",
+      "residentAdd": "Existing account added",
+      "residentLink": "Assigned to the home",
+      "residentAlready": "Already assigned",
+      "statusOk": "Done",
+      "statusUnchanged": "Unchanged",
+      "statusError": "Error",
+      "fileMissingColumns": "The file is missing the codigo_vivienda and nombre_vivienda columns. Use the template.",
+      "fileNoRows": "The file has no rows.",
+      "fileTooManyRows": "The file has more than 500 rows. Split it into parts.",
+      "fileTooLarge": "The file is too large. Split it into parts of up to 500 rows.",
+      "fileChanged": "You chose another file: check it again before importing.",
+      "errors": {
+        "MISSING_UNIT_CODE": "Missing home code.",
+        "MISSING_UNIT_NAME": "Missing home name.",
+        "MISSING_RESIDENT_NAME": "Missing resident name.",
+        "MISSING_RESIDENT_EMAIL": "Missing resident email.",
+        "INVALID_EMAIL": "The email is not valid.",
+        "INVALID_RELATIONSHIP": "Unknown relationship. Use owner, tenant, family, occupant, or other.",
+        "FIELD_TOO_LONG": "A value is too long.",
+        "DUPLICATE_ROW": "Repeated row in the file.",
+        "UNIT_INACTIVE": "The home is deactivated. Reactivate it first.",
+        "MEMBER_WITH_OTHER_ROLE": "This email already belongs to the community with another role (for example, guard).",
+        "MEMBERSHIP_DISABLED": "This resident is deactivated. Reactivate them from their profile.",
+        "ACCOUNT_PENDING_ELSEWHERE": "This account has not finished activating in another community yet.",
+        "FAILED": "This row could not be imported. Try again.",
+        "CHANGED_DURING_IMPORT": "Someone else changed this home or resident during the import. Import again to finish it.",
+        "NOT_PROCESSED": "Not processed: the import stopped earlier."
+      },
+      "stopped": "The import stopped at row {line} because of a system error. Earlier rows are as shown; the rest were not processed. You can import the same file again: what was already imported is not duplicated.",
+      "totalsNotProcessed": "Rows not processed",
+      "emailFailedRow": "activation email not sent: resend it from the profile"
     }
   },
   "resident": {
@@ -339,7 +450,17 @@
       "endTimeLabel": "Allowed until (time)",
       "maxVisitsLabel": "Maximum total visits (optional)",
       "submitButton": "Create invitation",
-      "cancelButton": "Cancel"
+      "cancelButton": "Cancel",
+      "whenLabel": "When are they coming?",
+      "whenToday": "Today",
+      "whenTomorrow": "Tomorrow",
+      "whenCustom": "Another date and time",
+      "moreOptions": "More options",
+      "moreOptionsHint": "Access type, phone, and vehicle.",
+      "recurringShortcut": "Comes often? Create recurring access",
+      "summaryLabel": "Your invitation",
+      "maxDurationHint": "Your community allows visits of up to {hours} hours.",
+      "changeToOneVisit": "Back to a regular visit"
     },
     "vehicles": {
       "title": "My vehicles",
@@ -384,7 +505,8 @@
       "lastEntryLabel": "Entry recorded",
       "lastExitLabel": "Exit recorded",
       "recurrenceScheduleLabel": "Allowed schedule",
-      "recurrenceMaxVisitsLabel": "Total visits allowed"
+      "recurrenceMaxVisitsLabel": "Total visits allowed",
+      "accessLabel": "Access"
     },
     "notifications": {
       "title": "Notifications",
@@ -395,11 +517,33 @@
       "inAppEnabledLabel": "In-app notifications",
       "visitorRegisteredLabel": "When a visitor registers",
       "visitorEnteredLabel": "When a visitor enters",
-      "visitorExitedLabel": "When a visitor exits",
       "messageVisitorRegistered": "{visitorName} registered to visit {unitLabel}.",
       "messageVisitorEntered": "{visitorName} entered through {gateName} at {time}.",
       "messageVisitorExited": "{visitorName} exited through {gateName} at {time}.",
-      "messageAccessPassRevoked": "{visitorName}'s access pass was revoked."
+      "messageAccessPassRevoked": "{visitorName}'s access pass was revoked.",
+      "whatsappTitle": "Arrival notices by WhatsApp",
+      "whatsappUnavailable": "WhatsApp notices are not available in your community yet. You will still see arrivals here.",
+      "whatsappPhoneLabel": "WhatsApp number (with country code)",
+      "whatsappPhonePlaceholder": "+505 8888 1234",
+      "whatsappConsent": "I agree to receive WhatsApp messages from Acceso notifying me when my visitors arrive. I can turn them off here at any time.",
+      "whatsappEnable": "Turn on WhatsApp notices",
+      "whatsappDisable": "Turn off WhatsApp notices",
+      "whatsappEnabledAs": "On for {phone}.",
+      "whatsappError": "We couldn’t save the change. Check the number and try again."
+    },
+    "attempt": {
+      "label": "Latest gate attempt",
+      "entry": "Entry confirmed",
+      "denied": "Entry denied",
+      "deniedNote": "A denied attempt does not revoke or use the pass; the pass status is shown above.",
+      "reasons": {
+        "ID_NOT_PRESENTED": "ID not presented",
+        "ID_MISMATCH": "ID did not match",
+        "OUTSIDE_SCHEDULE": "Outside the allowed schedule",
+        "PASS_NOT_VALID": "Pass not valid at that time",
+        "DECLINED_AT_GATE": "Declined at the gate",
+        "OTHER": "Other reason"
+      }
     }
   },
   "invitationLookup": {
@@ -563,6 +707,32 @@
       "of": "of",
       "previous": "Previous",
       "next": "Next"
+    },
+    "lookup": {
+      "openButton": "Find without QR",
+      "title": "Find a pass without QR",
+      "intro": "For visitors who cannot show their QR. Only passes a resident issued for that home that are valid right now appear.",
+      "unitLabel": "Destination home",
+      "unitPlaceholder": "Choose the home",
+      "nameLabel": "Visitor name (at least 2 letters)",
+      "searchButton": "Search",
+      "searching": "Searching…",
+      "noResults": "There is no pass valid now with that name for that home. The visitor cannot enter this way: the resident must invite them.",
+      "resultsLabel": "Passes found",
+      "choose": "Choose",
+      "documentPrompt": "Ask for an ID document and compare it:",
+      "documentExpected": "{type} ending in {last4}",
+      "documentNone": "This pass has no registered document: verify identity with the document the visitor shows.",
+      "reasonLabel": "Reason",
+      "reasonPhone": "Phone dead or unavailable",
+      "reasonQr": "QR unreadable or deleted",
+      "reasonOther": "Other reason",
+      "confirmMatched": "Document matches · Confirm entry",
+      "mismatch": "Doesn’t match",
+      "notPresented": "No document shown",
+      "back": "Back to scanner",
+      "validity": "Valid",
+      "loadUnitsError": "We couldn’t load the homes. Try again."
     }
   },
   "platform": {
@@ -601,6 +771,24 @@
     },
     "orgAccess": {
       "backButton": "Back to dashboard"
+    },
+    "metrics": {
+      "title": "Pilot measurements (last 30 days)",
+      "unavailable": "We couldn’t load the pilot measurements.",
+      "invitationsCreated": "Invitations created",
+      "completion": "Registered by the visitor",
+      "medianToRegister": "Time to registration (median)",
+      "expiredUnregistered": "Expired unregistered",
+      "entries": "Confirmed entries",
+      "denied": "Denied entries",
+      "whatsappFailed": "WhatsApp failed",
+      "activationsPending": "Pending activations",
+      "activationEmailFailures": "Failed activation emails",
+      "importRowErrors": "Import rows with errors",
+      "deniedByReason": "Denied by reason:",
+      "whatsappAccepted": "WhatsApp accepted by Meta",
+      "whatsappUnknown": "WhatsApp outcome unknown",
+      "whatsappCancelled": "WhatsApp cancelled"
     }
   },
   "selectRole": {
@@ -633,7 +821,8 @@
     "INVITATION_REGISTRATION_INVALID": "This pass is no longer valid.",
     "VISITOR_REGISTRATION_POLICY_VIOLATION": "This registration doesn't meet the community's requirements.",
     "INTERNAL_ERROR": "We couldn't complete the action. Please try again.",
-    "default": "We couldn't complete the action. Please try again."
+    "default": "We couldn't complete the action. Please try again.",
+    "AUTH_PASSWORD_RESET_TOKEN_INVALID": "This password reset link is invalid, already used, or expired."
   },
   "install": {
     "buttonLabel": "Add to home screen",
@@ -710,7 +899,14 @@
     "copyPass": "Copy pass link",
     "copied": "Link copied",
     "copyFailed": "Unable to copy the link. You can copy it from the address bar.",
-    "keepPass": "Save this link so you can show your pass when you arrive."
+    "keepPass": "Save this link so you can show your pass when you arrive.",
+    "invitationLoadError": "We couldn't open your invitation. Check your connection and try again; the link itself is still valid.",
+    "activePasses": "Active invitations and passes",
+    "noActivePasses": "You have no active invitations.",
+    "noActivePassesBody": "When you invite someone, their invitation appears here until it expires.",
+    "recentArrivals": "Recent arrivals",
+    "noArrivals": "No visitors have arrived yet.",
+    "inviteTab": "Invite"
   },
   "onboarding": {
     "admins": "Community administrators",

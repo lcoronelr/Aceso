@@ -1,34 +1,20 @@
 import { expect, test } from '@playwright/test';
+import { fixtureFor, login } from './fixtures';
 
 /**
  * Covers three features that had no browser-level test at all: visitor
  * blocklist enforcement at the gate, resident vehicle registration
  * visibility to admins, and recurring-invitation schedule display.
- * Uses the demo seed data from `pnpm db:seed` — run that first.
+ * Uses this project's own fixture community (see fixtures.ts).
  */
-const ADMIN_EMAIL = 'admin@demo.acceso.local';
-const RESIDENT_EMAIL = 'resident@demo.acceso.local';
-const GUARD_EMAIL = 'guard@demo.acceso.local';
-const PASSWORD = 'DevPassword123!';
-const DEMO_PASS_TOKEN = 'demo-access-pass-token-do-not-use-in-production';
-const DEMO_VISITOR_NAME = 'Carlos Visitante Demo';
-
-async function login(page: import('@playwright/test').Page, email: string) {
-  await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[type="email"]').fill(email);
-  await page.locator('input[type="password"]').fill(PASSWORD);
-  await page.getByRole('button', { name: /entrar|sign in/i }).click();
-}
-
 test('a blocked visitor is denied at the gate, then unblocking restores access', async ({
   page,
-}) => {
-  await login(page, ADMIN_EMAIL);
-  await expect(page).toHaveURL(/\/admin$/);
+}, testInfo) => {
+  const fixture = fixtureFor(testInfo);
+  await login(page, fixture.adminEmail, /\/admin$/);
   await page.goto('/admin/visitors');
-  await page.getByPlaceholder(/buscar/i).fill(DEMO_VISITOR_NAME);
-  await page.getByText(DEMO_VISITOR_NAME).click();
+  await page.getByPlaceholder(/buscar/i).fill(fixture.visitorName);
+  await page.getByText(fixture.visitorName).click();
   await expect(page).toHaveURL(/\/admin\/visitors\/[^/]+$/);
 
   // Block, then confirm the gate denies the demo pass.
@@ -39,10 +25,9 @@ test('a blocked visitor is denied at the gate, then unblocking restores access',
   const guardContext = await page.context().browser()!.newContext();
   const guardPage = await guardContext.newPage();
   try {
-    await login(guardPage, GUARD_EMAIL);
-    await expect(guardPage).toHaveURL(/\/security$/);
+    await login(guardPage, fixture.guardEmail, /\/security$/);
     await guardPage.getByRole('button', { name: /ingresar código manualmente/i }).click();
-    await guardPage.getByLabel(/código del pase/i).fill(DEMO_PASS_TOKEN);
+    await guardPage.getByLabel(/código del pase/i).fill(fixture.passToken);
     await guardPage.getByRole('button', { name: /^buscar$/i }).click();
     await expect(guardPage.getByText(/acceso denegado/i)).toBeVisible();
     await expect(guardPage.getByText(/visitante bloqueado/i)).toBeVisible();
@@ -50,17 +35,17 @@ test('a blocked visitor is denied at the gate, then unblocking restores access',
     await guardContext.close();
   }
 
-  // Restore: unblock so this test (and the demo account) is safe to rerun.
+  // Restore: unblock, so the fixture is reusable within a run.
   await page.getByRole('button', { name: /^desbloquear$/i }).click();
   await page.getByRole('button', { name: /sí, quitar|confirm/i }).click();
   await expect(page.getByRole('button', { name: /^bloquear$/i })).toBeVisible();
 });
 
-test('a resident-registered vehicle is visible to the admin', async ({ page }) => {
+test('a resident-registered vehicle is visible to the admin', async ({ page }, testInfo) => {
+  const fixture = fixtureFor(testInfo);
   const plate = `PW${Date.now().toString().slice(-6)}`;
 
-  await login(page, RESIDENT_EMAIL);
-  await expect(page).toHaveURL(/\/resident$/);
+  await login(page, fixture.residentEmail, /\/resident$/);
   await page.goto('/resident/vehicles');
   await page.locator('#vehicle-plate').fill(plate);
   await page.getByRole('button', { name: /registrar vehículo/i }).click();
@@ -69,8 +54,7 @@ test('a resident-registered vehicle is visible to the admin', async ({ page }) =
   const adminContext = await page.context().browser()!.newContext();
   const adminPage = await adminContext.newPage();
   try {
-    await login(adminPage, ADMIN_EMAIL);
-    await expect(adminPage).toHaveURL(/\/admin$/);
+    await login(adminPage, fixture.adminEmail, /\/admin$/);
     await adminPage.goto('/admin/vehicles');
     await adminPage.getByPlaceholder(/buscar/i).fill(plate);
     await expect(adminPage.getByText(plate)).toBeVisible();
@@ -81,14 +65,15 @@ test('a resident-registered vehicle is visible to the admin', async ({ page }) =
 
 test('a recurring invitation shows its schedule on the share card and the public link', async ({
   page,
-}) => {
-  await login(page, RESIDENT_EMAIL);
-  await expect(page).toHaveURL(/\/resident$/);
+}, testInfo) => {
+  await login(page, fixtureFor(testInfo).residentEmail, /\/resident$/);
   await page.goto('/resident/invitations/new');
 
   const visitorName = `Recurring PW ${Date.now()}`;
   await page.locator('#visitorName').fill(visitorName);
-  await page.locator('#type').selectOption('RECURRING');
+  await page
+    .getByRole('button', { name: /crear un acceso recurrente|create recurring access/i })
+    .click();
 
   const dayButtons = page.locator('button[aria-pressed]');
   await dayButtons.nth(1).click(); // Mon

@@ -66,7 +66,8 @@ export class RefreshTokenReuseException extends AppException {
 }
 
 export class AuthRateLimitedException extends AppException {
-  constructor() {
+  /** Sent as the Retry-After header by AllExceptionsFilter when known. */
+  constructor(public readonly retryAfterSeconds?: number) {
     super(
       'AUTH_RATE_LIMITED',
       'Too many attempts. Please try again later.',
@@ -169,6 +170,16 @@ export class OrganizationAdminEmailExistsException extends AppException {
       'ORGANIZATION_ADMIN_EMAIL_EXISTS',
       "This email already belongs to an existing account. Use a different email for the new organization's admin.",
       HttpStatus.CONFLICT,
+    );
+  }
+}
+
+export class PasswordResetTokenInvalidException extends AppException {
+  constructor() {
+    super(
+      'AUTH_PASSWORD_RESET_TOKEN_INVALID',
+      'This password reset link is invalid, expired, or already used.',
+      HttpStatus.BAD_REQUEST,
     );
   }
 }

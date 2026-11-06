@@ -7,6 +7,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './utils/test-app.js';
 import { resetDatabase } from './utils/reset-database.js';
 import {
+  createMembership,
   createOrganization,
   createUnit,
   createUser,
@@ -250,6 +251,58 @@ describe('Residents (e2e)', () => {
     expect(response.status).toBe(200);
     expect(response.body).toHaveLength(1);
     expect(response.body[0].unitId).toBe(unitA.id);
+  });
+
+  it('includes each community’s invitation limits with /me/units, defaulting when unset', async () => {
+    const custom = await createOrganization(prisma);
+    const defaults = await createOrganization(prisma);
+    await prisma.organizationPolicy.create({
+      data: {
+        organizationId: custom.id,
+        maxInvitationDurationHours: 8,
+        allowDayPass: false,
+        allowRecurringAccess: false,
+      },
+    });
+    const { user } = await createUserWithMembership(prisma, 'RESIDENT', custom.id);
+    await createMembership(prisma, user.id, defaults.id, 'RESIDENT');
+    for (const organization of [custom, defaults]) {
+      const unit = await createUnit(prisma, organization.id);
+      await prisma.residentUnitMembership.create({
+        data: {
+          organizationId: organization.id,
+          unitId: unit.id,
+          userId: user.id,
+          relationshipType: 'OWNER',
+        },
+      });
+    }
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/me/units')
+      .set('Authorization', `Bearer ${await accessTokenFor(app, user.email)}`);
+
+    expect(response.status).toBe(200);
+    const byOrg = new Map(
+      (response.body as { organizationId: string; invitationPolicy: unknown }[]).map((unit) => [
+        unit.organizationId,
+        unit.invitationPolicy,
+      ]),
+    );
+    expect(byOrg.get(custom.id)).toMatchObject({
+      maxInvitationDurationHours: 8,
+      allowDayPass: false,
+      allowRecurringAccess: false,
+    });
+    expect(byOrg.get(defaults.id)).toEqual({
+      maxInvitationDurationHours: 24,
+      maxFutureInvitationDays: 14,
+      allowDayPass: true,
+      allowRecurringAccess: true,
+      allowResidentVehiclePlate: true,
+      maxRecurringDurationDays: 90,
+      maxRecurringVisitsCap: 500,
+    });
   });
 
   it('rejects a resident listing all residents in the organization', async () => {

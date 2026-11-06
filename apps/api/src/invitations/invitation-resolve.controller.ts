@@ -19,7 +19,7 @@ export class InvitationResolveController {
 
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ scope: 'invitation-resolve', limit: 30, windowSeconds: 300 })
+  @RateLimit({ scope: 'invitation-resolve', key: 'ip', limit: 30, windowSeconds: 300 })
   @Get('resolve/:token')
   @HttpCode(HttpStatus.OK)
   async resolve(@Param('token') token: string): Promise<TokenResolveResponseDto> {

@@ -39,6 +39,25 @@
     "goToLoginButton": "Ir a iniciar sesión",
     "logout": "Cerrar sesión"
   },
+  "passwordReset": {
+    "forgotLink": "¿Olvidaste tu contraseña?",
+    "requestTitle": "Restablecer contraseña",
+    "requestHelp": "Escribí el correo de tu cuenta. Si existe una cuenta activa con ese correo, te enviaremos un enlace para crear una contraseña nueva.",
+    "requestButton": "Enviar enlace",
+    "requestBusy": "Enviando…",
+    "requestSent": "Listo. Si existe una cuenta activa con ese correo, en unos minutos recibirás un enlace. Vence en 30 minutos y se puede usar una sola vez. Revisá también la carpeta de spam.",
+    "requestAgain": "Usar otro correo",
+    "notActivatedHint": "¿Nunca activaste tu cuenta? Pedile a tu administración que te reenvíe la invitación.",
+    "resetTitle": "Crear una contraseña nueva",
+    "resetHelp": "Al guardarla se cerrará tu sesión en todos los dispositivos.",
+    "resetButton": "Guardar contraseña",
+    "resetBusy": "Guardando…",
+    "resetSuccess": "Tu contraseña fue cambiada y se cerraron tus sesiones abiertas. Iniciá sesión con la contraseña nueva.",
+    "invalidLink": "Este enlace no es válido, ya se usó o venció. Pedí uno nuevo.",
+    "requestNewLink": "Pedir un enlace nuevo",
+    "loading": "Revisando el enlace…",
+    "backToLogin": "Volver a iniciar sesión"
+  },
   "shared": {
     "daysOfWeekShort": ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
   },
@@ -53,7 +72,9 @@
       "visitors": "Visitantes",
       "vehicles": "Vehículos",
       "settings": "Configuración",
-      "audit": "Auditoría"
+      "audit": "Auditoría",
+      "groupDaily": "Operación diaria",
+      "groupSetup": "Configuración de la comunidad"
     },
     "dashboard": {
       "title": "Panel",
@@ -230,7 +251,8 @@
       "allUnits": "Todas las viviendas",
       "enteredAt": "Entró a las",
       "vehiclePlate": "Placa",
-      "timeInside": "Tiempo dentro"
+      "timeInside": "Tiempo dentro",
+      "manualLookup": "sin QR (búsqueda manual)"
     },
     "settings": {
       "title": "Configuración",
@@ -274,6 +296,95 @@
       "target": "Objeto",
       "filterAction": "Acción",
       "allActions": "Todas"
+    },
+    "setup": {
+      "title": "Preparar la comunidad",
+      "progress": "{done} de {total} pasos",
+      "done": "listo",
+      "pending": "pendiente",
+      "settingsTitle": "Datos de contacto de la comunidad",
+      "settingsDetail": "Correo o teléfono de la administración. Aparece en el aviso de privacidad para que las visitas ejerzan sus derechos.",
+      "settingsAction": "Completar datos",
+      "gatesTitle": "Entradas",
+      "gatesDetail": "Al menos una entrada activa donde trabajan los guardias.",
+      "gatesAction": "Agregar entrada",
+      "unitsTitle": "Viviendas",
+      "unitsDetail": "Las casas o apartamentos a los que llegan las visitas.",
+      "unitsAction": "Agregar viviendas",
+      "residentsTitle": "Residentes con cuenta activa",
+      "residentsDetail": "{activated} de {linked} residentes vinculados ya activaron su cuenta.",
+      "residentsAction": "Agregar residentes",
+      "guardsTitle": "Guardias asignados",
+      "guardsDetail": "Al menos un guardia con cuenta activa asignado a una entrada.",
+      "guardsAction": "Asignar guardias",
+      "readyBody": "Todo listo. Los residentes ya pueden crear la primera invitación.",
+      "notReadyBody": "Completá los pasos pendientes para que los residentes puedan invitar visitas y los guardias registrar entradas."
+    },
+    "import": {
+      "title": "Importar viviendas y residentes",
+      "back": "Volver a residentes",
+      "openButton": "Importar CSV",
+      "intro": "Subí un archivo CSV con una fila por residente y vivienda. Primero revisamos el archivo sin guardar nada; después confirmás la importación.",
+      "templateButton": "Descargar plantilla",
+      "templateHint": "Columnas: codigo_vivienda, nombre_vivienda, nombre_residente, correo_residente, relacion (propietario, inquilino, familiar, ocupante u otro). Una fila sin residente solo crea la vivienda. Hasta 500 filas.",
+      "fileLabel": "Archivo CSV",
+      "previewButton": "Revisar archivo",
+      "previewing": "Revisando…",
+      "previewTitle": "Vista previa: todavía no se guardó nada",
+      "resultTitle": "Importación terminada",
+      "totalsUnits": "Viviendas nuevas",
+      "totalsResidents": "Residentes nuevos",
+      "totalsAdded": "Cuentas existentes agregadas",
+      "totalsLinks": "Asignaciones a viviendas",
+      "totalsUnchanged": "Sin cambios (ya existían)",
+      "totalsErrors": "Filas con errores",
+      "sendEmails": "Enviar ahora el correo de activación a {count} residentes nuevos",
+      "sendEmailsHint": "Si no lo enviás ahora, cada residente queda pendiente y podés enviarle su enlace después desde su ficha.",
+      "applyButton": "Importar",
+      "applying": "Importando…",
+      "nothingToApply": "No hay cambios para importar.",
+      "emailsSent": "Correos de activación enviados: {sent}. Fallidos: {failed}.",
+      "emailsPending": "{count} residentes nuevos esperan su enlace de activación: envíalo desde la ficha de cada uno.",
+      "retryHint": "¿Alguna fila falló? Corregí el archivo y volvé a importarlo completo: lo que ya se importó no se duplica ni recibe otro correo.",
+      "onlyErrors": "Mostrar solo filas con errores",
+      "colLine": "Fila",
+      "colUnit": "Vivienda",
+      "colChange": "Cambio",
+      "colStatus": "Estado",
+      "unitCreate": "Vivienda nueva",
+      "unitExists": "Vivienda existente",
+      "residentCreate": "Cuenta nueva",
+      "residentAdd": "Cuenta existente se agrega",
+      "residentLink": "Se asigna a la vivienda",
+      "residentAlready": "Ya asignado",
+      "statusOk": "Listo",
+      "statusUnchanged": "Sin cambios",
+      "statusError": "Error",
+      "fileMissingColumns": "Al archivo le faltan las columnas codigo_vivienda y nombre_vivienda. Usá la plantilla.",
+      "fileNoRows": "El archivo no tiene filas.",
+      "fileTooManyRows": "El archivo tiene más de 500 filas. Dividilo en partes.",
+      "fileTooLarge": "El archivo es demasiado grande. Dividilo en partes de hasta 500 filas.",
+      "fileChanged": "Elegiste otro archivo: revisalo de nuevo antes de importar.",
+      "errors": {
+        "MISSING_UNIT_CODE": "Falta el código de la vivienda.",
+        "MISSING_UNIT_NAME": "Falta el nombre de la vivienda.",
+        "MISSING_RESIDENT_NAME": "Falta el nombre del residente.",
+        "MISSING_RESIDENT_EMAIL": "Falta el correo del residente.",
+        "INVALID_EMAIL": "El correo no es válido.",
+        "INVALID_RELATIONSHIP": "Relación desconocida. Usá propietario, inquilino, familiar, ocupante u otro.",
+        "FIELD_TOO_LONG": "Algún dato es demasiado largo.",
+        "DUPLICATE_ROW": "Fila repetida en el archivo.",
+        "UNIT_INACTIVE": "La vivienda está desactivada. Reactivala primero.",
+        "MEMBER_WITH_OTHER_ROLE": "Este correo ya pertenece a la comunidad con otro rol (por ejemplo, guardia).",
+        "MEMBERSHIP_DISABLED": "Este residente está desactivado. Reactivalo desde su ficha.",
+        "ACCOUNT_PENDING_ELSEWHERE": "Esta cuenta todavía no terminó su activación en otra comunidad.",
+        "FAILED": "No se pudo importar esta fila. Intentá de nuevo.",
+        "CHANGED_DURING_IMPORT": "Otra persona cambió esta vivienda o residente durante la importación. Volvé a importar para completarlo.",
+        "NOT_PROCESSED": "No se procesó: la importación se detuvo antes."
+      },
+      "stopped": "La importación se detuvo en la fila {line} por un error del sistema. Las filas anteriores quedaron como se indica; las demás no se procesaron. Podés volver a importar el mismo archivo: lo ya importado no se duplica.",
+      "totalsNotProcessed": "Filas sin procesar",
+      "emailFailedRow": "correo de activación no enviado: reenviarlo desde la ficha"
     }
   },
   "resident": {
@@ -339,7 +450,17 @@
       "endTimeLabel": "Permitido hasta (hora)",
       "maxVisitsLabel": "Máximo de visitas totales (opcional)",
       "submitButton": "Crear invitación",
-      "cancelButton": "Cancelar"
+      "cancelButton": "Cancelar",
+      "whenLabel": "¿Cuándo viene?",
+      "whenToday": "Hoy",
+      "whenTomorrow": "Mañana",
+      "whenCustom": "Otra fecha y hora",
+      "moreOptions": "Más opciones",
+      "moreOptionsHint": "Tipo de acceso, teléfono y vehículo.",
+      "recurringShortcut": "¿Viene seguido? Crear un acceso recurrente",
+      "summaryLabel": "Así quedará la invitación",
+      "maxDurationHint": "Tu comunidad permite visitas de hasta {hours} horas.",
+      "changeToOneVisit": "Volver a una visita normal"
     },
     "vehicles": {
       "title": "Mis vehículos",
@@ -384,7 +505,8 @@
       "lastEntryLabel": "Entrada registrada",
       "lastExitLabel": "Salida registrada",
       "recurrenceScheduleLabel": "Horario permitido",
-      "recurrenceMaxVisitsLabel": "Total de visitas permitidas"
+      "recurrenceMaxVisitsLabel": "Total de visitas permitidas",
+      "accessLabel": "Acceso"
     },
     "notifications": {
       "title": "Notificaciones",
@@ -395,11 +517,33 @@
       "inAppEnabledLabel": "Notificaciones en la aplicación",
       "visitorRegisteredLabel": "Cuando un visitante se registra",
       "visitorEnteredLabel": "Cuando un visitante ingresa",
-      "visitorExitedLabel": "Cuando un visitante sale",
       "messageVisitorRegistered": "{visitorName} se registró para visitar {unitLabel}.",
       "messageVisitorEntered": "{visitorName} ingresó por {gateName} a las {time}.",
       "messageVisitorExited": "{visitorName} salió por {gateName} a las {time}.",
-      "messageAccessPassRevoked": "Se revocó el pase de acceso de {visitorName}."
+      "messageAccessPassRevoked": "Se revocó el pase de acceso de {visitorName}.",
+      "whatsappTitle": "Avisos de llegada por WhatsApp",
+      "whatsappUnavailable": "Los avisos por WhatsApp todavía no están disponibles en tu comunidad. Seguirás viendo las llegadas aquí.",
+      "whatsappPhoneLabel": "Número de WhatsApp (con código de país)",
+      "whatsappPhonePlaceholder": "+505 8888 1234",
+      "whatsappConsent": "Acepto recibir mensajes de WhatsApp de Acceso con avisos cuando lleguen mis visitas. Puedo desactivarlos aquí en cualquier momento.",
+      "whatsappEnable": "Activar avisos por WhatsApp",
+      "whatsappDisable": "Desactivar avisos por WhatsApp",
+      "whatsappEnabledAs": "Activado para {phone}.",
+      "whatsappError": "No pudimos guardar el cambio. Revisá el número e intentá de nuevo."
+    },
+    "attempt": {
+      "label": "Último intento en la entrada",
+      "entry": "Entrada confirmada",
+      "denied": "Entrada denegada",
+      "deniedNote": "Un intento denegado no revoca ni usa el pase; el estado del pase es el que aparece arriba.",
+      "reasons": {
+        "ID_NOT_PRESENTED": "No presentó documento",
+        "ID_MISMATCH": "El documento no coincidía",
+        "OUTSIDE_SCHEDULE": "Fuera del horario permitido",
+        "PASS_NOT_VALID": "El pase no era válido en ese momento",
+        "DECLINED_AT_GATE": "Rechazada en la entrada",
+        "OTHER": "Otro motivo"
+      }
     }
   },
   "invitationLookup": {
@@ -563,6 +707,32 @@
       "of": "de",
       "previous": "Anterior",
       "next": "Siguiente"
+    },
+    "lookup": {
+      "openButton": "Buscar sin QR",
+      "title": "Buscar pase sin QR",
+      "intro": "Para visitas que no pueden mostrar su QR. Solo aparecen pases válidos ahora que un residente emitió para esa vivienda.",
+      "unitLabel": "Vivienda de destino",
+      "unitPlaceholder": "Elegí la vivienda",
+      "nameLabel": "Nombre de la visita (al menos 2 letras)",
+      "searchButton": "Buscar",
+      "searching": "Buscando…",
+      "noResults": "No hay un pase válido ahora con ese nombre para esa vivienda. La visita no puede entrar por este medio: el residente debe invitarla.",
+      "resultsLabel": "Pases encontrados",
+      "choose": "Elegir",
+      "documentPrompt": "Pedí el documento de identidad y comparalo:",
+      "documentExpected": "{type} terminado en {last4}",
+      "documentNone": "Este pase no tiene documento registrado: verificá la identidad con el documento que presente.",
+      "reasonLabel": "Motivo",
+      "reasonPhone": "Teléfono sin batería o no disponible",
+      "reasonQr": "QR ilegible o borrado",
+      "reasonOther": "Otro motivo",
+      "confirmMatched": "Documento coincide · Confirmar entrada",
+      "mismatch": "No coincide",
+      "notPresented": "No presentó documento",
+      "back": "Volver al escáner",
+      "validity": "Válido",
+      "loadUnitsError": "No pudimos cargar las viviendas. Reintentá."
     }
   },
   "platform": {
@@ -601,6 +771,24 @@
     },
     "orgAccess": {
       "backButton": "Volver al panel"
+    },
+    "metrics": {
+      "title": "Medición del piloto (últimos 30 días)",
+      "unavailable": "No pudimos cargar las métricas del piloto.",
+      "invitationsCreated": "Invitaciones creadas",
+      "completion": "Registradas por la visita",
+      "medianToRegister": "Tiempo hasta el registro (mediana)",
+      "expiredUnregistered": "Vencidas sin registro",
+      "entries": "Entradas confirmadas",
+      "denied": "Entradas denegadas",
+      "whatsappFailed": "WhatsApp fallidos",
+      "activationsPending": "Activaciones pendientes",
+      "activationEmailFailures": "Correos de activación fallidos",
+      "importRowErrors": "Filas con error en importaciones",
+      "deniedByReason": "Denegadas por motivo:",
+      "whatsappAccepted": "WhatsApp aceptados por Meta",
+      "whatsappUnknown": "WhatsApp con resultado desconocido",
+      "whatsappCancelled": "WhatsApp cancelados"
     }
   },
   "selectRole": {
@@ -633,7 +821,8 @@
     "INVITATION_REGISTRATION_INVALID": "Este pase ya no es válido.",
     "VISITOR_REGISTRATION_POLICY_VIOLATION": "El registro no cumple con los requisitos de la comunidad.",
     "INTERNAL_ERROR": "No pudimos completar la acción. Intentá de nuevo.",
-    "default": "No pudimos completar la acción. Intentá de nuevo."
+    "default": "No pudimos completar la acción. Intentá de nuevo.",
+    "AUTH_PASSWORD_RESET_TOKEN_INVALID": "Este enlace para restablecer la contraseña no es válido, ya se usó o venció."
   },
   "install": {
     "buttonLabel": "Agregar a pantalla de inicio",
@@ -710,7 +899,14 @@
     "copyPass": "Copiar enlace del pase",
     "copied": "Enlace copiado",
     "copyFailed": "No pudimos copiar el enlace. Podés copiarlo desde la barra de direcciones.",
-    "keepPass": "Guardá este enlace para volver a mostrar tu pase al llegar."
+    "keepPass": "Guardá este enlace para volver a mostrar tu pase al llegar.",
+    "invitationLoadError": "No pudimos abrir tu invitación. Revisá tu conexión e intentá de nuevo; el enlace sigue siendo válido.",
+    "activePasses": "Invitaciones y pases activos",
+    "noActivePasses": "No tenés invitaciones activas.",
+    "noActivePassesBody": "Cuando invites a alguien, su invitación aparecerá aquí hasta que venza.",
+    "recentArrivals": "Llegadas recientes",
+    "noArrivals": "Todavía no han llegado visitas.",
+    "inviteTab": "Invitar"
   },
   "onboarding": {
     "admins": "Administradores de la comunidad",

@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { usePaginatedList } from '@/lib/use-paginated-list';
 import { listInvitations } from '@/lib/resources';
 import { formatInTimeZone } from '@/lib/timezone';
+import { LatestAttempt } from '@/components/LatestAttempt';
 import { DataTable } from '@/components/DataTable';
 import { Pagination } from '@/components/Pagination';
 import { LoadingState, ErrorState, EmptyState } from '@/components/PageStates';
@@ -113,10 +114,16 @@ export default function InvitationsListPage() {
                   key: 'status',
                   header: t.invitations.status,
                   render: (invitation) => (
-                    <StatusBadge
-                      tone={STATUS_TONE[invitation.status]}
-                      label={statusLabel(invitation.status)}
-                    />
+                    <div className="flex flex-col items-start gap-1">
+                      <StatusBadge
+                        tone={STATUS_TONE[invitation.status]}
+                        label={statusLabel(invitation.status)}
+                      />
+                      <LatestAttempt
+                        attempt={invitation.accessPass?.latestAttempt}
+                        timeZone={invitation.organizationTimezone}
+                      />
+                    </div>
                   ),
                 },
               ]}

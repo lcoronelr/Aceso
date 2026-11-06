@@ -31,3 +31,8 @@ export interface MemberDto {
   role: 'ORGANIZATION_ADMIN' | 'RESIDENT' | 'SECURITY_GUARD';
   status: 'ACTIVE' | 'DISABLED';
 }
+
+/** A valid, unused password-reset link; the email confirms which account it resets. */
+export interface PasswordResetInspectResponseDto {
+  email: string;
+}
