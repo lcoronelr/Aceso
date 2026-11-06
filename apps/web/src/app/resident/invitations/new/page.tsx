@@ -203,7 +203,7 @@ export default function NewInvitationPage() {
 
   if (units.length === 0) {
     return (
-      <div className="max-w-lg rounded-card border border-slate-200 bg-white p-6">
+      <div className="mx-auto w-full max-w-xl rounded-card border border-slate-200 bg-white p-6">
         <h1 className="text-xl font-semibold">{dictionary.experience.noUnits}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-500">{dictionary.experience.noUnitsBody}</p>
       </div>
@@ -212,7 +212,7 @@ export default function NewInvitationPage() {
 
   if (created) {
     return (
-      <div>
+      <div className="mx-auto w-full max-w-xl">
         <Link
           href="/resident/invitations"
           className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 hover:underline"
@@ -233,12 +233,13 @@ export default function NewInvitationPage() {
   }
 
   return (
-    <div>
+    // One centered column for the heading and form; full width on phones.
+    <div className="mx-auto w-full max-w-xl">
       <h1 className="text-2xl font-bold text-slate-900">{t.title}</h1>
 
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="mt-6 flex max-w-xl flex-col gap-5 rounded-card border border-slate-200 bg-white p-5 sm:p-6"
+        className="mt-6 flex w-full flex-col gap-5 rounded-card border border-slate-200 bg-white p-5 sm:p-8"
       >
         {units.length === 1 ? (
           <div>
