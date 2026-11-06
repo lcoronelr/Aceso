@@ -18,13 +18,20 @@ import type {
   PaginatedDto,
   ScanResultDto,
 } from '@acceso/types';
-import { confirmGateEntry, getMyGates, listGateEvents, scanGate } from '@/lib/resources';
+import {
+  confirmGateEntry,
+  confirmManualGateEntry,
+  getMyGates,
+  listGateEvents,
+  scanGate,
+} from '@/lib/resources';
 import { getErrorMessage } from '@/lib/error-messages';
 import { generateIdempotencyKey } from '@/lib/idempotency-key';
 import { formatInTimeZone } from '@/lib/timezone';
 import { formatRecurrenceSchedule } from '@/lib/recurrence';
 import { usePolling } from '@/lib/use-polling';
 import { CameraQrScanner } from '@/components/CameraQrScanner';
+import { PassLookupPanel, type LookupDecision } from '@/components/PassLookupPanel';
 import { ErrorState, LoadingState } from '@/components/PageStates';
 import { Pagination } from '@/components/Pagination';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -63,15 +70,16 @@ type Screen =
       rawToken: string;
       idempotencyKey: string;
     }
-  | {
-      type: 'confirmationUncertain';
-      rawToken: string;
-      idempotencyKey: string;
-      gateId: string;
-      body: { identityCheck?: ClientIdentityCheck; reject?: true };
-    }
+  | { type: 'confirmationUncertain'; request: DecisionRequest }
   | { type: 'entryResult'; result: EntryConfirmationResultDto }
+  | { type: 'lookup' }
   | { type: 'history' };
+
+/** One confirmation attempt; retried verbatim (same idempotency key) when its outcome is unknown. */
+type DecisionRequest = { gateId: string; idempotencyKey: string } & (
+  | { kind: 'qr'; rawToken: string; body: { identityCheck?: ClientIdentityCheck; reject?: true } }
+  | ({ kind: 'lookup' } & LookupDecision)
+);
 
 function reasonLabel(reason: AccessDecisionReason | undefined): string {
   switch (reason) {
@@ -186,31 +194,28 @@ export default function SecurityScannerPage() {
     await handleDecode(token);
   }
 
-  async function handleEntryDecision(
-    rawToken: string,
-    idempotencyKey: string,
-    body: { identityCheck?: ClientIdentityCheck; reject?: true },
-    confirmedGateId = gateId,
-  ) {
-    if (!confirmedGateId || inFlight.current) return;
+  async function submitDecision(request: DecisionRequest) {
+    if (inFlight.current) return;
     inFlight.current = true;
     setError(null);
     setSubmitting(true);
     try {
-      const result = await confirmGateEntry(confirmedGateId, {
-        token: rawToken,
-        idempotencyKey,
-        ...body,
-      });
+      const result =
+        request.kind === 'qr'
+          ? await confirmGateEntry(request.gateId, {
+              token: request.rawToken,
+              idempotencyKey: request.idempotencyKey,
+              ...request.body,
+            })
+          : await confirmManualGateEntry(request.gateId, {
+              accessPassId: request.accessPassId,
+              identityCheck: request.identityCheck,
+              reason: request.reason,
+              idempotencyKey: request.idempotencyKey,
+            });
       setScreen({ type: 'entryResult', result });
     } catch {
-      setScreen({
-        type: 'confirmationUncertain',
-        rawToken,
-        idempotencyKey,
-        gateId: confirmedGateId,
-        body,
-      });
+      setScreen({ type: 'confirmationUncertain', request });
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -335,14 +340,24 @@ export default function SecurityScannerPage() {
               </Button>
             </form>
           ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={submitting}
-              onClick={() => setManualMode(true)}
-            >
-              {t.scanner.manualEntryToggle}
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => setManualMode(true)}
+              >
+                {t.scanner.manualEntryToggle}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => setScreen({ type: 'lookup' })}
+              >
+                {t.lookup.openButton}
+              </Button>
+            </>
           )}
         </div>
       )}
@@ -351,7 +366,14 @@ export default function SecurityScannerPage() {
         <EntryScanResultCard
           result={screen.result}
           onConfirm={(body) =>
-            void handleEntryDecision(screen.rawToken, screen.idempotencyKey, body)
+            gateId &&
+            void submitDecision({
+              kind: 'qr',
+              gateId,
+              rawToken: screen.rawToken,
+              idempotencyKey: screen.idempotencyKey,
+              body,
+            })
           }
           onScanAnother={reset}
           submitting={submitting}
@@ -371,14 +393,7 @@ export default function SecurityScannerPage() {
           <Button
             type="button"
             disabled={submitting}
-            onClick={() =>
-              void handleEntryDecision(
-                screen.rawToken,
-                screen.idempotencyKey,
-                screen.body,
-                screen.gateId,
-              )
-            }
+            onClick={() => void submitDecision(screen.request)}
           >
             {submitting
               ? dictionary.experience.retryingConfirmation
@@ -389,6 +404,22 @@ export default function SecurityScannerPage() {
 
       {screen.type === 'entryResult' && (
         <EntryOutcomeCard result={screen.result} onScanAnother={reset} />
+      )}
+
+      {screen.type === 'lookup' && gateId && (
+        <PassLookupPanel
+          gateId={gateId}
+          submitting={submitting}
+          onBack={reset}
+          onDecide={(decision) =>
+            void submitDecision({
+              kind: 'lookup',
+              gateId,
+              idempotencyKey: generateIdempotencyKey(),
+              ...decision,
+            })
+          }
+        />
       )}
 
       {screen.type === 'history' && gateId && <EntryHistoryCard gateId={gateId} onBack={reset} />}

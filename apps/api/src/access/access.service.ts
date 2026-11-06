@@ -5,6 +5,7 @@ import type {
   AccessEventDto,
   CurrentVisitorDto,
   InvitationType as InvitationTypeDto,
+  ManualEntryReason,
   PaginatedDto,
 } from '@acceso/types';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -123,6 +124,17 @@ export class AccessService {
       passType: (row.invitation?.type as InvitationTypeDto | undefined) ?? null,
       decisionReason: row.decisionReason,
       guardName: row.guardUser?.fullName ?? null,
+      ...entryMethodOf(row.metadata),
     };
   }
+}
+
+/** See SecurityService.confirmManualEntry: lookup entries carry this metadata. */
+export function entryMethodOf(
+  metadata: unknown,
+): Pick<AccessEventDto, 'entryMethod' | 'manualReason'> {
+  const value = (metadata ?? {}) as { method?: string; reason?: ManualEntryReason };
+  return value.method === 'MANUAL_LOOKUP'
+    ? { entryMethod: 'MANUAL_LOOKUP', manualReason: value.reason ?? 'OTHER' }
+    : { entryMethod: 'QR', manualReason: null };
 }

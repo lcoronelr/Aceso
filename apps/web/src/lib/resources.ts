@@ -696,3 +696,29 @@ export function getPilotMetrics(organizationId: string, days = 30) {
     `/platform/organizations/${organizationId}/metrics?days=${days}`,
   );
 }
+
+// ---- Gate: no-QR pass lookup ----
+export function listGateUnits(gateId: string) {
+  return apiFetch<import('@acceso/types').GateUnitOptionDto[]>(`/security/gates/${gateId}/units`);
+}
+export function lookupGatePasses(gateId: string, body: { unitId: string; visitorName: string }) {
+  return apiFetch<import('@acceso/types').PassLookupCandidateDto[]>(
+    `/security/gates/${gateId}/lookup`,
+    { method: 'POST', body, timeoutMs: 15_000 },
+  );
+}
+export function confirmManualGateEntry(
+  gateId: string,
+  body: {
+    accessPassId: string;
+    identityCheck: 'MATCHED' | 'MISMATCH' | 'NOT_PRESENTED';
+    reason: import('@acceso/types').ManualEntryReason;
+    idempotencyKey: string;
+  },
+) {
+  return apiFetch<EntryConfirmationResultDto>(`/security/gates/${gateId}/manual-entries`, {
+    method: 'POST',
+    body,
+    timeoutMs: 15_000,
+  });
+}

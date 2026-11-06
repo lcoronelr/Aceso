@@ -112,6 +112,29 @@ export interface AccessEventDto {
   decisionReason: AccessDecisionReason | null;
   /** The guard's display name, if the event has one (never guard PII beyond a name). */
   guardName: string | null;
+  /** MANUAL_LOOKUP: admitted without the QR, through a pass found by home + name. */
+  entryMethod: 'QR' | 'MANUAL_LOOKUP';
+  manualReason: ManualEntryReason | null;
+}
+
+export type ManualEntryReason = 'PHONE_UNAVAILABLE' | 'QR_UNREADABLE' | 'OTHER';
+
+/** A usable pass found by home + visitor name (no-QR fallback). */
+export interface PassLookupCandidateDto {
+  accessPassId: string;
+  visitorName: string;
+  unitLabel: string;
+  passType: InvitationType;
+  validFrom: string;
+  validUntil: string;
+  organizationTimezone: string;
+  document: { type: string; last4: string | null } | null;
+}
+
+/** Homes a guard can pick from for a lookup at their gate. */
+export interface GateUnitOptionDto {
+  unitId: string;
+  label: string;
 }
 
 /** A row in GET /organizations/:organizationId/access/current — derived from event history, never client-trusted state. */

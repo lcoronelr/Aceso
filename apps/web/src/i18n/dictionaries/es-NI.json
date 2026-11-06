@@ -251,7 +251,8 @@
       "allUnits": "Todas las viviendas",
       "enteredAt": "Entró a las",
       "vehiclePlate": "Placa",
-      "timeInside": "Tiempo dentro"
+      "timeInside": "Tiempo dentro",
+      "manualLookup": "sin QR (búsqueda manual)"
     },
     "settings": {
       "title": "Configuración",
@@ -687,6 +688,32 @@
       "of": "de",
       "previous": "Anterior",
       "next": "Siguiente"
+    },
+    "lookup": {
+      "openButton": "Buscar sin QR",
+      "title": "Buscar pase sin QR",
+      "intro": "Para visitas que no pueden mostrar su QR. Solo aparecen pases válidos ahora que un residente emitió para esa vivienda.",
+      "unitLabel": "Vivienda de destino",
+      "unitPlaceholder": "Elegí la vivienda",
+      "nameLabel": "Nombre de la visita (al menos 2 letras)",
+      "searchButton": "Buscar",
+      "searching": "Buscando…",
+      "noResults": "No hay un pase válido ahora con ese nombre para esa vivienda. La visita no puede entrar por este medio: el residente debe invitarla.",
+      "resultsLabel": "Pases encontrados",
+      "choose": "Elegir",
+      "documentPrompt": "Pedí el documento de identidad y comparalo:",
+      "documentExpected": "{type} terminado en {last4}",
+      "documentNone": "Este pase no tiene documento registrado: verificá la identidad con el documento que presente.",
+      "reasonLabel": "Motivo",
+      "reasonPhone": "Teléfono sin batería o no disponible",
+      "reasonQr": "QR ilegible o borrado",
+      "reasonOther": "Otro motivo",
+      "confirmMatched": "Documento coincide · Confirmar entrada",
+      "mismatch": "No coincide",
+      "notPresented": "No presentó documento",
+      "back": "Volver al escáner",
+      "validity": "Válido",
+      "loadUnitsError": "No pudimos cargar las viviendas. Reintentá."
     }
   },
   "platform": {

@@ -860,6 +860,40 @@ assigned gate and `eventType=ENTRY`, reached only through a proven
 security endpoint uses). It is not the same code path as
 `currentVisitors` above.
 
+### Gate exception: pass lookup (no QR)
+
+Pilot policy, chosen by the product owner: **pass lookup only.** A visitor
+who cannot show a usable QR (dead phone, deleted message) can be admitted
+only through a pass a resident already issued:
+
+1. The guard picks the destination home and types at least two letters of
+   the visitor's name (`POST /security/gates/:gateId/lookup`). Only passes
+   of the guard's assigned gate's community, for that home, that would be
+   admitted right now are returned (at most 5; never blocked, revoked,
+   expired, used up, or out of schedule). Both inputs are required, so the
+   endpoint cannot list a community's or a home's visitors; it is rate
+   limited (20 / 5 min per guard) and every search is audited
+   (`MANUAL_LOOKUP_SEARCHED`: home and result count, not the typed name).
+2. Confirming (`POST …/manual-entries`) runs the same revalidation,
+   atomic redemption, and idempotency as a QR entry. Because the QR was not
+   presented, the **identity check is mandatory regardless of community
+   policy**: only `MATCHED` admits; `MISMATCH` / `NOT_PRESENTED` record a
+   denial.
+3. The event is an ordinary `ENTRY` (so counts, notifications, and history
+   work unchanged) with `metadata = { method: 'MANUAL_LOOKUP', reason,
+authorizedByUserId }`, where the authorizer is the resident whose
+   invitation is the basis. The audit action is
+   `MANUAL_LOOKUP_ENTRY_CONFIRMED`. The admin access log labels these
+   entries "sin QR (búsqueda manual)".
+
+Never authorization: a name match alone, the guard's assertion, or lost
+connectivity. No pass means no entry through the app; the resident must
+invite the visitor (or the community's paper procedure applies, see
+operations.md "Gate internet outage"). `MANUAL_ENTRY` stays reserved for a
+future approved override without a pass, which this policy does not
+include. Tests: `apps/api/test/manual-lookup.e2e-spec.ts`,
+`tests/e2e/lookup.spec.ts`.
+
 ## Time handling
 
 - All timestamps are stored as UTC instants via Prisma `DateTime`, per

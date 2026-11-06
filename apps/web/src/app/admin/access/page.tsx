@@ -206,7 +206,10 @@ export default function AdminAccessLogPage() {
                 {
                   key: 'eventType',
                   header: ta.eventType,
-                  render: (row) => eventTypeLabel(row.eventType),
+                  render: (row) =>
+                    row.entryMethod === 'MANUAL_LOOKUP'
+                      ? `${eventTypeLabel(row.eventType)} · ${ta.manualLookup}`
+                      : eventTypeLabel(row.eventType),
                 },
                 { key: 'visitorName', header: ta.visitor, render: (row) => row.visitorName },
                 { key: 'unitLabel', header: ta.unit, render: (row) => row.unitLabel },

@@ -251,7 +251,8 @@
       "allUnits": "All units",
       "enteredAt": "Entered at",
       "vehiclePlate": "Plate",
-      "timeInside": "Time inside"
+      "timeInside": "Time inside",
+      "manualLookup": "without QR (manual lookup)"
     },
     "settings": {
       "title": "Settings",
@@ -687,6 +688,32 @@
       "of": "of",
       "previous": "Previous",
       "next": "Next"
+    },
+    "lookup": {
+      "openButton": "Find without QR",
+      "title": "Find a pass without QR",
+      "intro": "For visitors who cannot show their QR. Only passes a resident issued for that home that are valid right now appear.",
+      "unitLabel": "Destination home",
+      "unitPlaceholder": "Choose the home",
+      "nameLabel": "Visitor name (at least 2 letters)",
+      "searchButton": "Search",
+      "searching": "Searching…",
+      "noResults": "There is no pass valid now with that name for that home. The visitor cannot enter this way: the resident must invite them.",
+      "resultsLabel": "Passes found",
+      "choose": "Choose",
+      "documentPrompt": "Ask for an ID document and compare it:",
+      "documentExpected": "{type} ending in {last4}",
+      "documentNone": "This pass has no registered document: verify identity with the document the visitor shows.",
+      "reasonLabel": "Reason",
+      "reasonPhone": "Phone dead or unavailable",
+      "reasonQr": "QR unreadable or deleted",
+      "reasonOther": "Other reason",
+      "confirmMatched": "Document matches · Confirm entry",
+      "mismatch": "Doesn’t match",
+      "notPresented": "No document shown",
+      "back": "Back to scanner",
+      "validity": "Valid",
+      "loadUnitsError": "We couldn’t load the homes. Try again."
     }
   },
   "platform": {
