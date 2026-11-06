@@ -16,8 +16,8 @@
     "@acceso/typescript-config": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.10.2",
-    "vite": "8",
-    "vitest": "^4.1.11"
+    "vite": "^8.3.5",
+    "vitest": "^4.1.12"
   },
   "dependencies": {
     "argon2": "^0.45.1",
