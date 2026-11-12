@@ -1113,7 +1113,7 @@ Phase 10 — Staging pilot
 
 ## MVP Success Condition
 
-The MVP succeeds when a real resident can invite a real visitor from a phone, that visitor can register without installing an application, receive a secure access pass, arrive at the community, have the pass scanned by a guard, and have the resulting authorized or denied admission securely recorded.
+The MVP succeeds when a real resident can invite a real visitor from a phone, that visitor can register without installing an application, receive a secure access pass, arrive at the community, have the pass scanned by a guard, and have the resulting authorized or denied admission securely recorded. This will be tested on the Pilot, whenever that is done.
 
 ---
 
