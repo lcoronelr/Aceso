@@ -1,6 +1,13 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { StatusBadge } from '@acceso/ui';
 import { getDictionary } from '@/i18n/get-dictionary';
+
+// Operator-only status page: reached by typing /status, never linked from
+// the product. `/` sends people straight to /login instead.
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 async function checkApiHealth(): Promise<boolean> {
   // This runs server-side only (async Server Component), so unlike
@@ -23,7 +30,7 @@ async function checkApiHealth(): Promise<boolean> {
   }
 }
 
-export default async function HomePage() {
+export default async function StatusPage() {
   const dictionary = getDictionary();
   const apiHealthy = await checkApiHealth();
 

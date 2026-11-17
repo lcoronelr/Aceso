@@ -431,8 +431,8 @@ Start development servers (web on :3000, api on :4000).
 pnpm dev
 ```
 
-Confirm the foundation is working: open http://localhost:3000 (shows an
-API-connected/disconnected status badge) and http://localhost:4000/health/ready
+Confirm the foundation is working: open http://localhost:3000/status (shows an
+API-connected/disconnected status badge; `/` itself redirects to `/login`) and http://localhost:4000/health/ready
 (reports database and Redis connectivity as JSON).
 
 ---
