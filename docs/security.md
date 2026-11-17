@@ -1708,6 +1708,16 @@ docs/pilot-checklist.md for the operational checklist these support.
   runtime surface, and are scanned for known vulnerabilities where the CI
   environment supports it.
 
+### Audit exceptions
+
+Advisories listed in `package.json` → `pnpm.auditConfig.ignoreGhsas` are
+skipped by `pnpm audit`. Each one needs a reason and a removal condition here;
+review the list whenever dependencies change.
+
+| Advisory                                                                               | Package             | Why it is ignored                                                                                                                                                                                                                                                                                                      | Remove when                                                                                  |
+| -------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) (high, ReDoS) | picomatch `<=4.0.7` | No patched version exists (4.0.7 is the latest release). Pulled in only by lint, test and build tooling (typescript-eslint, eslint-config-next, Vitest/Vite, Tailwind, Nest CLI), which match glob patterns written in this repository, never user input; not part of the running API or web server. Added 2026-11-17. | picomatch publishes a fixed release: drop the ignore, update the lockfile, re-run the audit. |
+
 ## OWASP ASVS alignment
 
 The controls above map to ASVS baseline areas: V2 (authentication), V4
