@@ -10,7 +10,7 @@ this page covers keeping it healthy.
 | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /health` (API)       | Process is up; touches nothing else          | Liveness                                                                                                                             |
 | `GET /health/ready` (API) | Postgres and Redis reachable (503 otherwise) | Railway **Healthcheck Path** on the API service, so a deploy that cannot reach its database never goes live; external uptime monitor |
-| `GET /` (web)             | Next.js server responding                    | Healthcheck on the web service                                                                                                       |
+| `GET /login` (web)        | Next.js server responding                    | Healthcheck on the web service (`/` now redirects to `/login`; `/status` shows API connectivity, unlinked, for operators)            |
 
 Email and WhatsApp providers are deliberately **not** part of readiness:
 a provider outage must never take gate operations down.

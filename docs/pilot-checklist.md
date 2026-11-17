@@ -22,7 +22,8 @@ review-fixes branch; where something was verified only locally, the item says so
 - [ ] `NODE_ENV=production` on API and web; boot validation rejects weak secrets and non-HTTPS
       `APP_URL`/`API_URL` (confirm by reading the deploy logs once).
 - [ ] Railway **Wait for CI** enabled on the API and web services (docs/deployment.md).
-- [ ] Railway healthcheck path `/health/ready` on the API service, `/` on the web service.
+- [ ] Railway healthcheck path `/health/ready` on the API service, `/login` on the web service
+      (`/` is now a redirect, which Railway does not count as healthy).
 - [ ] `ADDITIONAL_CORS_ORIGINS` set only if a second web origin genuinely exists — never a
       wildcard.
 - [ ] GitHub Actions run green on the exact commit being deployed (quality, security, all three
