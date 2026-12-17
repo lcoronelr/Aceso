@@ -8,6 +8,7 @@ export function deliveryMessage(
   status: ActivationInfoDto['deliveryStatus'],
   error?: string | null,
 ) {
+  if (status === 'MANUAL') return t.manual;
   if (status === 'FAILED') {
     if (error === 'EMAIL_TEST_SENDER_RESTRICTED') return t.testSenderRestricted;
     if (error === 'EMAIL_PROVIDER_ACCESS_DENIED') return t.providerAccessDenied;

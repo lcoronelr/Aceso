@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 /**
@@ -26,8 +27,8 @@ function isWeakSecret(value: string): boolean {
  * storage) are declared now so `.env.example` stays authoritative, but
  * stay optional until the phase that consumes them lands and tightens the
  * schema. EMAIL_PROVIDER/EMAIL_FROM became consumed in Phase 7 (see
- * apps/api/src/notifications) and are required in deployed environments. Local development and tests
- * may use the development provider.
+ * apps/api/src/notifications) and are validated for deployed environments. Manual delivery needs only a private
+ * outbox path; Resend needs operator-owned credentials. Tests may use the development provider.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
@@ -58,6 +59,7 @@ const envSchema = z.object({
 
   EMAIL_PROVIDER: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  EMAIL_OUTBOX_DIR: z.string().optional(),
   // Only consumed when EMAIL_PROVIDER === 'resend' (see
   // apps/api/src/notifications/notifications.module.ts's factory
   // provider) — a real Resend API key, never logged or included in any
@@ -183,19 +185,28 @@ function checkProductionSafety(data: z.infer<typeof envSchema>, ctx: z.Refinemen
   }
 
   const deployed = data.NODE_ENV === 'production' || data.NODE_ENV === 'staging';
-  if (deployed && data.EMAIL_PROVIDER !== 'resend')
+  if (deployed && !['resend', 'manual'].includes(data.EMAIL_PROVIDER ?? ''))
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['EMAIL_PROVIDER'],
-      message:
-        'Production and staging require EMAIL_PROVIDER=resend. Development delivery is disabled.',
+      message: 'Production and staging require EMAIL_PROVIDER=manual or resend.',
     });
-  if (data.EMAIL_PROVIDER && !['resend', 'dev'].includes(data.EMAIL_PROVIDER))
+  if (data.EMAIL_PROVIDER && !['resend', 'dev', 'manual'].includes(data.EMAIL_PROVIDER))
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['EMAIL_PROVIDER'],
-      message: 'Use resend or dev.',
+      message: 'Use manual, resend or dev.',
     });
+  if (
+    data.EMAIL_PROVIDER === 'manual' &&
+    (!data.EMAIL_OUTBOX_DIR || !isAbsolute(data.EMAIL_OUTBOX_DIR))
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_OUTBOX_DIR'],
+      message: 'Manual delivery requires an absolute private outbox directory.',
+    });
+  }
   if (data.EMAIL_PROVIDER === 'resend') {
     if (!data.RESEND_API_KEY?.trim())
       ctx.addIssue({

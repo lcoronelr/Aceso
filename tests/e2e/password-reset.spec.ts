@@ -20,7 +20,7 @@ test('a resident recovers access with a single-use reset link', async ({
   await page.locator('#email').fill(recoveryEmail);
   await page.getByRole('button', { name: /enviar enlace|send link/i }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText(
-    /si existe una cuenta|if an active account/i,
+    /si la cuenta está activa|if this is an active account/i,
   );
 
   // Complete.

@@ -2,7 +2,7 @@
   "name": "@acceso/web",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "predev": "pnpm copy-qr-scanner-worker",

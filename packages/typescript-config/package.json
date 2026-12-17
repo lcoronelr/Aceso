@@ -2,7 +2,7 @@
   "name": "@acceso/typescript-config",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "files": [
     "base.json",
     "nestjs.json",

@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Acceso - condominium digital visitor access platform",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "node scripts/with-env.mjs pnpm exec turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
@@ -23,7 +23,10 @@
     "db:migrate": "pnpm --filter @acceso/database db:migrate",
     "db:migrate:test": "DATABASE_URL=\"$TEST_DATABASE_URL\" pnpm --filter @acceso/database db:migrate",
     "db:seed": "pnpm --filter @acceso/database db:seed",
-    "db:generate": "pnpm --filter @acceso/database db:generate"
+    "db:generate": "pnpm --filter @acceso/database db:generate",
+    "setup": "node scripts/setup.mjs",
+    "admin:create": "node scripts/with-env.mjs pnpm --filter @acceso/database admin:create",
+    "test:setup": "node --test scripts/setup.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

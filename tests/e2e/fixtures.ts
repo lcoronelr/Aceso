@@ -6,7 +6,9 @@ import { expect, type Page, type TestInfo } from '@playwright/test';
  * gets its own community, so projects never share accounts, settings,
  * blocklist state, or rate-limit buckets. Keep in sync with that script.
  */
-export const PASSWORD = 'DevPassword123!';
+export const PASSWORD = process.env.E2E_PASSWORD ?? '';
+if (!PASSWORD || PASSWORD.length < 24)
+  throw new Error('Run pnpm verify:e2e to generate an isolated test password.');
 export const SUPERADMIN_EMAIL = 'superadmin@acceso.local';
 
 export function fixtureFor(testInfo: TestInfo) {

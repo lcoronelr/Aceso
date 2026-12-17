@@ -323,7 +323,12 @@ export class ProvisioningService {
           organizationName: organization.name,
         },
       });
-      activation.deliveryStatus = this.env.EMAIL_PROVIDER === 'resend' ? 'SENT' : 'DEVELOPMENT';
+      activation.deliveryStatus =
+        this.env.EMAIL_PROVIDER === 'resend'
+          ? 'SENT'
+          : this.env.EMAIL_PROVIDER === 'manual'
+            ? 'MANUAL'
+            : 'DEVELOPMENT';
     } catch (error) {
       activation.deliveryStatus = 'FAILED';
       activation.deliveryError =

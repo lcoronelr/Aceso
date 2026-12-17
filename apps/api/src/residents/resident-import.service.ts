@@ -499,6 +499,7 @@ export class ResidentImportService {
       result.totals.activationEmailsSent++;
       return 'SENT';
     }
+    if (status === 'MANUAL') return 'MANUAL';
     if (status === 'FAILED') {
       // The account exists; re-importing will not email again. Send it from
       // the resident's profile ("resend activation").

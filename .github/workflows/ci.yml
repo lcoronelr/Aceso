@@ -122,6 +122,9 @@ jobs:
       - name: Run database migrations (test database)
         run: pnpm db:migrate:test
 
+      - name: Local setup tests
+        run: pnpm test:setup
+
       - name: Unit tests
         run: pnpm test
 

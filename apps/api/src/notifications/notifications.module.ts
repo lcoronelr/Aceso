@@ -1,3 +1,4 @@
+import { ManualEmailNotificationProvider } from './providers/manual-email-notification.provider.js';
 import { Module } from '@nestjs/common';
 import type { Env } from '@acceso/config';
 import { ENV } from '../config/env.module.js';
@@ -17,17 +18,9 @@ import { MetaWhatsAppCloudProvider } from './providers/meta-whatsapp-cloud.provi
 import { NotificationsWorker } from './notifications.worker.js';
 
 /**
- * Exports NotificationsService so other domain modules (visitor
- * registration, security, access-passes, provisioning) can queue
- * notifications/send email without owning any provider/delivery details
- * themselves — the same shape as AuditModule/AuditService.
- *
- * EMAIL_NOTIFICATION_PROVIDER binds to ResendEmailNotificationProvider
- * only when env.EMAIL_PROVIDER === 'resend' and both RESEND_API_KEY and
- * EMAIL_FROM are actually set; otherwise it falls back to
- * DevEmailNotificationProvider (never sends, just logs + captures) —
- * local dev and CI never need a real Resend key. Swapping providers is
- * this one factory, not a change to any call site.
+ * Account delivery is selected per installation: private manual outbox,
+ * optional Resend, or test/development capture. Real deployments must
+ * explicitly configure manual or Resend delivery; no vendor key is shared.
  */
 @Module({
   controllers: [NotificationsController],
@@ -57,6 +50,9 @@ import { NotificationsWorker } from './notifications.worker.js';
         env: Env,
         devProvider: DevEmailNotificationProvider,
       ): EmailNotificationProvider => {
+        if (env.EMAIL_PROVIDER === 'manual' && env.EMAIL_OUTBOX_DIR) {
+          return new ManualEmailNotificationProvider(env.EMAIL_OUTBOX_DIR);
+        }
         if (env.EMAIL_PROVIDER === 'resend' && env.RESEND_API_KEY && env.EMAIL_FROM) {
           return new ResendEmailNotificationProvider(env.RESEND_API_KEY, env.EMAIL_FROM);
         }

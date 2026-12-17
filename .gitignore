@@ -4,8 +4,8 @@ node_modules/
 
 # env
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # build outputs
 dist/
@@ -22,8 +22,7 @@ packages/database/generated/
 apps/web/public/qr-scanner-worker.min.js
 
 # redis persistence snapshot - runtime data from a local dev Redis
-# instance, never source. Was accidentally committed once; see git log
-# for packages/database/dump.rdb before this line existed.
+# instance, never source.
 *.rdb
 
 # logs
@@ -45,3 +44,15 @@ e2e-logs/
 
 # Local developer screenshots and testing guides
 developer-progress/
+
+# Private exports and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+backups/
+
+# Generated local credentials and operator mail outbox
+.local/

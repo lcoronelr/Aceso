@@ -88,6 +88,26 @@ describe('loadEnv', () => {
       expect(() => loadEnv({ ...validProdEnv, EMAIL_FROM: 'invalid' })).toThrow(/EMAIL_FROM/);
     });
 
+    it('allows provider-free production delivery only with an absolute private outbox path', () => {
+      expect(() =>
+        loadEnv({
+          ...validProdEnv,
+          EMAIL_PROVIDER: 'manual',
+          RESEND_API_KEY: undefined,
+          EMAIL_FROM: undefined,
+          EMAIL_OUTBOX_DIR: '/private/acceso-mail',
+        }),
+      ).not.toThrow();
+      resetEnvCache();
+      expect(() =>
+        loadEnv({ ...validProdEnv, EMAIL_PROVIDER: 'manual', EMAIL_OUTBOX_DIR: 'public/mail' }),
+      ).toThrow(/EMAIL_OUTBOX_DIR/);
+      resetEnvCache();
+      expect(() =>
+        loadEnv({ ...validProdEnv, EMAIL_PROVIDER: 'manual', EMAIL_OUTBOX_DIR: undefined }),
+      ).toThrow(/EMAIL_OUTBOX_DIR/);
+    });
+
     it('accepts a real-looking production configuration', () => {
       expect(() => loadEnv(validProdEnv as NodeJS.ProcessEnv)).not.toThrow();
     });

@@ -11,3 +11,14 @@ node_modules
 
 # Developer review artifacts are versioned but not needed in app images.
 developer-progress/
+
+**/.env*
+!**/.env.example
+**/*.rdb
+**/*.pem
+**/*.key
+**/*.dump
+**/*.backup
+**/backups
+
+**/.local

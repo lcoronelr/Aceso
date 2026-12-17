@@ -202,6 +202,16 @@ export default function ResidentImportPage() {
                       </p>
                     )
                   )}
+                  {result.rows.some((row) => row.activationEmail === 'MANUAL') && (
+                    <p>
+                      {t.manualPrepared.replace(
+                        '{count}',
+                        String(
+                          result.rows.filter((row) => row.activationEmail === 'MANUAL').length,
+                        ),
+                      )}
+                    </p>
+                  )}
                   {result.totals.errors > 0 && <p>{t.retryHint}</p>}
                 </div>
               )}

@@ -93,7 +93,7 @@ export interface GuardMembershipDto {
 
 export interface ActivationInfoDto {
   required: boolean;
-  deliveryStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'DEVELOPMENT';
+  deliveryStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'MANUAL' | 'DEVELOPMENT';
   deliveryError?: string | null;
   expiresAt?: string;
   /** Present whenever activation is required — see ProvisioningService.toActivationInfoDto. */
@@ -174,7 +174,7 @@ export interface ResidentImportRowDto {
   status: 'OK' | 'UNCHANGED' | 'ERROR';
   error?: ResidentImportRowError;
   /** New accounts only: whether the activation email went out now. */
-  activationEmail?: 'SENT' | 'FAILED' | 'NOT_SENT';
+  activationEmail?: 'SENT' | 'FAILED' | 'MANUAL' | 'NOT_SENT';
 }
 
 export interface ResidentImportResultDto {

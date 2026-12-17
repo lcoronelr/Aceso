@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-E2E_DATABASE_URL="${E2E_DATABASE_URL:-postgresql://acceso:acceso_local_dev@localhost:5432/acceso_e2e}"
+E2E_DATABASE_URL="${E2E_DATABASE_URL:?Set E2E_DATABASE_URL to an isolated database ending in _e2e.}"
 E2E_API_PORT="${E2E_API_PORT:-4100}"
 E2E_WEB_PORT="${E2E_WEB_PORT:-3100}"
 E2E_REDIS_PORT="${E2E_REDIS_PORT:-6391}"
@@ -36,7 +36,7 @@ done
 MAINTENANCE_URL="$(node -e 'const u=new URL(process.argv[1]);u.pathname="/postgres";console.log(u.toString())' "$E2E_DATABASE_URL")"
 
 command -v psql >/dev/null || fail "psql not found (needed to recreate the e2e database)."
-psql "$MAINTENANCE_URL" -Atqc 'select 1' >/dev/null || fail "cannot reach Postgres at $MAINTENANCE_URL."
+psql "$MAINTENANCE_URL" -Atqc 'select 1' >/dev/null || fail "cannot reach the configured test Postgres server."
 for port in "$E2E_API_PORT" "$E2E_WEB_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then fail "port $port is already in use."; fi
 done
@@ -68,6 +68,7 @@ else
   REDIS_URL_E2E="redis://localhost:$E2E_REDIS_PORT"
 fi
 
+export E2E_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
 export NODE_ENV=test
 export DATABASE_URL="$E2E_DATABASE_URL"
 export REDIS_URL="$REDIS_URL_E2E"
@@ -95,7 +96,6 @@ fi
 
 echo "==> Migrating and seeding"
 pnpm db:migrate >"$LOG_DIR/migrate.log" 2>&1 || { cat "$LOG_DIR/migrate.log"; fail "migration failed"; }
-pnpm db:seed >"$LOG_DIR/seed.log" 2>&1 || { cat "$LOG_DIR/seed.log"; fail "seed failed"; }
 pnpm --filter @acceso/database db:seed:e2e >"$LOG_DIR/fixtures.log" 2>&1 || { cat "$LOG_DIR/fixtures.log"; fail "e2e fixtures failed"; }
 
 echo "==> Starting API (:$E2E_API_PORT) and web (:$E2E_WEB_PORT)"
