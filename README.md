@@ -1,8 +1,53 @@
-# Acceso
+<div align="center">
+  <img src="docs/assets/logo.svg" alt="Acceso logo" width="112" height="112" />
+  <h1>Acceso</h1>
+  <p><strong>A simpler welcome. A clearer record of every visit.</strong></p>
+  <p>Open-source visitor access management for residential communities.<br />Self-host it, customize it, and make it your own.</p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT license" /></a>
+    <img src="https://img.shields.io/badge/TypeScript-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Next.js-0f172a?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js" />
+    <img src="https://img.shields.io/badge/NestJS-e0234e?style=flat-square&logo=nestjs&logoColor=white" alt="NestJS" />
+    <img src="https://img.shields.io/badge/PostgreSQL-4169e1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
+  </p>
+  <p>
+    <a href="#try-it-locally">Quick start</a> ·
+    <a href="docs/demo.md">Demo walkthrough</a> ·
+    <a href="docs/customization.md">Customize</a> ·
+    <a href="docs/deployment.md">Self-host</a> ·
+    <a href="docs/README.md">Documentation</a>
+  </p>
+</div>
 
-An MIT-licensed, self-hosted visitor access app you can clone, run, and adapt.
-Residents invite visitors, visitors receive QR passes, and guards validate entry.
-No subscription, license key, maintainer account, or external messaging service is required.
+---
+
+Residents send an invitation. Visitors register and receive a QR pass. Guards verify
+access and record entry—all through a browser.
+
+**No subscriptions. No license keys. No external messaging account required.**
+
+## From invitation to entry
+
+```mermaid
+flowchart LR
+    A[Resident invites] --> B[Visitor registers]
+    B --> C[QR pass issued]
+    C --> D[Guard validates]
+    D --> E[Entry recorded]
+    style A fill:#0f172a,color:#fff,stroke:#0f172a
+    style B fill:#f1f5f9,color:#0f172a,stroke:#cbd5e1
+    style C fill:#ecfdf5,color:#065f46,stroke:#10b981
+    style D fill:#f1f5f9,color:#0f172a,stroke:#cbd5e1
+    style E fill:#0f172a,color:#fff,stroke:#0f172a
+```
+
+## Built for each side of the gate
+
+| Residents                    | Visitors                     | Guards                        | Administrators                  |
+| ---------------------------- | ---------------------------- | ----------------------------- | ------------------------------- |
+| Create and share invitations | Register from a link         | Scan QR passes                | Manage homes, people, and gates |
+| Revoke or schedule access    | Receive a browser-based pass | Check access permissions      | Configure community policies    |
+| See arrival activity         | No account or app needed     | Record entry and view history | Review access logs and audits   |
 
 ## Try it locally
 
@@ -30,7 +75,7 @@ Generated secrets and local credentials are ignored by Git and excluded from Doc
 builds. Never upload `.env`, `.local`, snapshots, or data exports. The setup is for a
 private development machine, not a public demo server.
 
-## What you can build on
+## Features
 
 - Resident invitations, recurring access, QR passes, revocation, and entry history.
 - Visitor registration without an account or native app installation.
