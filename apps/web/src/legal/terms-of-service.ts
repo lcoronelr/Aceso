@@ -1,84 +1,38 @@
 import { OPERATOR } from './operator';
 import type { LegalDocument } from './types';
 
-// Accepted at account activation. Not yet reviewed by a Nicaraguan lawyer.
+// Installation usage template, separate from the source-code license.
 export const termsOfService: LegalDocument = {
-  title: 'Términos de servicio',
-  version: 'terminos-servicio-2026-10-v1',
-  effectiveDate: '22 de octubre de 2026',
-  intro: `Estos términos regulan el uso de ${OPERATOR.brand} por parte de administradores, residentes y guardas de seguridad de las comunidades que contratan el servicio. Al activar tu cuenta aceptás estos términos y el Aviso de privacidad. Si no estás de acuerdo, no actives tu cuenta y avisale a la administración de tu comunidad.`,
+  title: 'Condiciones de uso — plantilla de instalación',
+  version: 'terminos-servicio-2026-12-v1',
+  effectiveDate: '16 de diciembre de 2026',
+  intro: `Acceso es software para gestionar invitaciones y entradas. Esta instalación es administrada por ${OPERATOR.legalName}. Su responsable debe adaptar estas condiciones antes de habilitar cuentas reales.`,
   sections: [
     {
-      heading: 'El servicio',
+      heading: 'Tu cuenta y permisos',
       paragraphs: [
-        `${OPERATOR.brand} es una plataforma digital de control de acceso para comunidades residenciales: permite a los residentes invitar visitantes, a los visitantes registrarse y recibir un pase con código QR, y a los guardas verificar ese pase y registrar entradas. ${OPERATOR.brand} es operado por ${OPERATOR.legalName}.`,
-        'La comunidad contrata el servicio con el operador mediante un contrato aparte. Tu acceso a la plataforma lo otorga y lo administra tu comunidad.',
+        'La administración de tu comunidad otorga los permisos de tu cuenta. No compartas tu contraseña. Cerrá sesión al terminar de usar un dispositivo compartido y comunicá cualquier acceso sospechoso.',
+        'Usá los datos de visitantes únicamente para gestionar el acceso autorizado. No evadas permisos ni intentes consultar registros de otras comunidades.',
       ],
     },
     {
-      heading: 'Tu cuenta',
-      bullets: [
-        'Tu cuenta es personal. No compartas tu contraseña ni permitas que otra persona use tu sesión.',
-        'Sos responsable de las acciones realizadas desde tu cuenta. Si sospechás que alguien la usó sin permiso, avisá de inmediato a la administración de tu comunidad.',
-        'Los guardas deben cerrar sesión, o bloquear el dispositivo, al terminar su turno si el dispositivo es compartido.',
-        'La administración de tu comunidad puede desactivar tu cuenta en cualquier momento, por ejemplo si dejás de residir o de trabajar allí.',
-      ],
-      paragraphs: [],
-    },
-    {
-      heading: 'Uso permitido',
-      paragraphs: ['Al usar la plataforma te comprometés a:'],
-      bullets: [
-        'Invitar solo a personas que realmente esperás y por el tiempo necesario.',
-        'No ingresar datos falsos, ni datos de otras personas sin su conocimiento.',
-        'No usar la plataforma para vigilar, acosar o recopilar información de personas fuera del propósito de control de acceso.',
-        'No intentar evadir los controles de seguridad, acceder a datos de otras comunidades o interferir con el funcionamiento del servicio.',
-        'Tratar los datos de visitantes que veas con confidencialidad y solo para el control de acceso.',
-      ],
-    },
-    {
-      heading: 'Responsabilidades de cada rol',
-      bullets: [
-        'Residentes: son responsables de las invitaciones que emiten y de revocarlas si el visitante ya no es esperado.',
-        'Guardas: deben verificar el pase en la plataforma y, cuando la comunidad lo exija, confirmar la identidad del visitante antes de registrar la entrada. La decisión final de ingreso en la garita sigue siendo responsabilidad de la comunidad y su personal de seguridad.',
-        'Administradores: definen las políticas de la comunidad (qué datos se piden, duración de invitaciones), gestionan las cuentas y atienden las solicitudes de visitantes sobre sus datos personales.',
-      ],
-      paragraphs: [],
-    },
-    {
-      heading: 'Disponibilidad del servicio',
+      heading: 'Invitaciones y admisión',
       paragraphs: [
-        `${OPERATOR.brand} se esfuerza por mantener el servicio disponible de forma continua, pero puede haber interrupciones por mantenimiento, fallas de internet o causas fuera de su control. La plataforma no sustituye la seguridad física de la comunidad: cada comunidad debe tener un procedimiento manual de registro en garita para cuando el servicio o la conexión no estén disponibles.`,
+        'Invitá solo a personas que esperás y revocá los pases que ya no sean necesarios. Los guardas deben verificar el resultado del servidor y cumplir el procedimiento de identificación de su comunidad.',
+        'La decisión de admisión corresponde a la comunidad y su personal. El software no abre portones ni reemplaza la seguridad física. La comunidad necesita un procedimiento alternativo cuando falla la conexión o el servidor.',
       ],
     },
     {
-      heading: 'Datos personales',
+      heading: 'Instalación independiente',
       paragraphs: [
-        'El tratamiento de datos personales se rige por el Aviso de privacidad, que forma parte de estos términos.',
+        'El repositorio no ofrece un servicio alojado, una suscripción ni una garantía de disponibilidad. Cada operador mantiene su propia instalación, infraestructura y cuentas.',
+        'La licencia del código fuente y estas condiciones de uso tienen propósitos distintos. La administración debe publicar las condiciones aplicables a su instalación y su aviso de privacidad.',
       ],
     },
     {
-      heading: 'Suspensión',
+      heading: 'Contacto',
       paragraphs: [
-        `${OPERATOR.brand} puede suspender una cuenta que se use en contra de estos términos o que ponga en riesgo la seguridad del servicio o de otras personas, informando a la administración de la comunidad.`,
-      ],
-    },
-    {
-      heading: 'Limitación de responsabilidad',
-      paragraphs: [
-        `En la medida permitida por la ley, ${OPERATOR.brand} no es responsable por daños derivados del ingreso o la negativa de ingreso de una persona, que es decisión de la comunidad y su personal; del uso indebido de una cuenta por su titular o por terceros a quienes este dio acceso; ni de interrupciones del servicio ajenas a su control. Las responsabilidades entre el operador y la comunidad se rigen por su contrato.`,
-      ],
-    },
-    {
-      heading: 'Cambios a estos términos',
-      paragraphs: [
-        'Si estos términos cambian, se publicará la nueva versión en esta página y se avisará a los usuarios. Si el cambio es importante, se pedirá una nueva aceptación.',
-      ],
-    },
-    {
-      heading: 'Ley aplicable y contacto',
-      paragraphs: [
-        `Estos términos se rigen por las leyes de la República de Nicaragua. Consultas: ${OPERATOR.email}, o la administración de tu comunidad.`,
+        `Consultas sobre esta instalación: ${OPERATOR.email}, o la administración de tu comunidad.`,
       ],
     },
   ],

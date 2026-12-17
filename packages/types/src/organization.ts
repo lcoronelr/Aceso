@@ -77,7 +77,7 @@ export interface AdministratorInvitationDto {
   fullName: string;
   email: string;
   status: 'PENDING' | 'ACTIVATED' | 'EXPIRED' | 'REVOKED';
-  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED' | 'DEVELOPMENT' | null;
+  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED' | 'MANUAL' | 'DEVELOPMENT' | null;
   deliveryError?: string | null;
   expiresAt: string | null;
   sentAt: string | null;

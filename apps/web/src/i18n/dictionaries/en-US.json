@@ -42,10 +42,10 @@
   "passwordReset": {
     "forgotLink": "Forgot your password?",
     "requestTitle": "Reset password",
-    "requestHelp": "Enter your account email. If an active account uses that email, we'll send a link to create a new password.",
+    "requestHelp": "Enter your account email to request a recovery link.",
     "requestButton": "Send link",
     "requestBusy": "Sending…",
-    "requestSent": "Done. If an active account uses that email, you'll receive a link within a few minutes. It expires in 30 minutes and works once. Check your spam folder too.",
+    "requestSent": "If this is an active account, a single-use recovery link has been requested. Check your email, or contact your installation operator if messages are delivered manually. Links expire in 30 minutes.",
     "requestAgain": "Use a different email",
     "notActivatedHint": "Never activated your account? Ask your administration to resend your invitation.",
     "resetTitle": "Create a new password",
@@ -338,8 +338,8 @@
       "totalsLinks": "Home assignments",
       "totalsUnchanged": "Unchanged (already existed)",
       "totalsErrors": "Rows with errors",
-      "sendEmails": "Send the activation email now to {count} new residents",
-      "sendEmailsHint": "If you don’t send it now, each resident stays pending and you can send their link later from their profile.",
+      "sendEmails": "Prepare activation messages for {count} new residents",
+      "sendEmailsHint": "Delivery follows this installation’s configuration: email or a private operator outbox for manual sharing.",
       "applyButton": "Import",
       "applying": "Importing…",
       "nothingToApply": "There are no changes to import.",
@@ -384,7 +384,8 @@
       },
       "stopped": "The import stopped at row {line} because of a system error. Earlier rows are as shown; the rest were not processed. You can import the same file again: what was already imported is not duplicated.",
       "totalsNotProcessed": "Rows not processed",
-      "emailFailedRow": "activation email not sent: resend it from the profile"
+      "emailFailedRow": "activation email not sent: resend it from the profile",
+      "manualPrepared": "Manual activation messages prepared: {count}. The operator must deliver them securely."
     }
   },
   "resident": {
@@ -773,8 +774,8 @@
       "backButton": "Back to dashboard"
     },
     "metrics": {
-      "title": "Pilot measurements (last 30 days)",
-      "unavailable": "We couldn’t load the pilot measurements.",
+      "title": "Community activity (last 30 days)",
+      "unavailable": "We couldn’t load community activity.",
       "invitationsCreated": "Invitations created",
       "completion": "Registered by the visitor",
       "medianToRegister": "Time to registration (median)",
@@ -961,6 +962,7 @@
     "timezone": "Community time zone",
     "replaced": "The new link replaces the previous one.",
     "conflict": "Check the account type: use existing account for a registered email; that account must be activated and must not already belong to this community.",
-    "createUncertain": "We could not confirm the operation. Check the community and administrator lists before creating it again."
+    "createUncertain": "We could not confirm the operation. Check the community and administrator lists before creating it again.",
+    "manual": "Manual delivery: securely share the activation link with the intended recipient. No email was sent."
   }
 }

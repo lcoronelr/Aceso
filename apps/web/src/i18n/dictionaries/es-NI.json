@@ -42,10 +42,10 @@
   "passwordReset": {
     "forgotLink": "¿Olvidaste tu contraseña?",
     "requestTitle": "Restablecer contraseña",
-    "requestHelp": "Escribí el correo de tu cuenta. Si existe una cuenta activa con ese correo, te enviaremos un enlace para crear una contraseña nueva.",
+    "requestHelp": "Ingresá el correo de tu cuenta para solicitar un enlace de recuperación.",
     "requestButton": "Enviar enlace",
     "requestBusy": "Enviando…",
-    "requestSent": "Listo. Si existe una cuenta activa con ese correo, en unos minutos recibirás un enlace. Vence en 30 minutos y se puede usar una sola vez. Revisá también la carpeta de spam.",
+    "requestSent": "Si la cuenta está activa, se solicitó un enlace de un solo uso. Revisá tu correo o contactá al responsable de la instalación si la entrega es manual. Los enlaces vencen en 30 minutos.",
     "requestAgain": "Usar otro correo",
     "notActivatedHint": "¿Nunca activaste tu cuenta? Pedile a tu administración que te reenvíe la invitación.",
     "resetTitle": "Crear una contraseña nueva",
@@ -338,8 +338,8 @@
       "totalsLinks": "Asignaciones a viviendas",
       "totalsUnchanged": "Sin cambios (ya existían)",
       "totalsErrors": "Filas con errores",
-      "sendEmails": "Enviar ahora el correo de activación a {count} residentes nuevos",
-      "sendEmailsHint": "Si no lo enviás ahora, cada residente queda pendiente y podés enviarle su enlace después desde su ficha.",
+      "sendEmails": "Preparar mensajes de activación para {count} nuevos residentes",
+      "sendEmailsHint": "La entrega depende de la instalación: correo o buzón privado del operador para compartir manualmente.",
       "applyButton": "Importar",
       "applying": "Importando…",
       "nothingToApply": "No hay cambios para importar.",
@@ -384,7 +384,8 @@
       },
       "stopped": "La importación se detuvo en la fila {line} por un error del sistema. Las filas anteriores quedaron como se indica; las demás no se procesaron. Podés volver a importar el mismo archivo: lo ya importado no se duplica.",
       "totalsNotProcessed": "Filas sin procesar",
-      "emailFailedRow": "correo de activación no enviado: reenviarlo desde la ficha"
+      "emailFailedRow": "correo de activación no enviado: reenviarlo desde la ficha",
+      "manualPrepared": "Mensajes preparados para entrega manual: {count}. El operador debe compartirlos de forma segura."
     }
   },
   "resident": {
@@ -773,8 +774,8 @@
       "backButton": "Volver al panel"
     },
     "metrics": {
-      "title": "Medición del piloto (últimos 30 días)",
-      "unavailable": "No pudimos cargar las métricas del piloto.",
+      "title": "Actividad de la comunidad (últimos 30 días)",
+      "unavailable": "No pudimos cargar la actividad de la comunidad.",
       "invitationsCreated": "Invitaciones creadas",
       "completion": "Registradas por la visita",
       "medianToRegister": "Tiempo hasta el registro (mediana)",
@@ -961,6 +962,7 @@
     "timezone": "Zona horaria de la comunidad",
     "replaced": "El nuevo enlace reemplaza al anterior.",
     "conflict": "Revisá el tipo de cuenta: para un correo registrado elegí cuenta existente; esa cuenta debe estar activada y no pertenecer ya a esta comunidad.",
-    "createUncertain": "No pudimos confirmar la operación. Revisá la lista de comunidades y administradores antes de volver a crearla."
+    "createUncertain": "No pudimos confirmar la operación. Revisá la lista de comunidades y administradores antes de volver a crearla.",
+    "manual": "Entrega manual: compartí el enlace de activación de forma segura con la persona indicada. No se envió correo."
   }
 }

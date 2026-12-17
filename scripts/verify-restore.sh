@@ -15,7 +15,7 @@
 set -euo pipefail
 
 SOURCE="${SOURCE_DATABASE_URL:?Set SOURCE_DATABASE_URL to the database to back up.}"
-TARGET="${RESTORE_DATABASE_URL:-postgresql://acceso:acceso_local_dev@localhost:5432/acceso_restore_check}"
+TARGET="${RESTORE_DATABASE_URL:?Set RESTORE_DATABASE_URL to an isolated scratch database ending in _restore_check.}"
 fail() { echo "verify-restore: $*" >&2; exit 1; }
 
 db_name() { node -e 'console.log(new URL(process.argv[1]).pathname.slice(1))' "$1"; }

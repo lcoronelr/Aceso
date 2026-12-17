@@ -1,8 +1,8 @@
-// Shown publicly in the privacy notice and terms (Ley 787 Art. 7 b requires
-// the identity and address of whoever handles the data). Fill in before launch.
+// Public installation details. Replace these placeholders before collecting real data.
+// Never put credentials or private maintainer information here.
 export const OPERATOR = {
   brand: 'Acceso',
-  legalName: '[Nombre legal o razón social del operador]',
-  address: '[Domicilio del operador en Nicaragua]',
-  email: '[correo de contacto del operador]',
+  legalName: '[Responsable de esta instalación]',
+  address: '[Domicilio del responsable]',
+  email: '[Contacto de privacidad de esta instalación]',
 } as const;

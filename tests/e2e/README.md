@@ -1,83 +1,43 @@
-# Browser E2E (Playwright)
+# Testing
 
-A critical-path browser suite, not a full UI regression suite:
+## Fast checks
 
-| Spec                                               | Covers                                                                                                |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [invitations.spec.ts](./invitations.spec.ts)       | resident invites → visitor registers → guard confirms entry → resident/admin see it; revoke; settings |
-| [gaps.spec.ts](./gaps.spec.ts)                     | blocked visitor denied at the gate, vehicles visible to admin, recurring schedule display             |
-| [onboarding.spec.ts](./onboarding.spec.ts)         | platform superadmin onboards administrators; resend/revoke invitations                                |
-| [password-reset.spec.ts](./password-reset.spec.ts) | forgot password → single-use link → other sessions signed out → new password works                    |
-| [usability.spec.ts](./usability.spec.ts)           | error/recovery states with mocked API responses (no server data needed)                               |
+Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:setup`, and `pnpm build`.
+Unit tests include validation, access decisions, environment safety, and message providers.
+Setup tests use temporary directories and fake process runners, not real infrastructure.
 
-Projects: `chromium` (desktop), `mobile-android` (Pixel 7, Chromium) and
-`mobile-ios` (iPhone 14, WebKit).
+## API integration tests
 
-## One-command run (isolated, production builds)
+Set `TEST_DATABASE_URL` to a separate migrated database and `TEST_REDIS_URL` to a separate
+Redis instance or logical database. Test setup truncates tables and clears rate-limit keys.
+Never point these variables at application data. With your configured local environment:
 
-```bash
-pnpm verify:e2e                          # all three projects
-pnpm verify:e2e --project=mobile-ios     # extra arguments go to Playwright
-E2E_SKIP_BUILD=1 pnpm verify:e2e ...     # reuse the previous build
+```sh
+node scripts/with-env.mjs pnpm db:migrate:test
+node scripts/with-env.mjs pnpm test:integration
 ```
 
-[`scripts/verify-e2e.sh`](../../scripts/verify-e2e.sh):
+## Browser tests
 
-1. Refuses to run unless `E2E_DATABASE_URL` names a database ending in
-   `_e2e` (default `postgresql://acceso:acceso_local_dev@localhost:5432/acceso_e2e`)
-   distinct from `DATABASE_URL`/`TEST_DATABASE_URL`, then drops and
-   recreates it. Your dev database is never touched.
-2. Starts a private, non-persistent `redis-server` on port 6391 (or uses
-   `E2E_REDIS_URL`), so dev Redis is never read or flushed.
-3. Builds production artifacts, migrates, seeds the demo data plus one
-   independent fixture community per project
-   (`packages/database/prisma/e2e-fixtures.ts`).
-4. Starts the compiled API (`:4100`) and the standalone web server
-   (`:3100`), waits for `/health/ready`, runs Playwright, then stops
-   everything. Server logs land in `e2e-logs/`, traces in `test-results/`.
+Install Playwright browsers with `pnpm exec playwright install chromium webkit`.
+Provide `E2E_DATABASE_URL` for a disposable database ending in `_e2e`. The PostgreSQL user
+must be able to recreate it. The runner also needs `psql` and either `redis-server` or
+an isolated `E2E_REDIS_URL`. No default database password is embedded in the runner.
 
-Prerequisites: Node 22 + pnpm, a Postgres server whose user can create
-databases, `psql`, `redis-server` (or `E2E_REDIS_URL`), and the browsers:
-`pnpm exec playwright install chromium webkit`.
+```sh
+pnpm verify:e2e --project=chromium
+```
 
-CI (`.github/workflows/ci.yml`, `e2e` job) runs the same script once per
-project on fresh service containers.
+The runner generates a temporary test password, creates per-project fixtures, builds and
+starts the API/web on separate ports, runs Playwright, and stops its processes. It does
+not use the local demo seed or its credentials. The database is dropped and recreated;
+application and test database URLs must differ.
 
-## Fixture independence
+Projects cover desktop Chromium, Android-shaped Chromium, and iPhone-shaped WebKit.
+Tests cover invitations, admission, onboarding, imports, lookup, recovery, and UI errors.
+Physical camera testing is separate: see [device testing](../../docs/device-testing.md).
 
-Each project logs in as its own accounts (`admin.<project>@e2e.acceso.test`,
-`resident.…`, `guard.…`, `recovery.…`; see [fixtures.ts](./fixtures.ts)) in
-its own community, with its own registered visitor and pass. Projects
-never share settings, blocklist state, or rate-limit buckets. The platform
-superadmin is shared, but every onboarding run creates uniquely named
-communities.
-
-Error/recovery mocks in `usability.spec.ts` switch on explicit state the
-test flips (`dashboardHealthy = false` before clicking refresh), never on
-request counts: dev-mode React and polling can issue extra initial
-requests, which is what made two of these tests fail against `next dev`.
-
-## History: why runs used to fail
-
-Every full page load calls `/auth/refresh`. The API used to allow 30
-refreshes per 5 minutes per IP, so a full run (85 refresh calls, 34 of
-them logged-out page loads) hit HTTP 429 and was silently logged out
-part-way through — reproduced as 12 failures across the three projects.
-The limits are now per session, with separate per-IP limits for invalid
-tokens (docs/security.md "Refresh rate limiting"), so the suite needs no
-file-group splitting or waiting between runs.
-
-## Running against an existing dev server
-
-`pnpm test:e2e` (or `E2E_BASE_URL=http://localhost:3000 pnpm test:e2e`)
-targets whatever is already running. Only `usability.spec.ts` is safe
-there without the e2e fixtures; the other specs need
-`db:seed:e2e`, which refuses to run outside an `_e2e` database.
-
-## What still needs a physical device
-
-Emulated projects cover layout, touch-size viewports, WebKit rendering,
-keyboard and focus. They do not cover: real camera QR scanning
-(`getUserMedia` on a real phone over HTTPS), iOS Safari's own cookie and
-PWA install behavior on a real deployment, on-screen keyboard overlap,
-screen readers, and gate lighting/glare. See docs/device-testing.md.
+Traces and server logs are local artifacts under `test-results` and `e2e-logs`; review them
+before sharing because they can contain synthetic account or token data. CI uses isolated
+service containers and the same runner. `E2E_SKIP_BUILD=1` is only for reusing an already
+matching build during development.

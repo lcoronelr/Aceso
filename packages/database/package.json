@@ -2,7 +2,7 @@
   "name": "@acceso/database",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
@@ -15,7 +15,8 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:e2e": "tsx prisma/e2e-fixtures.ts",
-    "db:validate": "prisma validate"
+    "db:validate": "prisma validate",
+    "admin:create": "tsx prisma/create-admin.ts"
   },
   "dependencies": {
     "@acceso/security": "workspace:^",

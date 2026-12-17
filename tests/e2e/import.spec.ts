@@ -24,9 +24,11 @@ test('an admin previews, imports, and safely re-imports homes and residents from
   await expect(summary.getByRole('row')).toHaveCount(3);
   await expect(summary).toContainText(/el correo no es válido|email is not valid/i);
 
-  // Activation email is opt-in and off by default.
+  // Activation message delivery is opt-in and off by default.
   await expect(
-    page.getByRole('checkbox', { name: /enviar ahora|send the activation/i }),
+    page.getByRole('checkbox', {
+      name: /preparar mensajes de activación|prepare activation messages/i,
+    }),
   ).not.toBeChecked();
   await page.getByRole('button', { name: /^importar$|^import$/i }).click();
   const result = page.getByRole('region', { name: /importación terminada|import finished/i });
